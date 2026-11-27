@@ -4,8 +4,9 @@
 # For each fold j (j = 0..K-1):
 #     1. Hold out study j.
 #     2. Build the consensus from the remaining K-1 studies, using the
-#        same pooling methods and the same calibration mode (analytical
-#        or CC permutation) as the user's full-data run.
+#        same pooling methods as the user's full-data run, with each
+#        method's analytical p-value. (A permutation per fold would
+#        repeat a run of hours K times, so LOO is analytical only.)
 #     3. For each consensus gene g in C_(-j), check whether the held-out
 #        study j independently calls g on its own using one of three
 #        replication criteria:
@@ -34,7 +35,6 @@ import numpy as np
 import pandas as pd
 
 from kosmic.meta_analysis.pooling_dispatch import (
-    RULE_METHODS,
     get_analytical_pool_fn,
     merge_consensus_methods,
 )
@@ -353,212 +353,25 @@ def _replication_test(consensus_df: pd.DataFrame,
 # Per-fold consensus rebuild
 
 def _build_fold_consensus(fold_datasets: List[pd.DataFrame],
-                          fold_pseudobulk: Optional[List[dict]],
                           method_keys: List[str],
-                          calibration: str,
                           min_studies: int,
-                          n_cc_perms: int,
-                          de_method: str,
-                          seed: int,
                           progress_cb: Optional[Callable[[str], None]] = None
                           ) -> pd.DataFrame:
-    """Run the consensus pipeline on a single fold's K-1 datasets.
+    """Run the consensus pipeline, analytically, on one fold's K-1 datasets.
 
     Returns the merged consensus DataFrame (same shape as the full-data
     consensus). Mirrors GeneMAWorker.run() without the PyQt signals.
     """
-    analytical_dfs = {}
+    method_dfs = {}
     for key in method_keys:
         if progress_cb:
             progress_cb(f"  pool {key}...")
         pool_fn = get_analytical_pool_fn(key, min_studies)
-        analytical_dfs[key] = pool_fn(fold_datasets, min_studies=min_studies)
-
-    # A rule method (vote counting; every fold study must agree) has no
-    # p-value to calibrate.
-    rules = {k: analytical_dfs.pop(k) for k in list(analytical_dfs)
-             if k in RULE_METHODS}
-    if calibration == 'cc_perm' and analytical_dfs:
-        if not fold_pseudobulk:
-            raise ValueError(
-                "CC perm calibration requires pseudobulk data; none "
-                "provided for this fold.")
-        from kosmic.meta_analysis.cc_permutation import consensus_cc_permutation
-        if progress_cb:
-            progress_cb(f"  CC perm ({n_cc_perms} perms)...")
-        method_dfs = consensus_cc_permutation(
-            fold_pseudobulk, analytical_dfs,
-            n_perms=n_cc_perms,
-            seed=seed,
-            de_method=de_method,
-            min_studies=min_studies,
-        )
-    else:
-        method_dfs = analytical_dfs
-    method_dfs.update(rules)
-
+        method_dfs[key] = pool_fn(fold_datasets, min_studies=min_studies)
     return merge_consensus_methods(method_keys, method_dfs)
 
 
 # Main entry point
-
-_BASE_METHOD_KEYS = ('dl', 'sumrank', 'gwop')
-
-# Per base method, the corresponding Top 50% variant key.
-_TOP50_VARIANT = {
-    'dl':      'dl_top50',
-    'sumrank': 'sumrank_top50',
-}
-
-BENCHMARK_LEVELS = ('quick', 'full', 'exhaustive')
-
-
-def _label_for_methods(method_keys):
-    """Human-readable label for a list of method keys."""
-    if not method_keys:
-        return '(empty)'
-    if len(method_keys) == 1:
-        return method_keys[0]
-    return ' + '.join(method_keys)
-
-
-def enumerate_method_configurations(level: str,
-                                    base_methods=None,
-                                    user_top50_per_method=None
-                                    ) -> List[dict]:
-    """Generate method configurations to benchmark.
-
-    Parameters
-    ----------
-    level : 'quick' | 'full' | 'exhaustive'
-        - 'quick': singles in both Top50 states + 31 subsets of the
-          user's current per-method Top50 selection.
-        - 'full': each method has 3 states (Off / On / On_Top50),
-          giving 3^M - 1 non-empty configs.
-        - 'exhaustive': each method+Top50 variant is independent;
-          2^M - 1 configs.
-    base_methods : iterable of str, optional
-        Base method keys to consider. Default: all of '_BASE_METHOD_KEYS'.
-    user_top50_per_method : dict, optional
-        Required for 'quick': fixes the Top50 dimension before sweeping subsets.
-
-    Returns
-    -------
-    list of dict
-        Each entry: {'label', 'method_keys', 'n_methods',
-        'states' (base -> '-' / 'all' / 'top50')}.
-    """
-    from itertools import combinations, product
-
-    if level not in BENCHMARK_LEVELS:
-        raise ValueError(
-            f"level must be one of {BENCHMARK_LEVELS!r}, got {level!r}")
-
-    base_methods = list(base_methods) if base_methods else list(_BASE_METHOD_KEYS)
-
-    configs = []
-
-    if level == 'quick':
-        # Stage 1: each method alone in both Top50 states.
-        for m in base_methods:
-            configs.append({
-                'label':       _label_for_methods([m]),
-                'method_keys': [m],
-                'n_methods':   1,
-                'states':      {bm: ('all' if bm == m else '-')
-                                for bm in base_methods},
-            })
-            top50 = _TOP50_VARIANT.get(m)
-            if top50 is not None:
-                configs.append({
-                    'label':       _label_for_methods([top50]),
-                    'method_keys': [top50],
-                    'n_methods':   1,
-                    'states':      {bm: ('top50' if bm == m else '-')
-                                    for bm in base_methods},
-                })
-
-        # Stage 2: subsets of the user's chosen Top50 variants
-        # (missing entries default to all-studies).
-        user_top50_per_method = user_top50_per_method or {}
-        chosen_keys = []
-        chosen_state_map = {}
-        for m in base_methods:
-            if user_top50_per_method.get(m) and _TOP50_VARIANT.get(m):
-                chosen_keys.append(_TOP50_VARIANT[m])
-                chosen_state_map[m] = 'top50'
-            else:
-                chosen_keys.append(m)
-                chosen_state_map[m] = 'all'
-
-        # All non-empty subsets except singletons (already in stage 1).
-        for r in range(2, len(chosen_keys) + 1):
-            for combo_idx in combinations(range(len(chosen_keys)), r):
-                method_keys = [chosen_keys[i] for i in combo_idx]
-                states = {bm: ('-' if i not in combo_idx
-                                else chosen_state_map[bm])
-                          for i, bm in enumerate(base_methods)}
-                configs.append({
-                    'label':       _label_for_methods(method_keys),
-                    'method_keys': method_keys,
-                    'n_methods':   r,
-                    'states':      states,
-                })
-
-    elif level == 'full':
-        # 3 states per method (or 2 without a Top50 variant); skip all-Off.
-        per_method_options = []
-        for m in base_methods:
-            opts = [(None, '-'), (m, 'all')]
-            top50 = _TOP50_VARIANT.get(m)
-            if top50 is not None:
-                opts.append((top50, 'top50'))
-            per_method_options.append(opts)
-
-        for combo in product(*per_method_options):
-            method_keys = [c[0] for c in combo if c[0] is not None]
-            if not method_keys:
-                continue
-            states = {bm: combo[i][1]
-                      for i, bm in enumerate(base_methods)}
-            configs.append({
-                'label':       _label_for_methods(method_keys),
-                'method_keys': method_keys,
-                'n_methods':   len(method_keys),
-                'states':      states,
-            })
-
-    elif level == 'exhaustive':
-        # 2^M - 1 non-empty subsets across all method+Top50 variants.
-        all_variants = []
-        variant_to_method = {}
-        for m in base_methods:
-            all_variants.append(m)
-            variant_to_method[m] = (m, 'all')
-            top50 = _TOP50_VARIANT.get(m)
-            if top50 is not None:
-                all_variants.append(top50)
-                variant_to_method[top50] = (m, 'top50')
-
-        for r in range(1, len(all_variants) + 1):
-            for combo in combinations(all_variants, r):
-                # Same base method twice (e.g. dl + dl_top50) -> state 'mixed'.
-                states = {bm: '-' for bm in base_methods}
-                for variant in combo:
-                    base_m, st = variant_to_method[variant]
-                    if states[base_m] != '-':
-                        states[base_m] = 'mixed'
-                    else:
-                        states[base_m] = st
-                configs.append({
-                    'label':       _label_for_methods(list(combo)),
-                    'method_keys': list(combo),
-                    'n_methods':   r,
-                    'states':      states,
-                })
-
-    return configs
-
 
 def characterise_replicators(loo_result: dict) -> dict:
     """Pool per-fold per_gene_df tables, compare feature distributions
@@ -803,11 +616,11 @@ def run_consensus_loo(datasets: List[pd.DataFrame],
     labels : list of str
         Study display names, parallel to 'datasets'.
     params : dict
-        GeneMAWorker-shaped: method_keys, calibration, min_studies,
-        cc_n_perms (if cc_perm), de_method, seed.
+        GeneMAWorker-shaped: method_keys, min_studies. 'calibration',
+        when given, must be 'analytical'.
     replication_mode : 'strict' | 'loose' | 'direction_only'
     pseudobulk_data : list of dict, optional
-        Required if params['calibration'] == 'cc_perm'.
+        Each study's pseudobulk, for the held-out case/control AUC.
     consensus_fdr_threshold : FDR for "gene in the K-1 fold consensus".
     replication_threshold   : FDR (strict) / p (loose) for held-out replication.
 
@@ -838,19 +651,11 @@ def run_consensus_loo(datasets: List[pd.DataFrame],
             f"len(labels) ({len(labels)}) != len(datasets) ({K})")
 
     method_keys  = params['method_keys']
-    calibration  = params.get('calibration', 'analytical')
     min_studies  = params.get('min_studies', 3)
-    n_cc_perms   = params.get('cc_n_perms', 1000)
-    de_method    = params.get('de_method', 'deseq2_fast')
-    if de_method in ('deseq2_exact', 'deseq2_vec'):
-        # The fold repeats the whole pipeline once per study; a re-fitting
-        # permutation per fold would take hours to days (ADR-018, ADR-019).
-        de_method = 'deseq2_fast'
-    seed         = params.get('seed', 42)
-
-    if calibration == 'cc_perm' and pseudobulk_data is None:
+    if params.get('calibration', 'analytical') != 'analytical':
         raise ValueError(
-            "calibration='cc_perm' requires pseudobulk_data")
+            "LOO validation uses analytical p-values only; got "
+            f"calibration={params.get('calibration')!r}.")
     if pseudobulk_data is not None and len(pseudobulk_data) != K:
         raise ValueError(
             f"len(pseudobulk_data) ({len(pseudobulk_data)}) != K ({K})")
@@ -864,19 +669,11 @@ def run_consensus_loo(datasets: List[pd.DataFrame],
             fold_progress_cb(j + 1, K, held_out_label)
 
         fold_datasets = [datasets[i] for i in range(K) if i != j]
-        fold_pseudobulk = (
-            [pseudobulk_data[i] for i in range(K) if i != j]
-            if pseudobulk_data is not None else None)
 
         fold_consensus_df = _build_fold_consensus(
             fold_datasets=fold_datasets,
-            fold_pseudobulk=fold_pseudobulk,
             method_keys=method_keys,
-            calibration=calibration,
             min_studies=min_studies,
-            n_cc_perms=n_cc_perms,
-            de_method=de_method,
-            seed=seed,
             progress_cb=stage_progress_cb,
         )
 

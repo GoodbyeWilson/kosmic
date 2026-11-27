@@ -142,7 +142,6 @@ class GeneMAPage(SidebarTabbedPage):
         self._method_cache = {}
         # LOO worker reuses these so the user doesn't have to re-pick methods.
         self._last_consensus_params = None
-        self._last_consensus_pb_paths = None
         self._last_consensus_de_dfs = None
         self._last_consensus_labels = None
         self._loo_result = None
@@ -1190,7 +1189,6 @@ class GeneMAPage(SidebarTabbedPage):
 
         # LOO worker re-uses these so the user doesn't have to re-pick methods.
         self._last_consensus_params = params
-        self._last_consensus_pb_paths = pb_paths
         self._last_consensus_de_dfs = de_dfs
         self._last_consensus_labels = labels
 
@@ -2495,12 +2493,9 @@ class GeneMAPage(SidebarTabbedPage):
                             else None),
             'method_keys': self._get_method_keys(),
             'mode':        self._mode,
-            'sumrank_top_pct': self._sumrank_top_spin.value(),
-            'top50':       self._sumrank_top_spin.value() < 100,
             'params':      self._last_consensus_params,
             'de_dfs':      self._last_consensus_de_dfs,
             'labels':      self._last_consensus_labels,
-            'pb_paths':    self._last_consensus_pb_paths,
         }
 
     def set_hypothesis_pathways(self, pathways_dict):
@@ -2672,7 +2667,6 @@ class GeneMAPage(SidebarTabbedPage):
 
         # LOO worker re-uses these so the user doesn't have to re-pick methods.
         self._last_consensus_params = params
-        self._last_consensus_pb_paths = pb_paths
         self._last_consensus_de_dfs = de_dfs
         self._last_consensus_labels = labels
 

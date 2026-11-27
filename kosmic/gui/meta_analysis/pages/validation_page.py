@@ -34,7 +34,6 @@ from kosmic.gui.shared.widgets import (
 )
 from kosmic.gui.meta_analysis.pages.gene_ma.workers import (
     ConsensusLOOWorker,
-    LOOBenchmarkWorker,
     ReproducibilityWorker,
 )
 
@@ -56,7 +55,6 @@ class ValidationPage(SidebarTabbedPage):
         self._run_context = {}
         self._pw_worker = None
         self._loo_worker = None
-        self._loo_benchmark_worker = None
         self._loo_result = None
         self._project_folder = None
         self._selection = None
@@ -95,7 +93,8 @@ class ValidationPage(SidebarTabbedPage):
         self._loo_btn = PrimaryButton("Run LOO Validation")
         self._loo_btn.setToolTip(
             "Hold each study out in turn, refit, and check the call "
-            "survives. Reuses the last pooling run's exact settings.")
+            "survives. Reuses the last pooling run's methods and gene "
+            "set, with analytical p-values.")
         self._loo_btn.clicked.connect(self._run_loo_validation)
         lay.addWidget(self._loo_btn)
 
@@ -116,7 +115,6 @@ class ValidationPage(SidebarTabbedPage):
         )
         self._loo_tab.characterise_clicked.connect(
             self._show_replicator_characterisation)
-        self._loo_tab.benchmark_clicked.connect(self._run_loo_benchmark)
         self.add_tab(self._loo_tab, "LOO Validation")
 
         self._olink_tab = _OlinkTab()
@@ -262,8 +260,8 @@ class ValidationPage(SidebarTabbedPage):
             dialogs.warning(
                 self, "No Consensus Run Yet",
                 "Run a normal consensus analysis first. LOO validation "
-                "reuses those exact settings (methods, calibration, "
-                "min studies) to keep the held-out test apples-to-apples.")
+                "reuses its methods and min studies, with analytical "
+                "p-values.")
             return
 
         de_dfs = self._ctx('de_dfs')
@@ -277,25 +275,22 @@ class ValidationPage(SidebarTabbedPage):
 
         params = dict(self._ctx('params'))
         if params.get('calibration') == 'cc_perm':
-            est_min = len(de_dfs) * 4  # ~4 min/fold
-            if not dialogs.confirm(self, "Confirm Long Run", f"LOO with CC permutation will run the consensus "
-                f"pipeline {len(de_dfs)} times (one fold per study). "
-                f"Estimated time: ~{est_min} minutes for K={len(de_dfs)}. "
-                f"Continue?"):
-                return
+            self.log_message.emit(
+                "LOO: the pooling run was calibrated by permutation; LOO "
+                "uses each method's analytical p-value in every fold, so "
+                "its consensus is the analytical one.")
+        params['calibration'] = 'analytical'
 
         self._loo_btn.setEnabled(False)
         self._loo_tab.clear()
         self._loo_tab.set_status("Starting LOO worker...")
 
         self.log_message.emit(
-            f"LOO: starting K={len(de_dfs)} folds, "
-            f"calibration={params.get('calibration', 'analytical')}")
+            f"LOO: starting K={len(de_dfs)} folds, analytical p-values")
 
         self._loo_worker = ConsensusLOOWorker(
             de_dfs, labels, params,
-            replication_mode='direction_only',
-            pb_paths=self._ctx('pb_paths') or [])
+            replication_mode='direction_only')
         self._loo_worker.fold_progress.connect(self._on_loo_fold_progress)
         run_worker(
             self._loo_worker,
@@ -336,7 +331,7 @@ class ValidationPage(SidebarTabbedPage):
             'studies': list(self._ctx('labels') or []),
             'replication_mode': 'direction_only',
             'pooling_methods': list(params.get('method_keys') or []),
-            'calibration': params.get('calibration', 'analytical'),
+            'calibration': 'analytical',
             'avg_replication_pct': round(
                 float(result['avg_replication_pct']), 2),
             'min_replication_pct': round(
@@ -352,94 +347,6 @@ class ValidationPage(SidebarTabbedPage):
         self._loo_tab.set_status(f"LOO failed: {message.splitlines()[0]}")
         self.log_message.emit(f"LOO failed: {message}")
         dialogs.warning(self, "LOO Failed", message)
-
-    # --- LOO method benchmark ---
-    def _run_loo_benchmark(self, level='current'):
-        """
-        Run LOO across method configurations.
-
-        level:
-            'current'    -- each chosen method alone + the consensus of
-                            all chosen methods (fast)
-            'quick'      -- 18 configs (singles x 2 Top50 + multi-subsets)
-            'full'       -- 53 configs (3 states per method)
-            'exhaustive' -- 127 configs (each variant independent)
-        """
-        from kosmic.meta_analysis.consensus_loo import (
-            enumerate_method_configurations)
-
-        if self._ctx('params') is None:
-            dialogs.warning(
-                self, "No Consensus Run Yet",
-                "Run a normal consensus analysis first. The benchmark "
-                "re-uses its method list and settings.")
-            return
-
-        de_dfs = self._ctx('de_dfs')
-        labels = self._ctx('labels')
-        method_keys = list(self._ctx('params').get('method_keys', []))
-        if not de_dfs or len(de_dfs) < 3:
-            dialogs.warning(
-                self, "Too Few Studies",
-                f"Benchmark needs at least 3 studies; "
-                f"have {len(de_dfs) if de_dfs else 0}.")
-            return
-
-        # 'quick' fixes the Top50 dimension before its 31-subset sweep.
-        top50 = bool(self._ctx('top50'))
-        per_method_top50 = {k: top50 for k in (self._ctx('method_keys') or [])}
-
-        if level == 'current':
-            n_configs = (len(method_keys)
-                         + (1 if len(method_keys) > 1 else 0))
-        else:
-            try:
-                n_configs = len(enumerate_method_configurations(
-                    level, user_top50_per_method=per_method_top50))
-            except Exception:
-                n_configs = -1
-
-        if level in ('full', 'exhaustive') or (
-                level == 'quick' and n_configs > 30):
-            est_min = max(1, int(n_configs * 1.0))
-            if not dialogs.confirm(self, "Confirm Combinatorial Benchmark", f"This will run {n_configs} LOO analyses. "
-                f"Estimated time at ~1 minute per config: "
-                f"~{est_min} minutes.\n\n"
-                f"All configs use analytical calibration (CC perm "
-                f"would take far longer). Continue?"):
-                return
-
-        if level == 'current' and not method_keys:
-            dialogs.warning(
-                self, "No Methods",
-                "The most recent consensus had no methods selected.")
-            return
-
-        self._loo_tab.benchmark_btn.setEnabled(False)
-        self._loo_tab.set_benchmark_status(
-            f"Benchmark starting (level={level}): K={len(de_dfs)} "
-            f"studies, {n_configs} configs (analytical calibration).")
-        self._loo_tab.benchmark_table.setRowCount(0)
-        self._loo_tab.benchmark_table.setColumnCount(0)
-
-        self.log_message.emit(
-            f"LOO benchmark ({level}): methods={method_keys}, "
-            f"K={len(de_dfs)}, configs={n_configs}")
-
-        self._loo_benchmark_worker = LOOBenchmarkWorker(
-            de_dfs, labels, method_keys,
-            dict(self._ctx('params')),
-            replication_mode='direction_only',
-            level=level,
-            per_method_top50=per_method_top50)
-        self._loo_benchmark_worker.config_progress.connect(
-            self._on_benchmark_config_progress)
-        run_worker(
-            self._loo_benchmark_worker,
-            on_finished=self._on_benchmark_finished,
-            on_failed=self._on_benchmark_failed,
-            on_progress=self._on_benchmark_progress,
-        )
 
     # --- Replicator characterisation ---
     def _show_replicator_characterisation(self):
@@ -704,31 +611,6 @@ class ValidationPage(SidebarTabbedPage):
 
         return "\n".join(lines)
 
-    def _on_benchmark_progress(self, message):
-        self._loo_tab.set_benchmark_status(message)
-        self.log_message.emit(f"  bench: {message}")
-
-    def _on_benchmark_config_progress(self, i, n, label):
-        if self.progress_bar is not None:
-            self.progress_bar.setRange(0, n)
-            self.progress_bar.setValue(i)
-
-    def _on_benchmark_finished(self, results):
-        self._loo_tab.benchmark_btn.setEnabled(True)
-        if self.progress_bar is not None:
-            self.progress_bar.setRange(0, 0)
-        self._loo_tab.populate_benchmark(results)
-        self._loo_tab.set_benchmark_status(
-            f"Benchmark complete: {len(results)} configs compared "
-            f"across the same K folds.")
-
-    def _on_benchmark_failed(self, message):
-        self._loo_tab.benchmark_btn.setEnabled(True)
-        if self.progress_bar is not None:
-            self.progress_bar.setRange(0, 0)
-        self._loo_tab.set_benchmark_status(
-            f"Benchmark failed: {message.splitlines()[0]}")
-        dialogs.warning(self, "Benchmark Failed", message)
 
 
 class _OlinkTab(QWidget):
