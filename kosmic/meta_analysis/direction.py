@@ -1,10 +1,9 @@
 # Per-study direction of effect for pooled meta-analysis tables.
 #
-# Several pooling methods (Fisher, SumRank, gwOP, and to a lesser extent
-# Stouffer) combine per-study evidence without regard to the sign of the
-# effect, so a gene that is significantly up-regulated in one study and
-# significantly down-regulated in another can still be called
-# significant. 'annotate_direction' adds three columns to a pooled table
+# A gene that is significantly up-regulated in one study and significantly
+# down-regulated in another can still be called significant by a pooling
+# method (most easily by SumRank over the best share of studies, which
+# leaves the other studies out). 'annotate_direction' adds three columns to a pooled table
 # so that such genes can be identified:
 #
 #   n_up                number of studies with study FDR < threshold and

@@ -23,9 +23,8 @@
 #     counting. Decides the paper's venue.
 #  6. ADR-001 Phase B: per-module study selection replacing the global
 #     active study (docs/ADR-001-project-source-of-truth.md).
-#  7. Pathway-level CC permutation (kosmic/meta_analysis/cc_permutation.py
-#     pathway_cc_permutation) is tested but not wired into the pathway
-#     meta-analysis page.
+#  7. (Removed: the pathway-level CC permutation, never wired into the
+#     pathway meta-analysis page.)
 #  8. DE detection default (config de.detection_min_pct = 0.05) is high
 #     for snRNA-seq; consider 0.01. The Filters card exposes six
 #     controls where only min-cells-per-donor is worth varying.
@@ -41,9 +40,7 @@
 #     without them (the cardiomyocyte files have them). (b) MetaExportWorker
 #     (gui/de_analysis/workers.py) calls create_pseudobulk without a counts
 #     layer, unlike the batch runner: check the whole-study export sums
-#     the counts the DE tested. (c) The pathway CC permutation (item 7)
-#     and leave-one-study-out still use deseq2_fast, which has the
-#     fixed-dispersion limits ADR-018 measured.
+#     the counts the DE tested.
 
 # System Imports
 import os

@@ -85,7 +85,7 @@ class GeneMAWorker(BaseWorker):
             from kosmic.meta_analysis.cc_permutation import (
                 CCPermutationCancelled, consensus_cc_permutation)
 
-            cc_de_method = self.params.get('de_method', 'deseq2_fast')
+            cc_de_method = self.params['de_method']
             self.progress.emit(
                 f"CC permutation (shared DE, {cc_de_method})...")
             try:

@@ -23,8 +23,8 @@
 #
 # Vote counting ignores effect sizes and standard errors and gives no
 # pooled estimate or confidence interval; it is a robustness check beside
-# DL / REML, not a replacement. The pooled log2 fold change column holds
-# the inverse-variance mean, as for Fisher's method, for the plots.
+# REML, not a replacement. The pooled log2 fold change, SE and I² columns
+# hold REML's, as for Stouffer's method, for the plots.
 from __future__ import annotations
 
 from typing import Optional

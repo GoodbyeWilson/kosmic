@@ -53,7 +53,7 @@ def _names(table):
 
 def test_gene_results_columns_label_and_filter(app, results_df):
     tab = ResultsTab()
-    tab.populate(results_df, ["fisher"])
+    tab.populate(results_df, ["stouffer"])
 
     assert {"Up", "Down", "Conflict"} <= set(_headers(tab.table))
     # A is a conflict but not significant; B is both.
@@ -72,7 +72,7 @@ def test_gene_results_without_direction_columns(app, results_df):
     tab = ResultsTab()
     tab.conflict_only_cb.setChecked(True)
     old = results_df.drop(columns=["n_up", "n_down", "direction_conflict"])
-    tab.populate(old, ["fisher"])
+    tab.populate(old, ["stouffer"])
 
     assert "Conflict" not in _headers(tab.table)
     assert not tab.conflict_only_cb.isEnabled()

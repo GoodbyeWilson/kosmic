@@ -141,10 +141,8 @@ def de_readiness(adata) -> Tuple[bool, str]:
 def resolve_roles(conditions, role_map: dict[str, str]) -> Tuple[np.ndarray, np.ndarray]:
     """Resolve per-sample condition labels to disease / two-group masks.
 
-    Used by inner-loop callers ('fast_deseq2_perm', 'fast_ttest_de',
-    'pydeseq2_reference_de') so they no longer need to know about
-    literal 'disease_label' / 'control_label' strings -- they
-    receive pre-computed boolean masks instead.
+    Callers receive pre-computed boolean masks rather than handling
+    literal 'disease_label' / 'control_label' strings.
 
     Lookup is case-insensitive. Values in 'conditions' that are not
     present in 'role_map', or are mapped to 'exclude', get

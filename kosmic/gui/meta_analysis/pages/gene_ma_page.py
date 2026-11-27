@@ -81,6 +81,14 @@ def _short_study_names(names: list[str]) -> list[str]:
     return short if all(short) else list(names)
 
 
+class _SumRankKeys:
+    """Contains every SumRank key: 'sumrank' and 'sumrank_top<NN>'."""
+
+    def __contains__(self, key):
+        from kosmic.meta_analysis.pooling_dispatch import sumrank_proportion
+        return isinstance(key, str) and sumrank_proportion(key) is not None
+
+
 # The DE method whose results are pooled: DESeq2, the only one.
 _DE_METHOD_COMBO_MAP = ['deseq2']
 
@@ -88,8 +96,6 @@ _DE_METHOD_COMBO_MAP = ['deseq2']
 # never silently substitute a different DE algorithm.
 _DE_METHOD_ALIASES = {
     'deseq2':     ['deseq2'],
-    'welch_cpm':  ['welch_cpm', 'welch_cpm_eb'],
-    'welch_raw':  ['welch_raw'],
 }
 
 
@@ -925,7 +931,7 @@ class GeneMAPage(SidebarTabbedPage):
         """
         Re-discover DE result files in the project folder and
         reload self._datasets/_labels with the files matching
-        'method_key' (e.g. 'deseq2', 'welch_cpm', 'welch_raw').
+        'method_key' ('deseq2').
 
         This swaps the DE *method* for the studies already selected on
         the Select Studies page -- it does not re-select studies.
@@ -1284,11 +1290,6 @@ class GeneMAPage(SidebarTabbedPage):
                     if self._cc_universe_check.isChecked()
                     and getattr(self, '_last_gene_set', None) else None)
         refilter = not self._cc_refilter_check.isChecked()
-        if not refilter and cc_de_method not in ('deseq2_exact', 'deseq2_vec'):
-            self.log_message.emit(
-                f"The {cc_de_method} permutation engine does not refit each "
-                "study, so the CPM filter setting does not apply to it.")
-            refilter = True
         return {'cc_gene_universe': universe, 'cc_refilter': refilter}
 
     def _calibration_key(self):
@@ -1583,15 +1584,11 @@ class GeneMAPage(SidebarTabbedPage):
             x = meta_df['logfoldchanges'].values.astype(float)
             x_label = 'Log2 Fold Change'
 
-        # Base method (DL preferred) supplies the y-axis FDR.
+        # Base method (REML preferred) supplies the y-axis FDR.
         base_key = None
         if self._method_keys:
-            for k in self._method_keys:
-                if k.startswith('dl'):
-                    base_key = k
-                    break
-            if base_key is None:
-                base_key = self._method_keys[0]
+            base_key = ('reml' if 'reml' in self._method_keys
+                        else self._method_keys[0])
 
         # Count how many statistical families each gene passes at FDR < 0.05.
         # A family agrees if ANY of its selected methods is significant
@@ -1895,15 +1892,11 @@ class GeneMAPage(SidebarTabbedPage):
         self._results_tab.select_gene(gene)
 
     # --- Forest plot ---
-    # Methods whose forest uses the signed-rank renderer.
-    _RANK_FOREST_KEYS = frozenset((
-        'sumrank', 'sumrank_top50',
-    ))
+    # Methods whose forest uses the signed-rank renderer: every SumRank key.
+    _RANK_FOREST_KEYS = _SumRankKeys()
 
-    # Methods whose forest uses the p-value renderer (combined-p, no pooled logFC).
-    _PVALUE_FOREST_KEYS = frozenset((
-        'fisher', 'rop', 'wop', 'gwop', 'vote_count',
-    ))
+    # Methods whose forest uses the per-study p-value renderer.
+    _PVALUE_FOREST_KEYS = frozenset(('vote_count',))
 
     def _on_gene_search_entered(self):
         """Enter commits the search: show that gene's details in full.
@@ -2171,8 +2164,8 @@ class GeneMAPage(SidebarTabbedPage):
         """
         P-value forest: per-study -log10(p), direction-coloured.
 
-        Used for combined-p methods (Fisher, wOP, gwOP, rOP) where
-        per-study p-values are the right axis, not log fold changes.
+        Used for vote counting, where per-study p-values are the right
+        axis, not log fold changes.
         """
         import re
 
@@ -2207,7 +2200,7 @@ class GeneMAPage(SidebarTabbedPage):
             else:
                 colors.append(pg.mkBrush(150, 150, 150, 150))
 
-        # Size by weight (wOP/gwOP) or equal (rOP/Fisher)
+        # Size by the study's weight where it has one, else equal
         weights = [eff.get('weight', 1.0) for eff in study_effects]
         w_arr = np.array(weights)
         if w_arr.max() > 0 and w_arr.max() != w_arr.min():
@@ -2225,23 +2218,6 @@ class GeneMAPage(SidebarTabbedPage):
             pos=-np.log10(DEFAULT_FDR), angle=90,
             pen=pg.mkPen(fg, width=1, style=Qt.PenStyle.DashLine))
         self._forest_plot.addItem(ref_line)
-
-        # rOP: highlight the deciding r-th order-statistic study with a gold ring.
-        r_used = row.get('r_used', None)
-        if r_used is not None:
-            try:
-                r_used_i = int(r_used)
-                sorted_idx = sorted(range(n), key=lambda i: pvals[i])
-                if 0 < r_used_i <= len(sorted_idx):
-                    deciding_idx = sorted_idx[r_used_i - 1]
-                    ring = pg.ScatterPlotItem(
-                        x=[x_vals[deciding_idx]],
-                        y=[float(deciding_idx)],
-                        size=18, pen=pg.mkPen('#FFD700', width=2),
-                        brush=pg.mkBrush(0, 0, 0, 0), symbol='o')
-                    self._forest_plot.addItem(ring)
-            except (TypeError, ValueError):
-                pass
 
         y_ticks = [(float(i), str(i + 1)) for i in range(n)]
         ax = self._forest_plot.getAxis('left')
@@ -2326,9 +2302,9 @@ class GeneMAPage(SidebarTabbedPage):
                 'studies': self._run_study_names(),
                 'counts': self._run_counts(),
                 'study_tokens': tokens,
-                # Fisher, Stouffer, gwOP and the permutation null combine
-                # the raw per-study p-values (ADR-018); vote counting and
-                # the direction counts use the adjusted ones.
+                # Stouffer, SumRank and the permutation null use the raw
+                # per-study p-values (ADR-018); vote counting and the
+                # direction counts use the adjusted ones.
                 'study_p_value_pooled': 'raw (pvals)',
             }
             params.update(self._direction_params())

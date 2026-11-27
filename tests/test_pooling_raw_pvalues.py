@@ -1,7 +1,7 @@
 """Methods that combine study-level p-values use the raw p-values (ADR-018).
 
-Adjusted p-values are not uniform under the null, so Fisher, Stouffer, gwOP
-and WOP combine 'pvals'. 'pvals_adj' stands in only for a table that has no
+Adjusted p-values are not uniform under the null, so Stouffer and SumRank
+combine 'pvals'. 'pvals_adj' stands in only for a table that has no
 raw column. Each test gives a study table both columns, with adjusted values
 that differ plainly from the raw ones, and checks which one was used.
 """
@@ -11,10 +11,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from kosmic.meta_analysis.pooling.fisher import fisher_fast
-from kosmic.meta_analysis.pooling.gwop import gwop_fast
 from kosmic.meta_analysis.pooling.stouffer import stouffer_fast
-from kosmic.meta_analysis.pooling.wop import wop_fast
+from kosmic.meta_analysis.pooling.sumrank import sumrank_fast
 
 
 def _studies(with_raw=True, with_adj=True, k=3, n_genes=40, seed=3):
@@ -37,10 +35,8 @@ def _studies(with_raw=True, with_adj=True, k=3, n_genes=40, seed=3):
 
 
 METHODS = [
-    pytest.param(fisher_fast, id='fisher'),
     pytest.param(stouffer_fast, id='stouffer'),
-    pytest.param(gwop_fast, id='gwop'),
-    pytest.param(wop_fast, id='wop'),
+    pytest.param(sumrank_fast, id='sumrank'),
 ]
 
 

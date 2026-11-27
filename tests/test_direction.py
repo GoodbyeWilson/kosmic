@@ -119,7 +119,7 @@ def _pooling_fixture():
 
 def test_dispatcher_output_carries_direction_columns():
     studies = _pooling_fixture()
-    for key in ('dl', 'fisher', 'sumrank', 'gwop', 'stouffer'):
+    for key in ('reml', 'sumrank', 'stouffer'):
         df = get_analytical_pool_fn(key, 2)(studies).set_index('names')
         assert {'n_up', 'n_down', 'direction_conflict'} <= set(df.columns), key
         assert bool(df.loc['G0', 'direction_conflict']), key
@@ -128,7 +128,7 @@ def test_dispatcher_output_carries_direction_columns():
 
 def test_consensus_merge_keeps_direction_columns():
     studies = _pooling_fixture()
-    keys = ['dl', 'fisher']
+    keys = ['reml', 'stouffer']
     dfs = {k: get_analytical_pool_fn(k, 2)(studies) for k in keys}
     merged = merge_consensus_methods(keys, dfs).set_index('names')
     assert bool(merged.loc['G0', 'direction_conflict'])
@@ -182,13 +182,13 @@ def test_add_wald_pvalues_matches_hand_calculation():
 
 
 def test_wald_pvalues_do_not_change_effect_size_pooling():
-    """DL and REML pool the effects; the added p-values must not alter them."""
+    """REML pools the effects; the added p-values must not alter them."""
     from kosmic.meta_analysis.direction import add_wald_pvalues
 
     bare = [df.drop(columns=['pvals', 'pvals_adj']) for df in _pooling_fixture()]
     with_p = [add_wald_pvalues(df) for df in bare]
     cols = ['names', 'logfoldchanges', 'se', 'pvals_pooled']
-    for key in ('dl', 'reml'):
+    for key in ('reml',):
         a = get_analytical_pool_fn(key, 2)(bare)[cols]
         b = get_analytical_pool_fn(key, 2)(with_p)[cols]
         pd.testing.assert_frame_equal(a, b)

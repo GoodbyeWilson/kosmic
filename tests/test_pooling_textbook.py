@@ -1,4 +1,4 @@
-"""Stouffer, Fisher and gwOP are the textbook methods: each study's p-value is
+"""Stouffer's is the textbook method: each study's p-value is
 used as it is (no floor at 1/n_genes), a study with p = 1 counts (z = 0), and a
 p of 0 (an underflow) counts as the most significant value rather than being
 dropped. The permutation engine pools the same way as the analytical method,
@@ -6,11 +6,10 @@ so a calibration's null matches the observed statistic. SumRank's z takes the
 sign of the direction its rank test found."""
 import numpy as np
 import pandas as pd
-import pytest
 from scipy import stats
 
-from kosmic.meta_analysis.cc_permutation import _pool_fisher_pvals, _pool_stouffer_pvals
-from kosmic.meta_analysis.pooling.fisher import fisher_fast
+from kosmic.meta_analysis.cc_permutation import _pool_reml_pvals, _pool_stouffer_pvals
+from kosmic.meta_analysis.pooling.reml import reml_fast
 from kosmic.meta_analysis.pooling.stouffer import stouffer_fast
 from kosmic.meta_analysis.pooling.sumrank import sumrank_fast
 
@@ -64,19 +63,17 @@ def test_a_study_with_p_1_counts():
     np.testing.assert_allclose(_row(out, 'G1')['z_stat'], _textbook_stouffer(P[1], LFC[1]))
 
 
-def test_fisher_uses_each_p_as_it_is():
-    out = fisher_fast(_studies(), min_studies=2)
-    for i, g in enumerate(NAMES):
-        expected = stats.combine_pvalues(np.clip(P[i], 1e-300, 1.0), method='fisher').pvalue
-        np.testing.assert_allclose(_row(out, g)['pvals_pooled'], max(expected, 1e-300), rtol=1e-9)
-
-
-@pytest.mark.parametrize('pooler,analytical', [(_pool_stouffer_pvals, stouffer_fast),
-                                               (_pool_fisher_pvals, fisher_fast)])
-def test_the_permutation_engine_pools_as_the_analytical_method(pooler, analytical):
+def test_the_permutation_engine_pools_stouffer_as_the_analytical_method():
     valid = np.ones_like(P, dtype=bool)
-    engine = pooler(LFC, np.full_like(P, 0.04), valid, pval_matrix=P)
-    out = analytical(_studies(), min_studies=2).set_index('names').loc[NAMES]
+    engine = _pool_stouffer_pvals(LFC, np.full_like(P, 0.04), valid, pval_matrix=P)
+    out = stouffer_fast(_studies(), min_studies=2).set_index('names').loc[NAMES]
+    np.testing.assert_allclose(engine, out['pvals_pooled'].to_numpy(float), rtol=1e-9)
+
+
+def test_the_permutation_engine_pools_reml_as_the_analytical_method():
+    valid = np.ones_like(P, dtype=bool)
+    engine = _pool_reml_pvals(LFC, np.full_like(P, 0.04), valid)
+    out = reml_fast(_studies(), min_studies=2).set_index('names').loc[NAMES]
     np.testing.assert_allclose(engine, out['pvals_pooled'].to_numpy(float), rtol=1e-9)
 
 

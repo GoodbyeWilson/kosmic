@@ -24,11 +24,6 @@ Benchmark harnesses that other scripts import.
 
 Checks against real data, run by hand and not part of `pytest`.
 
-- `cc_exact_vs_fast.py` — the exact case-control permutation against the
-  fast engine and the analytical p-values, on the DCM endothelial cells
-  (ADR-018). Reads the project named by `KOSMIC_DCM_PROJECT`; writes only
-  to its output folder. The figures in the Statistical approach help page
-  come from its `boot` output.
 - `cc_exact_vs_vec.py` - the exact and the vectorised case-control
   permutation (ADR-019) through `consensus_cc_permutation` on the same
   studies and shuffles: null values, null tail fractions and genes at FDR 5%.
@@ -43,8 +38,8 @@ Method comparisons and reference builders.
   `compare_pathway_methods.py`, `compare_top_methods*.py` — head-to-head
   runs of the pooling and DE methods on simulated data. Write CSVs
   alongside themselves or into `results/`.
-- `benchmark_dl_welch.py`, `sweep_k_tau.py` — DL vs Welch, and how the
-  methods behave as study count k and heterogeneity τ² vary.
+- `sweep_k_tau.py` — how the methods behave as study count k and
+  heterogeneity τ² vary.
 - `build_reference.py` — build a cell-type centroid reference (`.json.gz`)
   from an annotated h5ad, for `kosmic/reference/atlases/`. Record the
   input and filters in the file's `description` field.
@@ -67,8 +62,8 @@ Method comparisons and reference builders.
 
 Validation and one-off data gathering.
 
-- `validate_simulation.py`, `validate_deseq2_fast.py` — check the
-  fast DESeq2 path and the simulation framework against ground truth.
+- `validate_simulation.py` — checks the simulation framework against
+  ground truth.
   `METHODS.md` describes the simulation design;
   `gene_method_benchmark_results.csv` is the last full run.
 - `find_hf_geo_datasets.py` — query GEO for heart-failure snRNA-seq

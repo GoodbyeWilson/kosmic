@@ -96,8 +96,8 @@ folder beside the results; running again with the same settings continues
 from them, and settings or data that differ start the permutations again.
 Both need each study's pseudobulk file to carry the
 covariates of its DE run; a study that does not says so and asks for its
-DE run to be repeated. Leave-one-study-out validation always uses the
-approximate engine.
+DE run to be repeated. Leave-one-study-out validation uses each method's
+analytical p-value; it does not run a permutation.
 
 Two settings under the box apply to a permutation only. Both are off by
 default.

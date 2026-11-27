@@ -102,7 +102,7 @@ _WORKFLOWS = (
             '{study}/results/de_analysis/statistics/ with the naming '
             'convention {accession}_DE_{method}.csv.',
             'Open Meta-Analysis. Select studies, choose pooling methods '
-            '(DL / REML / SumRank / gwOP / Fisher / Stouffer + HKSJ), '
+            '(REML / SumRank / Stouffer / vote counting), '
             'run consensus + LOO validation.',
         ),
     },

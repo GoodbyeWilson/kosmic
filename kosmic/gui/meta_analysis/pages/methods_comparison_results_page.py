@@ -352,12 +352,9 @@ _PANELS = [
 # the first word of the label from METHODS_REGISTRY if a key is missing
 # here (but every key in the registry should have an entry).
 _METHOD_SHORT = {
-    'dl': 'DL',
     'reml': 'REML',
     'stouffer': 'Stouffer',
-    'fisher': 'Fisher',
     'sumrank': 'SumRank',
-    'gwop': 'gwOP',
     'vote_count': 'Votes',
 }
 
@@ -661,9 +658,8 @@ class MethodsComparisonResultsPage(SimplePage):
 
         # ---- Pairwise intersections + unions ---------------------------
         def _short(key: str) -> str:
-            # Use the unambiguous short code so DL / DL-maj / DL-str are
-            # distinguishable (same for gwOP / gwOP-str). Fall back to
-            # first word of the registry label if a key isn't mapped.
+            # The method's short code; the first word of the registry
+            # label if a key isn't mapped.
             if key in _METHOD_SHORT:
                 return _METHOD_SHORT[key]
             return key_to_label.get(key, key).split(' ')[0]

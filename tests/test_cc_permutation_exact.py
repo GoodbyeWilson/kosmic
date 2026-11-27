@@ -64,11 +64,8 @@ def test_permutation_p_is_never_zero():
 
 # --- engine names ------------------------------------------------------------
 
-def test_engine_names():
-    assert cc.normalise_de_method('deseq2') == 'deseq2_fast'
-    assert cc.normalise_de_method('deseq2_fast') == 'deseq2_fast'
-    assert cc.normalise_de_method('deseq2_exact') == 'deseq2_exact'
-    assert cc.normalise_de_method('welch_cpm') == 'welch_cpm'
+def test_the_engines_are_the_exact_and_the_vectorised():
+    assert set(cc._REFIT_ENGINES) == {'deseq2_exact', 'deseq2_vec'}
 
 
 # --- fixtures: three small studies ---------------------------------------------
@@ -197,7 +194,7 @@ def test_an_exact_run_calibrates_and_records_how(studies, observed, tmp_path):
     df = out['reml']
     info = df.attrs['cc_permutation']
     assert info['engine'] == 'deseq2_exact' and info['stratified'] is True
-    assert info['n_permutations'] == 3 and info['approximation'] is False
+    assert info['n_permutations'] == 3 and 'approximation' not in info
     assert info['covariates'] == {'A': ['sex_inferred'], 'B': ['sex_inferred'],
                                   'C': ['sex_inferred']}
     assert info['failed_study_fits'] == 0
@@ -239,13 +236,12 @@ def test_saved_permutations_of_other_settings_are_not_reused(studies, observed, 
 
 # --- the fast engine's name -------------------------------------------------------
 
-def test_the_fast_engine_is_selected_by_its_own_name(studies, observed):
-    msgs = []
-    out = cc.consensus_cc_permutation(
-        studies, observed, n_perms=2, seed=3, de_method='deseq2_fast',
-        min_studies=2, n_workers=1, status_cb=msgs.append)
-    assert any('fast, an approximation' in m for m in msgs)
-    assert out['reml'].attrs['cc_permutation']['approximation'] is True
+@pytest.mark.parametrize('engine', ['deseq2_fast', 'deseq2', 'welch_cpm', 'welch_raw'])
+def test_a_removed_engine_is_refused_not_substituted(studies, observed, engine):
+    with pytest.raises(ValueError, match='Unknown CC permutation engine'):
+        cc.consensus_cc_permutation(
+            studies, observed, n_perms=2, seed=3, de_method=engine,
+            min_studies=2, n_workers=1)
 
 
 def test_worker_processes_give_the_same_result_as_one_process(studies, observed, tmp_path):

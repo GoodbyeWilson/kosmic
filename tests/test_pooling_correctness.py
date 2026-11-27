@@ -1,14 +1,8 @@
 """Correctness sentinels for the pooling methods exposed in the GUI.
 
-KOSMIC offers six pooling methods across three families:
-
-- Effect-size: DL, REML
-- Rank: SumRank, gwOP
-- P-value: Fisher, Stouffer
-
-DL has its own file (``test_dl_correctness.py``) covering the τ²
-truncation behaviour and HKSJ variant. This file adds one canonical
-correctness sentinel per remaining method.
+KOSMIC offers REML (effect size), SumRank (rank), Stouffer (p-value)
+and vote counting (tested in ``test_pooling_vote_count.py``). This file
+holds one canonical correctness sentinel per method.
 
 The rank and p-value methods are tested in a realistic gene-set context
 (SumRank needs a real
@@ -21,8 +15,6 @@ import pandas as pd
 import pytest
 from scipy import stats as scipy_stats
 
-from kosmic.meta_analysis.pooling.fisher import fisher_fast
-from kosmic.meta_analysis.pooling.gwop import gwop_fast
 from kosmic.meta_analysis.pooling.reml import reml_fast
 from kosmic.meta_analysis.pooling.stouffer import stouffer_fast
 from kosmic.meta_analysis.pooling.sumrank import sumrank_fast
@@ -78,16 +70,12 @@ _PI_VARIANCES = [0.043, 0.058, 0.028, 0.018, 0.058, 0.05]
 @pytest.mark.parametrize("k, method, tau2, lo, hi", [
     (5, "reml", 0.0, -1.0446099202, -0.5231923222),
     (6, "reml", 0.1170077380, -1.7293649236, 0.3730126766),
-    (3, "dl", 0.0321662791, -3.8348272653, 2.2081755650),
 ])
 def test_prediction_interval_matches_metafor(k, method, tau2, lo, hi):
     """The prediction interval uses t with k-2 degrees of freedom, as in
     metafor's pi.type="Riley". A normal (1.96) interval is narrower, most
     of all for few studies."""
-    from kosmic.meta_analysis.pooling.dl import dl_fast
-
-    fn = reml_fast if method == "reml" else dl_fast
-    row = fn(_single_gene_datasets(_PI_EFFECTS[:k], _PI_VARIANCES[:k]),
+    row = reml_fast(_single_gene_datasets(_PI_EFFECTS[:k], _PI_VARIANCES[:k]),
              min_studies=2).iloc[0]
     np.testing.assert_allclose(row['tau_squared'], tau2, atol=2e-5)
     np.testing.assert_allclose(row['pi_lower'], lo, atol=2e-4)
@@ -147,33 +135,6 @@ def _row(df, gene_name):
 
 
 # ----------------------------------------------------------------------
-# Fisher: matches scipy on the planted SIG gene
-# ----------------------------------------------------------------------
-def test_fisher_pooled_pvalue_orders_sig_before_null(three_studies_30_genes):
-    """Fisher: planted SIG gene must have a smaller pooled p-value than
-    the planted NULL gene. Sanity check that χ² combined-p is doing
-    something."""
-    out = fisher_fast(three_studies_30_genes, min_studies=2)
-    sig = _row(out, 'G00')
-    null = _row(out, 'G01')
-    assert sig['pvals_pooled'] < null['pvals_pooled']
-
-
-def test_fisher_matches_scipy_on_the_raw_pvalues(three_studies_30_genes):
-    """KOSMIC's Fisher is the textbook test: each study's p used as it is,
-    so the combined p equals scipy.stats.combine_pvalues."""
-    sig_raw = np.array([
-        ds[ds['names'] == 'G00'].iloc[0]['pvals']
-        for ds in three_studies_30_genes
-    ])
-    expected = scipy_stats.combine_pvalues(sig_raw, method='fisher').pvalue
-
-    out = fisher_fast(three_studies_30_genes, min_studies=2)
-    sig = _row(out, 'G00')
-    np.testing.assert_allclose(sig['pvals_pooled'], expected, rtol=1e-10)
-
-
-# ----------------------------------------------------------------------
 # Stouffer: planted SIG gene must beat planted NULL gene
 # ----------------------------------------------------------------------
 def test_stouffer_pooled_pvalue_orders_sig_before_null(three_studies_30_genes):
@@ -189,13 +150,6 @@ def test_stouffer_pooled_pvalue_orders_sig_before_null(three_studies_30_genes):
 # ----------------------------------------------------------------------
 def test_sumrank_orders_sig_before_null(three_studies_30_genes):
     out = sumrank_fast(three_studies_30_genes, min_studies=2)
-    sig = _row(out, 'G00')
-    null = _row(out, 'G01')
-    assert sig['pvals_pooled'] < null['pvals_pooled']
-
-
-def test_gwop_orders_sig_before_null(three_studies_30_genes):
-    out = gwop_fast(three_studies_30_genes, min_studies=2)
     sig = _row(out, 'G00')
     null = _row(out, 'G01')
     assert sig['pvals_pooled'] < null['pvals_pooled']

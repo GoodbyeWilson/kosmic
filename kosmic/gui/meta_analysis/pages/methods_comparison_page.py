@@ -143,7 +143,7 @@ class IndividualMethodsWorker(BaseWorker):
             from kosmic.meta_analysis.cc_permutation import (
                 consensus_cc_permutation)
 
-            cc_de_method = self.params.get('de_method', 'deseq2_fast')
+            cc_de_method = self.params['de_method']
             self.progress.emit(
                 f"CC permutation: {n_cc_perms} perms, {cc_de_method}, "
                 f"{len(pb_data)} studies...")
@@ -344,8 +344,7 @@ class MethodsComparisonPage(QWidget):
 
         methods_box = SettingsGroup("Methods", collapsible=True, expanded=True)
         self._method_checks: Dict[str, QCheckBox] = {}
-        default_on = {'dl', 'reml', 'stouffer', 'fisher',
-                      'sumrank', 'gwop'}
+        default_on = {'reml', 'sumrank', 'stouffer'}
         for key, label in METHODS_REGISTRY:
             cb = QCheckBox(label)
             cb.setChecked(key in default_on)
@@ -355,12 +354,14 @@ class MethodsComparisonPage(QWidget):
 
         settings_box = SettingsGroup("Settings", collapsible=True, expanded=True)
         self._cal_combo = QComboBox()
-        self._cal_combo.addItems(["Analytical", "CC permutation"])
+        self._cal_combo.addItems(["Analytical", "CC permutation (fast)",
+                                  "CC permutation (exact, slow)"])
+        self._cal_combo.setToolTip(
+            "Analytical: each method's own p-value. CC permutation: shuffle "
+            "the disease and control labels within each study and re-fit "
+            "its DESeq2 model on every shuffle, by array code (fast) or "
+            "with PyDESeq2 itself (exact).")
         settings_box.add_row("Calibration:", self._cal_combo)
-
-        self._de_combo = QComboBox()
-        self._de_combo.addItems(["DESeq2", "Welch CPM", "Welch Raw"])
-        settings_box.add_row("DE method:", self._de_combo)
 
         self._min_studies = QSpinBox()
         self._min_studies.setRange(2, 20)
@@ -700,9 +701,21 @@ class MethodsComparisonPage(QWidget):
                                 "Select at least one method.")
             return
 
-        cal = ['analytical', 'cc_perm'][self._cal_combo.currentIndex()]
-        de_methods = ['deseq2', 'welch_cpm', 'welch_raw']
-        de = de_methods[self._de_combo.currentIndex()]
+        cal_index = self._cal_combo.currentIndex()
+        cal = 'analytical' if cal_index == 0 else 'cc_perm'
+        de = 'deseq2_exact' if cal_index == 2 else 'deseq2_vec'
+        if cal == 'cc_perm' and de == 'deseq2_vec':
+            from kosmic.meta_analysis.vec_lbfgsb import available
+            if not available():
+                self.log_message.emit(
+                    "The fast permutation needs scipy's private L-BFGS-B "
+                    "interface, which this scipy does not provide in the form "
+                    "it expects. Choose the exact permutation.")
+                dialogs.warning(
+                    self, "Fast permutation unavailable",
+                    "The fast permutation cannot run with this version of "
+                    "scipy. Choose 'CC permutation (exact, slow)' instead.")
+                return
 
         params = {
             'method_keys': selected,

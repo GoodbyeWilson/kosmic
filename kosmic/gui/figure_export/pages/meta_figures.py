@@ -323,18 +323,16 @@ class LeaveOneOutPage(_ItemPage):
 _NO_OVERLAY = "None"
 
 # Method names as the Meta-Analysis page shows them, for the legend.
-_METHOD_LABELS = {'dl': 'DL', 'reml': 'REML', 'stouffer': 'Stouffer',
-                  'stouffer_weighted': 'Weighted Stouffer', 'fisher': 'Fisher',
-                  'sumrank': 'SumRank', 'gwop': 'gwOP'}
+_METHOD_LABELS = {'reml': 'REML', 'stouffer': 'Stouffer', 'sumrank': 'SumRank'}
 
 
 def _method_label(key: str) -> str:
-    """'reml_top50_hksj' -> 'REML (top 50%, HKSJ)'."""
-    base = key.removesuffix('_hksj').removesuffix('_top50')
-    mods = ((['top 50%'] if '_top50' in key else [])
-            + (['HKSJ'] if key.endswith('_hksj') else []))
-    name = _METHOD_LABELS.get(base, base)
-    return f"{name} ({', '.join(mods)})" if mods else name
+    """'sumrank_top50' -> 'SumRank (best 50% of studies)'."""
+    from kosmic.meta_analysis.pooling_dispatch import sumrank_proportion
+    prop = sumrank_proportion(key)
+    if prop is not None and prop < 1.0:
+        return f"SumRank (best {int(round(prop * 100))}% of studies)"
+    return _METHOD_LABELS.get(key, key)
 
 
 class _VoteLevelsControls(FigureControls):

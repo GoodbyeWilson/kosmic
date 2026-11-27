@@ -4,18 +4,11 @@
 #
 #     zᵢ = Φ⁻¹(1 − pᵢ/2) · sign(logFCᵢ)
 #
-# Pooled (unweighted)::
+# Pooled::
 #
 #     Z = Σᵢ zᵢ / √k    ∼ N(0, 1) under H0
 #
-# Pooled (precision-weighted, wᵢ = 1/SEᵢ)::
-#
-#     Z = Σᵢ wᵢ·zᵢ / √(Σᵢ wᵢ²)
-#
-# Direction-aware (uses the sign of logFC). The √k boost gives it access
-# to subthreshold-consistent signal — a property of any √k-boosted
-# direction-aware combined-Z method rather than something specific to
-# DerSimonian-Laird's variance-weighted pooling.
+# Direction-aware (uses the sign of logFC).
 from __future__ import annotations
 from kosmic import MIN_STUDIES
 
@@ -27,8 +20,7 @@ from .pooling_core import (
 )
 
 
-def stouffer_fast(datasets, min_studies=MIN_STUDIES, weighted=False,
-                  progress_callback=None):
+def stouffer_fast(datasets, min_studies=MIN_STUDIES, progress_callback=None):
     """Stouffer's Z meta-analysis (vectorised).
 
     Parameters
@@ -37,15 +29,13 @@ def stouffer_fast(datasets, min_studies=MIN_STUDIES, weighted=False,
         Each with columns: names, logfoldchanges, se, pvals (or pvals_adj).
     min_studies : int
         Admission criterion on the raw per-gene study count.
-    weighted : bool, default False
-        If True, weight per-study z by 1/SE (precision weights).
     progress_callback : callable, optional
 
     Returns
     -------
     DataFrame
-        Standard meta-analysis columns. Pooled logFC / SE / I² come from
-        DL inverse-variance weighting for the volcano and CI display.
+        Standard meta-analysis columns. Pooled logFC / SE / I² are REML's,
+        for the volcano and CI display.
         'z_stat' is the actual Stouffer pooled Z (the real test
         statistic); 'pvals_pooled' is the two-sided normal tail of
         '|Z|'.
@@ -71,20 +61,12 @@ def stouffer_fast(datasets, min_studies=MIN_STUDIES, weighted=False,
                      np.where(effects_matrix < 0, -1.0, 0.0))
     z_signed = np.where(p_valid, z_mag * signs, 0.0)
 
-    if weighted:
-        se_safe = np.where(valid_mask & (var_matrix > 0),
-                           np.sqrt(var_matrix), 1.0)
-        w = np.where(p_valid, 1.0 / se_safe, 0.0)
-        num = (w * z_signed).sum(axis=1)
-        denom = np.sqrt((w ** 2).sum(axis=1))
-        pooled_z = np.where(denom > 0, num / denom, 0.0)
-    else:
-        pooled_z = np.where(
-            k_arr > 0,
-            z_signed.sum(axis=1)
-            / np.sqrt(np.maximum(k_arr, 1).astype(float)),
-            0.0,
-        )
+    pooled_z = np.where(
+        k_arr > 0,
+        z_signed.sum(axis=1)
+        / np.sqrt(np.maximum(k_arr, 1).astype(float)),
+        0.0,
+    )
 
     pvals = np.where(k_arr > 0,
                      2.0 * norm.sf(np.abs(pooled_z)), 1.0)
@@ -96,11 +78,10 @@ def stouffer_fast(datasets, min_studies=MIN_STUDIES, weighted=False,
     mean_lfc, se_pooled, _tau2, I2, _wre = _vectorized_reml(
         effects_matrix, var_matrix, valid_mask)
 
-    pooling_method = 'stouffer_weighted' if weighted else 'stouffer'
     result = _build_result_df(
         gene_names, mean_lfc, se_pooled, I2, k_arr,
         valid_mask, pathway_map, study_info, min_studies,
-        pooling_method=pooling_method)
+        pooling_method='stouffer')
     if not result.empty:
         pval_by_gene = dict(zip(gene_names, pvals))
         result['pvals_pooled'] = result['names'].map(pval_by_gene).astype(float)

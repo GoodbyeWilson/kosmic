@@ -1,7 +1,8 @@
-# REML random-effects meta-analysis — unified entry point.
+# REML random-effects meta-analysis, vectorised over genes.
 #
-# Single 'reml_fast' covering plain REML and REML with HKSJ correction,
-# vectorised over genes. Per-row callers (single pathway / gene, K studies)
+# 'reml_fast' pools each gene's log2 fold changes with the between-study
+# variance tau² estimated by restricted maximum likelihood and tests the
+# pooled effect with a normal (Wald) test. Per-row callers (single pathway / gene, K studies)
 # build a 1-row DataFrame per study and call 'reml_fast' directly — see
 # 'gui.meta_analysis.pages.pathway_ma_page._pool_advanced'.
 #
@@ -9,9 +10,7 @@
 # (Fisher-scoring iteration reaches the same maximum of the REML log-likelihood
 # that metafor does; cross-checked against 'scipy.optimize.minimize_scalar'
 # on the REML log-likelihood and against metafor's published 'dat.bcg' values,
-# tau² and I², in 'tests/test_paper_textbook_fixes.py'). With 'hksj=True' it is
-# the ad hoc variant, 'metafor::rma(method="REML", test="adhoc")': the HKSJ
-# factor is truncated at 1 (pooling_core._hksj_se). Plain 'knha' does not truncate.
+# tau² and I², in 'tests/test_paper_textbook_fixes.py').
 from __future__ import annotations
 from kosmic import MIN_STUDIES
 
@@ -19,11 +18,26 @@ import numpy as np
 
 from .pooling_core import (
     _build_effect_matrices,
-    _vectorized_dl,
-    _hksj_se,
     _prediction_interval,
     _build_result_df,
 )
+
+
+def _moment_tau2(eff, var, valid_mask):
+    """The method-of-moments tau² (DerSimonian & Laird 1986), REML's starting
+    value: max(0, (Q - (k - 1)) / C), with Q Cochran's statistic and
+    C = Σw - Σw² / Σw, w = 1/v. Only the start: the Fisher scoring below
+    then reaches the REML maximum whatever value it starts from."""
+    w = np.where(valid_mask, 1.0 / var, 0.0)
+    sum_w = w.sum(axis=1)
+    pooled_fe = np.where(sum_w > 0, (w * eff).sum(axis=1) / np.where(sum_w > 0, sum_w, 1.0), 0.0)
+    resid = np.where(valid_mask, eff - pooled_fe[:, None], 0.0)
+    Q = (w * resid ** 2).sum(axis=1)
+    df = valid_mask.sum(axis=1).astype(float) - 1
+    C = sum_w - np.where(sum_w > 0, (w ** 2).sum(axis=1) / np.where(sum_w > 0, sum_w, 1.0), 0.0)
+    tau2 = np.zeros_like(Q)
+    np.divide(Q - df, C, out=tau2, where=(C > 0) & (df > 0))
+    return np.maximum(0.0, tau2)
 
 
 # Vectorised REML τ² (gene × study matrices)
@@ -32,13 +46,12 @@ def _vectorized_reml(effects_matrix, var_matrix, valid_mask,
                      max_iter=100, tol=1e-6):
     """Fisher-scoring REML τ² across all genes at once.
 
-    Starts from the DL estimate, iterates until convergence. Returns
-    '(pooled, se_pooled, tau2, I2, weights_re)'.
+    Starts from the method-of-moments estimate, iterates until convergence.
+    Returns '(pooled, se_pooled, tau2, I2, weights_re)'.
     """
-    _, _, tau2, _, _, _ = _vectorized_dl(effects_matrix, var_matrix, valid_mask)
-
     eff = np.where(valid_mask, effects_matrix, 0.0)
     var = np.where(valid_mask, var_matrix, np.inf)
+    tau2 = _moment_tau2(eff, var, valid_mask)
 
     for _ in range(max_iter):
         total_var = np.where(valid_mask, var + tau2[:, None], np.inf)
@@ -78,8 +91,7 @@ def _vectorized_reml(effects_matrix, var_matrix, valid_mask,
     sum_w_fe = weights_fe.sum(axis=1)
     # I² as metafor computes it for any tau² estimator (Higgins & Thompson
     # 2002): tau² / (tau² + s²), where s² is the 'typical' within-study
-    # variance (k-1) Σw / ((Σw)² - Σw²), w = 1/v. For DerSimonian-Laird this
-    # equals (Q - df) / Q; for REML it does not, so the REML tau² is used.
+    # variance (k-1) Σw / ((Σw)² - Σw²), w = 1/v, here with the REML tau².
     k = valid_mask.sum(axis=1).astype(float)
     df = k - 1
     sum_w2_fe = (weights_fe ** 2).sum(axis=1)
@@ -94,8 +106,7 @@ def _vectorized_reml(effects_matrix, var_matrix, valid_mask,
 
 # Public gene-level entry point
 
-def reml_fast(datasets, min_studies=MIN_STUDIES, proportion_top=1.0, hksj=False,
-              progress_callback=None):
+def reml_fast(datasets, min_studies=MIN_STUDIES, progress_callback=None):
     """REML random-effects meta-analysis.
 
     Parameters
@@ -104,14 +115,6 @@ def reml_fast(datasets, min_studies=MIN_STUDIES, proportion_top=1.0, hksj=False,
         Each with columns: names, logfoldchanges, se, pathways (optional).
     min_studies : int
         Minimum datasets a gene must appear in post-filter.
-    proportion_top : float, default 1.0
-        Fraction of studies to keep per gene, selected by lowest SE
-        (most precise first). 1.0 = keep all; 0.5 = top-50%. Clamped
-        to a floor of 2 studies per gene.
-    hksj : bool, default False
-        If True, apply Hartung-Knapp-Sidik-Jonkman correction: replace
-        the pooled SE with the HKSJ-corrected form and use t-distribution
-        with k−1 df for p-values.
     progress_callback : callable, optional
         Called with (current, total).
 
@@ -134,22 +137,13 @@ def reml_fast(datasets, min_studies=MIN_STUDIES, proportion_top=1.0, hksj=False,
      pathway_map, study_info, _dataset_names, _) = _build_effect_matrices(datasets)
 
     k_arr = valid_mask.sum(axis=1).astype(int)
-
-    if proportion_top < 1.0:
-        se_matrix = np.where(valid_mask, np.sqrt(var_matrix), np.inf)
-        rank = se_matrix.argsort(axis=1).argsort(axis=1)
-        k_top = np.maximum(np.ceil(k_arr * proportion_top).astype(int), 2)
-        k_top = np.minimum(k_top, k_arr)
-        analysis_mask = valid_mask & (rank < k_top[:, None])
-        k_analysis = analysis_mask.sum(axis=1).astype(int)
-    else:
-        analysis_mask = valid_mask
-        k_analysis = k_arr
+    analysis_mask = valid_mask
+    k_analysis = k_arr
 
     pooled, se_pooled, tau2, I2, weights_re = _vectorized_reml(
         effects_matrix, var_matrix, analysis_mask)
 
-    # Q statistic (fixed-effects Cochran's Q on the analysis subset)
+    # Q statistic (fixed-effects Cochran's Q)
     eff = np.where(analysis_mask, effects_matrix, 0.0)
     var = np.where(analysis_mask, var_matrix, np.inf)
     w_fe = np.where(analysis_mask, 1.0 / var, 0.0)
@@ -159,23 +153,12 @@ def reml_fast(datasets, min_studies=MIN_STUDIES, proportion_top=1.0, hksj=False,
     resid_fe = np.where(analysis_mask, eff - pooled_fe[:, None], 0.0)
     Q_arr = (w_fe * resid_fe ** 2).sum(axis=1)
 
-    if hksj:
-        se_pooled = _hksj_se(pooled, eff, weights_re, analysis_mask)
-
-    parts = ['reml']
-    if proportion_top < 1.0:
-        parts.append(f'top{int(round(proportion_top * 100))}')
-    if hksj:
-        parts.append('hksj')
-    pooling_method = '_'.join(parts)
-
     result = _build_result_df(
         gene_names, pooled, se_pooled, I2, k_analysis,
         analysis_mask, pathway_map, study_info, min_studies,
-        hksj=hksj, pooling_method=pooling_method,
-        k_filter=k_arr)
+        pooling_method='reml')
 
-    # Append RE reporting columns (same shape as dl_fast).
+    # Append the random-effects reporting columns.
     if not result.empty:
         gene_to_idx = {g: i for i, g in enumerate(gene_names)}
         row_idx = np.array([gene_to_idx[g] for g in result['names']])

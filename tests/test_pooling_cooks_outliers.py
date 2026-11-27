@@ -22,7 +22,7 @@ def _study(i, cooks=False):
 STUDIES = [_study(i, cooks=(i == 2)) for i in range(4)]
 
 
-@pytest.mark.parametrize("method", ["reml", "dl", "stouffer", "sumrank", "fisher"])
+@pytest.mark.parametrize("method", ["reml", "stouffer", "sumrank"])
 def test_a_cooks_outlier_counts_as_missing_for_every_method(method):
     out = get_analytical_pool_fn(method, 4)(STUDIES, min_studies=4).set_index("names")
     assert "G0" not in out.index                 # in only 3 of the 4 studies

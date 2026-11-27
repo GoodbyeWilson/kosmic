@@ -230,7 +230,7 @@ def test_loo_guard_counts_pooled_studies_not_loaded_ones(app, meta_df):
     p = ValidationPage()
     p.set_studies([{"name": "S1", "df": meta_df},
                    {"name": "S2", "df": meta_df}])
-    p.set_run_context({"meta_df": meta_df, "method_keys": ["dl"],
+    p.set_run_context({"meta_df": meta_df, "method_keys": ["reml"],
                        "params": {"calibration": "analytical"},
                        "de_dfs": [meta_df] * 3,
                        "labels": ["S1", "S2", "S3"]})
@@ -248,9 +248,9 @@ def test_pooling_run_feeds_both_downstream_steps(app, meta_df):
     ws = MetaAnalysisWorkspace()
     g = ws._gene_ma_page
     g._meta_df = meta_df
-    g._method_keys = ["dl"]
+    g._method_keys = ["reml"]
     g._last_consensus_params = {"calibration": "analytical",
-                                "method_keys": ["dl"]}
+                                "method_keys": ["reml"]}
     g._last_consensus_de_dfs = [meta_df] * 3
     g._last_consensus_labels = ["S1", "S2", "S3"]
     ws._on_gene_ma_analysis_complete()

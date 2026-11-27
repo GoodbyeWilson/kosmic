@@ -15,6 +15,6 @@ KOSMIC is split into "workspaces" or tabs that provide an end-to-end meta-analys
 
   - **Differential Expression** - Once you've got annotated cells, you can perform pseudobulk differential expression analysis here. But will results from one study replicate in another?
 
-  - **Meta-Analysis** - The whole point of KOSMIC. Pool DE results across multiple datasets to ask whether a gene is *reliably* altered, instead of altered in just one study. Random-effects models (DerSimonian-Laird, REML), classical p-value pooling (Fisher, Stouffer), and newer rank-based methods (SumRank, wOP, rOP). Has methods for assessing at the gene and pathway level.
+  - **Meta-Analysis** - The whole point of KOSMIC. Pool DE results across multiple datasets to ask whether a gene is *reliably* altered, instead of altered in just one study. REML random effects, Stouffer's p-value pooling, SumRank's rank-based pooling and vote counting. Has methods for assessing at the gene and pathway level.
 
   - **Figure Export** - We all want nice figures, so this tab creates them using Matplotlib.
