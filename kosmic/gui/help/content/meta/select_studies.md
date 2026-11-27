@@ -88,9 +88,9 @@ folder for the current selection. Results saved by earlier versions in
 
 ## DE method filter
 
-The meta-analysis pools DESeq2 results. When a study has results from
-more than one DE method, its DESeq2 result is used. A result without one
-uses the method it has, and the output panel says so.
+The meta-analysis pools DESeq2 results only. A study with no DESeq2
+result is not listed or pooled, and the output panel names it; run DESeq2
+for it in the DE workspace to include it.
 
 ## Skipping a problematic study
 

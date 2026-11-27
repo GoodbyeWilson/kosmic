@@ -31,7 +31,7 @@ ENTRIES = [
 
 
 def test_selection_gates_which_studies_are_pooled():
-    chosen, _fallback, skipped = select_de_entries(
+    chosen, _missing, skipped = select_de_entries(
         ENTRIES, ['deseq2'], allowed=['GSE1'])
     assert [e['accession'] for e in chosen] == ['GSE1']
     assert skipped == ['GSE2', 'GSE3']
@@ -39,14 +39,14 @@ def test_selection_gates_which_studies_are_pooled():
 
 def test_no_selection_means_everything_discovered():
     """None is 'no gate set yet', not 'select nothing'."""
-    chosen, _fallback, skipped = select_de_entries(ENTRIES, ['deseq2'])
-    assert [e['accession'] for e in chosen] == ['GSE1', 'GSE2', 'GSE3']
-    assert skipped == []
+    chosen, missing, skipped = select_de_entries(ENTRIES, ['deseq2'])
+    assert [e['accession'] for e in chosen] == ['GSE1', 'GSE2']
+    assert missing == ['GSE3:welch_cpm'] and skipped == []
 
 
 def test_empty_selection_is_treated_the_same_as_none():
-    chosen, _f, skipped = select_de_entries(ENTRIES, ['deseq2'], allowed=[])
-    assert len(chosen) == 3
+    chosen, missing, skipped = select_de_entries(ENTRIES, ['deseq2'], allowed=[])
+    assert len(chosen) == 2 and missing == ['GSE3:welch_cpm']
     assert skipped == []
 
 
@@ -58,18 +58,18 @@ def test_preferred_method_wins_within_an_accession():
     assert chosen[0]['de_method'] == 'welch_cpm'
 
 
-def test_alias_order_decides_the_fallback_within_an_accession():
-    chosen, fallback, _s = select_de_entries(
+def test_alias_order_decides_the_match_within_an_accession():
+    chosen, missing, _s = select_de_entries(
         ENTRIES, ['welch_cpm_eb', 'welch_cpm'], allowed=['GSE1'])
     assert chosen[0]['de_method'] == 'welch_cpm'
-    assert fallback == []
+    assert missing == []
 
 
-def test_missing_preferred_method_falls_back_and_is_reported():
-    chosen, fallback, _s = select_de_entries(
+def test_a_study_without_the_method_is_left_out_not_substituted():
+    chosen, missing, _s = select_de_entries(
         ENTRIES, ['deseq2'], allowed=['GSE3'])
-    assert chosen[0]['de_method'] == 'welch_cpm'
-    assert fallback == ['GSE3:welch_cpm']
+    assert chosen == []
+    assert missing == ['GSE3:welch_cpm']
 
 
 def test_non_de_entries_are_ignored():

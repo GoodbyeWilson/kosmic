@@ -533,24 +533,17 @@ class MetaAnalysisWorkspace(QWidget):
             acc = entry['accession']
             by_accession.setdefault(acc, []).append(entry)
 
-        # Map the user-selected DE method label to a filename pattern.
-        de_method_files = {
-            "DESeq2": "deseq2",
-            "Welch CPM": "welch_cpm",
-            "Welch Raw": "welch_raw",
-        }
-        preferred = de_method_files.get(self.de_method, 'deseq2')
-
+        # The meta-analysis pools DESeq2 results only; a study without
+        # one is not listed (no other DE method's result in its place).
         selected = []
         for acc, entries in by_accession.items():
             if entries[0]['file_type'] == 'de_results':
-                # Pick the user-selected method, fall back to whatever is available
-                match = next((e for e in entries if e.get('de_method') == preferred), None)
+                match = next((e for e in entries if e.get('de_method') == 'deseq2'), None)
                 if match:
                     selected.append(match)
                 else:
-                    selected.append(entries[0])
-                    self._log(f"  {acc}: {preferred} not found, using {entries[0].get('de_method', '?')}")
+                    self._log(f"  {acc}: no DESeq2 result, not listed "
+                              f"(has {entries[0].get('de_method', '?')})")
             else:
                 # GeneStats: prefer Norm
                 norm = next((e for e in entries if e.get('variant') == 'Norm'), None)

@@ -92,8 +92,8 @@ class _SumRankKeys:
 # The DE method whose results are pooled: DESeq2, the only one.
 _DE_METHOD_COMBO_MAP = ['deseq2']
 
-# Allowable filename-key fallbacks per DE method. Tight aliases only --
-# never silently substitute a different DE algorithm.
+# The filename keys a DE method's results are saved under. No other
+# DE method's results are ever used in their place.
 _DE_METHOD_ALIASES = {
     'deseq2':     ['deseq2'],
 }
@@ -985,7 +985,7 @@ class GeneMAPage(SidebarTabbedPage):
         # externals (which are selected by virtue of being imported).
         selected = {str(name) for name in self._labels}
 
-        chosen, fallback, _ = select_de_entries(
+        chosen, missing, _ = select_de_entries(
             de_entries, preferred_methods, allowed=selected or None)
 
         new_datasets = list(externals)
@@ -1015,7 +1015,7 @@ class GeneMAPage(SidebarTabbedPage):
         self._sync_min_studies()
         # Different DE method may live in a different analysis folder.
         clear_pb_path_cache()
-        return (len(new_datasets), len(de_entries), fallback)
+        return (len(new_datasets), len(de_entries), missing)
 
     def _show_vote_threshold(self, shown: bool) -> None:
         self._min_votes_label.setVisible(shown)
@@ -1089,7 +1089,7 @@ class GeneMAPage(SidebarTabbedPage):
 
         # Reload DE files for the selected method (Import page only loads once).
         de_method_key = self._current_de_method_key()
-        n_loaded, n_total, fallback = self._reload_datasets_for_de_method(
+        n_loaded, n_total, missing = self._reload_datasets_for_de_method(
             de_method_key)
         self.log_message.emit(
             f"Exploratory: DE method = {de_method_key}; pooling "
@@ -1106,30 +1106,21 @@ class GeneMAPage(SidebarTabbedPage):
                 f"study, or pick a different DE method.")
             return
 
-        # Modal warning on silent fallback: without it, mixed-method runs
-        # surface only as identical numbers across DE-method changes.
-        if fallback:
+        # A selected study with no DESeq2 result is left out, never pooled
+        # with another DE method's result; say so before running.
+        if missing:
             self.log_message.emit(
-                f"  studies falling back to non-preferred DE method: "
-                f"{', '.join(fallback)}")
-            n_fb = len(fallback)
-            n_match = n_loaded - n_fb
+                f"  studies with no DESeq2 result, not pooled: "
+                f"{', '.join(missing)}")
             msg = (
-                f"DE method picked: {de_method_key}.\n\n"
-                f"Of {n_loaded} loaded studies:\n"
-                f"  {n_match} have files matching '{de_method_key}'\n"
-                f"  {n_fb} fell back to a different DE method:\n     "
-                + "\n     ".join(fallback) + "\n\n"
-                f"Continuing would mix DE methods across studies, "
-                f"which is usually not what you want. To run "
-                f"'{de_method_key}' for the missing studies, go to "
-                f"the DE workspace and re-run DE for them with "
-                f"that method.\n\n"
-                f"Continue anyway with mixed methods?")
-            if not dialogs.confirm(self, "Mixed DE methods detected", msg):
+                f"{len(missing)} selected studies have no DESeq2 result "
+                f"and will not be pooled:\n     "
+                + "\n     ".join(missing) + "\n\n"
+                f"To include them, run DESeq2 for them in the DE "
+                f"workspace.\n\nContinue with the other {n_loaded} studies?")
+            if not dialogs.confirm(self, "Studies without DESeq2 results", msg):
                 self._status_label.setText(
-                    f"Aborted: {n_fb} studies missing "
-                    f"{de_method_key} DE files.")
+                    f"Aborted: {len(missing)} studies have no DESeq2 result.")
                 return
 
         cal_key = self._calibration_key()
@@ -2517,7 +2508,7 @@ class GeneMAPage(SidebarTabbedPage):
                 "Select at least one pooling method.")
             return
         de_method_key = self._current_de_method_key()
-        n_loaded, n_total_found, fallback = (
+        n_loaded, n_total_found, missing = (
             self._reload_datasets_for_de_method(de_method_key))
         self.log_message.emit(
             f"Hypothesis: DE method = {de_method_key}; reloaded "
@@ -2533,24 +2524,19 @@ class GeneMAPage(SidebarTabbedPage):
                 f"DE method.")
             return
 
-        if fallback:
+        if missing:
             self.log_message.emit(
-                f"  studies falling back to non-preferred DE method: "
-                f"{', '.join(fallback)}")
-            n_fb = len(fallback)
-            n_match = n_loaded - n_fb
+                f"  studies with no DESeq2 result, not pooled: "
+                f"{', '.join(missing)}")
             msg = (
-                f"DE method picked: {de_method_key}.\n\n"
-                f"Of {n_loaded} loaded studies:\n"
-                f"  {n_match} have files matching '{de_method_key}'\n"
-                f"  {n_fb} fell back to a different DE method:\n     "
-                + "\n     ".join(fallback) + "\n\n"
-                "Continuing would mix DE methods across studies. "
-                "Continue anyway with mixed methods?")
-            if not dialogs.confirm(self, "Mixed DE methods detected", msg):
+                f"{len(missing)} selected studies have no DESeq2 result "
+                f"and will not be pooled:\n     "
+                + "\n     ".join(missing) + "\n\n"
+                f"To include them, run DESeq2 for them in the DE "
+                f"workspace.\n\nContinue with the other {n_loaded} studies?")
+            if not dialogs.confirm(self, "Studies without DESeq2 results", msg):
                 self._status_label.setText(
-                    f"Aborted: {n_fb} studies missing "
-                    f"{de_method_key} DE files.")
+                    f"Aborted: {len(missing)} studies have no DESeq2 result.")
                 return
         self.log_message.emit(
             f"Hypothesis: {len(self._datasets)} datasets loaded")

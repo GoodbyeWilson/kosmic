@@ -193,17 +193,17 @@ def select_de_entries(entries: Sequence[dict],
     means no gate has been set yet and everything discovered is used.
 
     Within an accession, the first method in *preferred_methods* that
-    exists wins. If none does, the accession still runs on whatever it
-    has and is reported in *fallback*, since a study analysed with a
-    different engine is usually better than a silently missing study.
+    exists wins. An accession with none of them is not chosen: no other
+    DE method is pooled in its place. It is reported in *missing*.
 
     Returns
     -------
-    (chosen, fallback, skipped)
+    (chosen, missing, skipped)
         'chosen' is one entry per surviving accession, ordered by
-        accession. 'fallback' holds '"accession:method"' strings for
-        accessions that had no preferred method. 'skipped' holds
-        accessions dropped because they were not in *allowed*.
+        accession. 'missing' holds '"accession:method"' strings (the
+        method it does have) for accessions left out because they had
+        none of *preferred_methods*. 'skipped' holds accessions dropped
+        because they were not in *allowed*.
     """
     allowed_set = {str(a) for a in allowed} if allowed else None
 
@@ -214,7 +214,7 @@ def select_de_entries(entries: Sequence[dict],
         by_accession.setdefault(entry["accession"], []).append(entry)
 
     chosen: list[dict] = []
-    fallback: list[str] = []
+    missing: list[str] = []
     skipped: list[str] = []
 
     for accession in sorted(by_accession):
@@ -229,11 +229,11 @@ def select_de_entries(entries: Sequence[dict],
             if match is not None:
                 break
         if match is None:
-            match = candidates[0]
-            fallback.append(f"{accession}:{match.get('de_method', '?')}")
+            missing.append(f"{accession}:{candidates[0].get('de_method', '?')}")
+            continue
         chosen.append(match)
 
-    return chosen, fallback, skipped
+    return chosen, missing, skipped
 
 
 def split_cell_types(accessions_by_folder: dict[str, Sequence[str]]
