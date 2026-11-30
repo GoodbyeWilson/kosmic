@@ -1,0 +1,169 @@
+"""The main window's top bar: the workspaces as tabs across the top, and the
+project, settings and help menus that replaced the menu bar."""
+from __future__ import annotations
+
+import os
+
+import pytest
+
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+
+@pytest.fixture(scope='module')
+def app():
+    from PyQt6.QtWidgets import QApplication
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def bar(app):
+    from kosmic.gui.shared.top_bar import TopBar
+    return TopBar()
+
+
+def test_the_tabs_are_the_workspaces_in_order(bar):
+    assert [t.label for t in bar._tabs.values()] == [
+        'Project', 'Single-cell analysis', 'Differential expression',
+        'Meta-analysis', 'Methods comparison', 'Figures']
+
+
+def test_a_click_selects_one_tab(bar):
+    seen = []
+    bar.mode_selected.connect(seen.append)
+    bar._tabs['de'].clicked.emit()
+    assert seen == ['de'] and bar._tabs['de'].is_active()
+    bar.set_active('home')                      # Home is not a tab
+    assert not any(t.is_active() for t in bar._tabs.values())
+
+
+def test_the_logo_opens_home(bar):
+    seen = []
+    bar.home_clicked.connect(lambda: seen.append(True))
+    bar._logo.clicked.emit()
+    assert seen
+
+
+def test_the_project_button_names_the_project(bar):
+    assert bar._project_btn.text() == 'No project open'
+    bar.set_project_name('DCM project')
+    assert bar._project_btn.text() == 'DCM project'
+    bar.set_project_name('x' * 200, 'D:/projects/' + 'x' * 200)
+    assert bar._project_btn.text().endswith('…')
+    assert bar._project_btn.toolTip().startswith('D:/projects/')
+
+
+def test_the_tabs_drop_their_labels_when_the_window_is_narrow(bar):
+    bar.show()                                  # a hidden widget gets no resize events
+    bar.resize(4000, bar.HEIGHT)
+    assert not any(t._compact for t in bar._tabs.values())
+    bar.resize(1000, bar.HEIGHT)                # the window's minimum width
+    assert all(t._compact for t in bar._tabs.values())
+    assert bar.minimumSizeHint().width() <= 1000
+    bar.resize(4000, bar.HEIGHT)
+    assert not any(t._compact for t in bar._tabs.values())
+
+
+_WINDOW = '''
+import os, sys
+from pathlib import Path
+os.environ['QT_QPA_PLATFORM'] = 'offscreen'
+sys.path.insert(0, {root!r})
+from PyQt6.QtCore import QSettings
+from PyQt6.QtWidgets import QApplication
+app = QApplication(sys.argv[:1])
+import main
+tmp = Path({tmp!r})
+# Not the user's settings: nothing is reopened, and opening a project
+# below does not become their last or recent project.
+main.QSettings = lambda *a: QSettings(str(tmp / 'settings.ini'), QSettings.Format.IniFormat)
+win = main.AppWindow()
+assert win.menuBar().actions() == []
+bar = win._top_bar
+texts = lambda menu: [a.text() for a in menu.actions() if a.text()]
+assert texts(bar.settings_menu) == ['Plot settings...', 'Dark theme'], texts(bar.settings_menu)
+assert texts(bar.help_menu) == ['Help on this page', 'Offline help browser',
+                                'Start tutorial', 'Output log', 'About KOSMIC'], texts(bar.help_menu)
+assert texts(bar.project_menu) == ['Open project...', 'New project...'], texts(bar.project_menu)
+shortcuts = {{a.shortcut().toString() for a in win.actions()}}
+assert {{'Ctrl+O', 'Ctrl+,', 'F1', 'Ctrl+Q'}} <= shortcuts, shortcuts
+
+first, second = tmp / 'First project', tmp / 'Second project'
+for p in (first, second):
+    p.mkdir()
+win.set_project_directory(str(first))
+win.set_project_directory(str(second))
+assert bar._project_btn.text() == 'Second project'
+win._fill_project_menu()
+assert texts(bar.project_menu) == ['Recent projects', 'First project',
+                                   'Open project...', 'New project...'], texts(bar.project_menu)
+
+dark = win._is_dark
+win._dark_theme_action.trigger()
+assert win._is_dark is (not dark) and win._dark_theme_action.isChecked() is (not dark)
+sys.stdout.write('WINDOW_OK\\n')
+sys.stdout.flush()
+os._exit(0)
+'''
+
+
+def test_the_window_menus_live_in_the_top_bar(tmp_path):
+    """No menu bar; the project, settings and help menus hold what the File,
+    View and Help menus did, and the shortcuts still work. Run in a fresh
+    process, as the launch smoke test is."""
+    import subprocess
+    import sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run(
+        [sys.executable, '-c', _WINDOW.format(root=root, tmp=str(tmp_path))],
+        capture_output=True, text=True, timeout=180)
+    assert 'WINDOW_OK' in out.stdout, out.stderr[-3000:]
+
+
+def test_the_window_buttons_show_only_when_the_bar_is_the_title_bar(bar):
+    buttons = bar._window_buttons
+    assert [b.kind for b in buttons] == ['minimise', 'maximise', 'close']
+    assert all(b.isHidden() for b in buttons)
+    bar.show_window_buttons(True)
+    assert not any(b.isHidden() for b in buttons)
+    seen = []
+    bar.minimise_clicked.connect(lambda: seen.append('min'))
+    bar.maximise_clicked.connect(lambda: seen.append('max'))
+    bar.close_clicked.connect(lambda: seen.append('close'))
+    for b in buttons:
+        b.clicked.emit()
+    assert seen == ['min', 'max', 'close']
+    bar.set_maximised(True)
+    assert buttons[1].kind == 'restore'
+    bar.set_maximised(False)
+    assert buttons[1].kind == 'maximise'
+
+
+def test_the_bars_empty_space_is_the_title_bar(app):
+    """Windows drags the window by the bar's empty space and resizes it by
+    its edges; the tabs and buttons stay clickable."""
+    from PyQt6.QtCore import QPoint
+    from PyQt6.QtWidgets import QVBoxLayout, QWidget
+    from kosmic.gui.shared import window_frame
+    from kosmic.gui.shared.top_bar import TopBar
+    win = QWidget()
+    bar = TopBar()
+    lay = QVBoxLayout(win)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.addWidget(bar)
+    lay.addWidget(QWidget(), 1)
+    win.resize(2000, 800)
+    win.show()
+    app.processEvents()
+    frame = window_frame.WindowsFrame.__new__(window_frame.WindowsFrame)
+    frame._window, frame._title_bar = win, bar   # the hit test needs no Windows calls
+    at = lambda w, x, y: w.mapToGlobal(QPoint(x, y))  # noqa: E731
+    gap = (bar._tabs['figures'].geometry().right()
+           + bar._project_btn.geometry().left()) // 2   # between the tabs and the menus
+    assert frame.hit_test(at(bar, gap, bar.height() // 2)) == window_frame._HTCAPTION
+    assert frame.hit_test(at(bar._tabs['de'], 5, 5)) == window_frame._HTCLIENT
+    assert frame.hit_test(at(bar._logo, 5, 5)) == window_frame._HTCLIENT
+    assert frame.hit_test(at(win, 500, 2)) == window_frame._HTTOP
+    assert frame.hit_test(at(win, 2, 400)) == window_frame._HTLEFT
+    assert frame.hit_test(at(win, 1998, 798)) == window_frame._HTBOTTOMRIGHT
+    assert frame.hit_test(at(win, 900, 500)) == window_frame._HTCLIENT
+    win.close()

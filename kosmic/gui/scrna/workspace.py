@@ -7,7 +7,7 @@
 
 from typing import Optional
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QStackedWidget, QFileDialog,
+    QWidget, QVBoxLayout, QStackedWidget,
 )
 from PyQt6.QtCore import QSettings, pyqtSignal, QTimer
 
@@ -51,7 +51,7 @@ class ScRNAWorkspace(QWidget):
     dialog, and tutorial controller.
 
     WORKFLOW_STEPS defines the sidebar step list rendered by the
-    explorer pane when this workspace is active.
+    workflow sidebar when this workspace is active.
 
     Tabs reference *this* object as 'self.main_window' and rely on
     'set_adata()', 'set_project_directory()', 'mark_step_complete()',
@@ -68,9 +68,10 @@ class ScRNAWorkspace(QWidget):
         ("Decontaminate", "Remove ambient RNA per sample using cell-type labels."),
         ("Subset", "Subset to specific cell types for downstream analysis."),
     )
+    # Headings in the workflow sidebar, by the index of their first step.
+    WORKFLOW_GROUPS = {0: "Data preparation", 4: "Analysis"}
 
     status_message = pyqtSignal(str)
-    project_directory_changed = pyqtSignal(str)
     step_completed = pyqtSignal(int)
     steps_reset = pyqtSignal()  # emitted when all downstream steps are cleared (reload raw)
     tab_changed = pyqtSignal(int)  # emitted when active tab changes (0-based tab index)
@@ -160,7 +161,6 @@ class ScRNAWorkspace(QWidget):
                 tab.set_project_directory(directory)
 
         self.status_message.emit(f"Project: {directory}")
-        self.project_directory_changed.emit(directory)
 
         # Auto-advance to Load Data tab (unless set_adata already navigated to Inspect)
         if self.current_adata is None:
@@ -344,14 +344,6 @@ class ScRNAWorkspace(QWidget):
         broadcast — tabs pick up changes when they next become visible.
         """
         self._adata_version += 1
-
-    def open_project_dialog(self):
-        directory = QFileDialog.getExistingDirectory(
-            self, "Open Project Directory",
-            self.settings.value("last_directory", "")
-        )
-        if directory:
-            self.set_project_directory(directory)
 
     # ------------------------------------------------------------------
     # Workflow callbacks

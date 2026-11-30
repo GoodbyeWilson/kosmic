@@ -25,7 +25,7 @@ from kosmic.paths import MASTER_ACCESSION, processed_data_dir
 
 STEP_PROJECT, STEP_STUDIES, STEP_DATA, STEP_ATLAS, STEP_REVIEW = range(5)
 
-# (name, hint) pairs in the shape 'ExplorerPane.set_workflow_steps' takes.
+# (name, hint) pairs in the shape 'WorkflowSidebar.set_workflow_steps' takes.
 STEPS = (
     ("Project", "Choose the folder that holds this analysis."),
     ("Studies", "Add each dataset you want to compare as a study."),

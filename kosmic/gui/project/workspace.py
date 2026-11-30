@@ -9,7 +9,7 @@
 # reads what is on disk.
 #
 # Pure UI; AppWindow is the only consumer of its signals and owns the
-# explorer pane that lists the steps.
+# workflow sidebar that lists the steps.
 from __future__ import annotations
 
 from datetime import datetime
@@ -110,6 +110,8 @@ class ProjectWorkspace(QWidget):
     """KOSMIC Project hub: five workflow steps over the studies table."""
 
     WORKFLOW_STEPS = STEPS
+    # Heading in the workflow sidebar, by the index of its first step.
+    WORKFLOW_GROUPS = {0: "Project setup"}
     # F1 opens the help page for the step you are on (AppWindow reads
     # help_id off the widget; a property serves it per step).
     _STEP_HELP = ("project/project", "project/studies", "project/data",
@@ -217,11 +219,11 @@ class ProjectWorkspace(QWidget):
 
         self._open_btn = PrimaryButton("  Open Project...")
         self._open_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self._open_btn.clicked.connect(self._on_open_clicked)
+        self._open_btn.clicked.connect(self.choose_project_to_open)
         lay.addWidget(self._open_btn)
         self._create_btn = SecondaryButton("Create New Project...")
         self._create_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self._create_btn.clicked.connect(self._on_create_clicked)
+        self._create_btn.clicked.connect(self.choose_new_project)
         lay.addWidget(self._create_btn)
 
         self._side_recents_header = SecondaryLabel("Recent projects")
@@ -401,14 +403,14 @@ class ProjectWorkspace(QWidget):
         open_btn.setMinimumHeight(36)
         open_btn.setFixedWidth(200)
         open_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        open_btn.clicked.connect(self._on_open_clicked)
+        open_btn.clicked.connect(self.choose_project_to_open)
         btn_row.addWidget(open_btn)
         self._welcome_open_btn = open_btn
         create_btn = SecondaryButton("Create New Project...")
         create_btn.setMinimumHeight(36)
         create_btn.setFixedWidth(220)
         create_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        create_btn.clicked.connect(self._on_create_clicked)
+        create_btn.clicked.connect(self.choose_new_project)
         btn_row.addWidget(create_btn)
         btn_row.addStretch()
         outer.addLayout(btn_row)
@@ -593,7 +595,7 @@ class ProjectWorkspace(QWidget):
         return panel
 
     # ------------------------------------------------------------------
-    # Workflow steps (AppWindow's explorer pane talks to these)
+    # Workflow steps (AppWindow's workflow sidebar talks to these)
     # ------------------------------------------------------------------
 
     @property
@@ -606,7 +608,7 @@ class ProjectWorkspace(QWidget):
         return self._current_step
 
     def on_sidebar_step(self, index: int) -> None:
-        """Explorer step clicked: swap the sidebar to that step's panel."""
+        """Workflow step clicked: swap the page sidebar to that step's panel."""
         if self._project_dir is None:
             index = STEP_PROJECT   # nothing else applies without a project
         index = max(STEP_PROJECT, min(STEP_REVIEW, index))
@@ -1183,14 +1185,14 @@ class ProjectWorkspace(QWidget):
                 self._study_table.selectRow(row)
                 return
 
-    def _on_open_clicked(self):
+    def choose_project_to_open(self):
         folder = QFileDialog.getExistingDirectory(
             self, "Open KOSMIC Project", self._last_directory
         )
         if folder:
             self.open_requested.emit(folder)
 
-    def _on_create_clicked(self):
+    def choose_new_project(self):
         parent = QFileDialog.getExistingDirectory(
             self, "Choose Parent Folder for New Project", self._last_directory
         )

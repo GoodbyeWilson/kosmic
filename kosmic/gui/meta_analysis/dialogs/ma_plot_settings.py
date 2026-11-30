@@ -1,6 +1,6 @@
 # Meta-Analysis Plot Settings
 # Non-modal dialog for meta-analysis plot options (Y-axis, significance
-# toggles, Olink overlays). Opened from View > Plot Settings when the
+# toggles, Olink overlays). Opened from Settings > Plot settings when the
 # meta-analysis workspace is active.
 #
 # Updates the GeneMAPage plots live via direct widget references.

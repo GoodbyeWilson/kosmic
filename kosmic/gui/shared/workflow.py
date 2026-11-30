@@ -1,16 +1,20 @@
-# The Explorer pane's workflow list and status panel.
+# The workflow list and the status line.
 #
-# 'WorkflowSteps' draws the numbered steps of the visible workspace
-# with active / complete state and emits 'step_clicked';
-# 'StepStatusPanel' is the STATUS block beneath the file tree, with a
-# one-line message and a progress bar. Both are owned by 'ExplorerPane'
-# and driven by 'AppWindow' on workspace activation; workspaces never
-# touch them directly.
+# 'WorkflowSteps' draws the numbered steps of the visible workspace, in
+# optional groups, with active / complete state and emits 'step_clicked';
+# it lives in the 'WorkflowSidebar'. 'StepStatusPanel' is the one-line
+# status and progress bar in the window's status bar. Both are driven by
+# 'AppWindow' on workspace activation; workspaces never touch them
+# directly.
 from __future__ import annotations
+
+import re
 
 from PyQt6.QtCore import Qt, QRectF, pyqtSignal
 from PyQt6.QtGui import QPainter, QColor, QFont, QCursor
-from PyQt6.QtWidgets import QWidget, QVBoxLayout, QLabel, QProgressBar
+from PyQt6.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QProgressBar, QSizePolicy,
+)
 
 from kosmic.gui.shared.borderless import borderless
 from kosmic.gui.shared.theme import get_color
@@ -113,6 +117,7 @@ class WorkflowSteps(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._items: list[WorkflowStepItem] = []
+        self._group_labels: list[QLabel] = []
 
         layout = borderless(QVBoxLayout, self)
 
@@ -129,10 +134,23 @@ class WorkflowSteps(QWidget):
         self._steps_layout = borderless(QVBoxLayout, self._steps_container)
         layout.addWidget(self._steps_container)
 
-    def set_steps(self, steps):
-        """Replace all steps. 'steps' is list[str] or list[tuple[str, str]] (name, hint)."""
+    def set_steps(self, steps, groups=None):
+        """Replace all steps. 'steps' is list[str] or list[tuple[str, str]]
+        (name, hint). 'groups' maps a step index to the heading shown above
+        it, e.g. {0: "Data preparation", 4: "Analysis"}; step indices are
+        unchanged by it."""
         self.clear()
+        groups = groups or {}
+        # With groups, they are the headings; "WORKFLOW" above them would be
+        # a third level.
+        self._header.setVisible(not groups)
         for i, entry in enumerate(steps):
+            if i in groups:
+                label = QLabel(groups[i].upper())
+                label.setProperty("role", "workflow_group")
+                label.setProperty("first", not self._group_labels)
+                self._steps_layout.addWidget(label)
+                self._group_labels.append(label)
             name, hint = entry if isinstance(entry, tuple) else (entry, "")
             item = WorkflowStepItem(i, name)
             if hint:
@@ -150,10 +168,11 @@ class WorkflowSteps(QWidget):
             self._items[index].set_complete(complete)
 
     def clear(self):
-        for item in self._items:
-            self._steps_layout.removeWidget(item)
-            item.deleteLater()
+        for widget in (*self._items, *self._group_labels):
+            self._steps_layout.removeWidget(widget)
+            widget.deleteLater()
         self._items.clear()
+        self._group_labels.clear()
 
     def _on_item_clicked(self, index: int):
         self.set_active(index)
@@ -167,52 +186,50 @@ class WorkflowSteps(QWidget):
 
 
 class StepStatusPanel(QWidget):
-    """Fixed-height bottom-of-sidebar panel: title + status line + progress bar + progress text."""
+    """One line in the window's status bar: the current workspace's status,
+    then a long run's progress text and bar."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 8, 10, 10)
-        layout.setSpacing(6)
-
-        self._title_label = QLabel("STATUS")
-        self._title_label.setProperty("role", "section_header")
-        _title_font = self._title_label.font()
-        _title_font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.5)
-        self._title_label.setFont(_title_font)
-        self._title_label.setFixedHeight(16)
-        layout.addWidget(self._title_label)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(8, 0, 8, 0)
+        layout.setSpacing(10)
 
         self._status_label = QLabel("Open a project folder to begin")
         self._status_label.setProperty("role", "status_warning")
-        self._status_label.setWordWrap(True)
-        self._status_label.setFixedHeight(36)
-        layout.addWidget(self._status_label)
-
-        self.progress_bar = QProgressBar()
-        self.progress_bar.setFixedHeight(6)
-        self.progress_bar.setTextVisible(False)
-        self.progress_bar.setValue(0)
-        layout.addWidget(self.progress_bar)
+        self._status_label.setTextFormat(Qt.TextFormat.RichText)
+        # Long statuses are cut off rather than widening the window.
+        self._status_label.setSizePolicy(QSizePolicy.Policy.Ignored,
+                                         QSizePolicy.Policy.Preferred)
+        layout.addWidget(self._status_label, 1)
 
         self.progress_label = QLabel("")
         self.progress_label.setProperty("role", "caption")
-        self.progress_label.setWordWrap(True)
-        self.progress_label.setFixedHeight(14)
         layout.addWidget(self.progress_label)
 
-        self.setFixedHeight(120)
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setFixedSize(140, 6)
+        self.progress_bar.setTextVisible(False)
+        self.progress_bar.setValue(0)
+        # Shown only while something runs.
+        self.progress_bar.setVisible(False)
+        self.progress_bar.valueChanged.connect(
+            lambda v: self.progress_bar.setVisible(0 < v < self.progress_bar.maximum()))
+        layout.addWidget(self.progress_bar)
 
     def update_status(self, text: str, state: str = "info"):
         """Update status text. 'state': 'info' (default) | 'success' | 'warning' | 'error'."""
-        self._status_label.setText(text)
+        # One line: line breaks become separators.
+        one_line = re.sub(r"\s*(<br\s*/?>|\n)+\s*", " · ", text.strip())
+        self._status_label.setText(one_line)
+        self._status_label.setToolTip(one_line)
         self._status_label.setProperty(
             "role", f"status_{state}" if state else "status_info")
         self._status_label.style().unpolish(self._status_label)
         self._status_label.style().polish(self._status_label)
 
     def refresh_theme(self):
-        for w in (self._title_label, self._status_label, self.progress_label):
+        for w in (self._status_label, self.progress_label):
             w.style().unpolish(w)
             w.style().polish(w)

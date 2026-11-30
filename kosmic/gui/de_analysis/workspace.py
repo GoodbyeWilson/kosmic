@@ -1,12 +1,12 @@
 # DE Analysis Workspace
 # Top-level workspace for differential expression analysis.
-# Operates as a standalone mode in the NavigationRail, with its own
+# Operates as a standalone mode in the TopBar, with its own
 # sidebar workflow steps.
 #
 # Can receive adata from the scRNA pipeline or load standalone h5ad files.
 
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QStackedWidget, QFileDialog,
+    QWidget, QVBoxLayout, QStackedWidget,
 )
 from PyQt6.QtCore import QSettings, pyqtSignal
 from pathlib import Path
@@ -32,7 +32,6 @@ class DEWorkspace(QWidget):
     log_message = pyqtSignal(str)
     step_completed = pyqtSignal(int)
     tab_changed = pyqtSignal(int)
-    project_directory_changed = pyqtSignal(str)
     dataset_loaded = pyqtSignal(str)  # a study file was loaded here by hand (path)
     dataset_loading = pyqtSignal(str)  # about to load a study file by hand (path): release others first
     gene_sets_changed = pyqtSignal()  # gene sets chosen or cleared on Gene DE
@@ -49,6 +48,8 @@ class DEWorkspace(QWidget):
         ("Methods", "Auto-generated record of the analysis pipeline; copy-pasteable."),
     )
     STEP_LOAD, STEP_GENE_DE, STEP_PATHWAY_DE, STEP_ENRICHMENT, STEP_METHODS = range(5)
+    # Headings in the workflow sidebar, by the index of their first step.
+    WORKFLOW_GROUPS = {0: "Data", 1: "Analysis", 4: "Report"}
     _PAGE_MAP = (0, 1, 2, 3, 4)
     # Stack pages that show the run bar (ADR-016): Gene DE, Pathway DE,
     # Enrichment and Methods.
@@ -541,7 +542,6 @@ class DEWorkspace(QWidget):
         self.project_dir = new_dir
         folder_name = new_dir.name
         self.status_message.emit(f"Project: {folder_name}")
-        self.project_directory_changed.emit(directory)
 
         # Auto-advance to the Dataset page if no data loaded yet. Only
         # activate the page when this workspace is the one on screen:
@@ -557,16 +557,6 @@ class DEWorkspace(QWidget):
                 if page_map:
                     self.stack.setCurrentIndex(page_map[0])
                     self.tab_changed.emit(0)
-
-    def open_project_dialog(self):
-        """Show a folder picker to set the project directory."""
-        directory = QFileDialog.getExistingDirectory(
-            self, "Open Project Directory",
-            self.settings.value("last_directory", "")
-        )
-        if directory:
-            self.settings.setValue("last_directory", directory)
-            self.set_project_directory(directory)
 
     # ------------------------------------------------------------------
     # Inter-page wiring

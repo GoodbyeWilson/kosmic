@@ -69,8 +69,8 @@ this from the study's provenance record, not from the folder name.
 
 The row highlighted in the table is the selected study. The Project
 workspace's actions apply to it: *Add Data* imports into it, and
-*Open in scRNA* and *Open in DE* open it, as does clicking scRNA
-Analysis or Differential Expression in the left-hand rail while this
+*Open in scRNA* and *Open in DE* open it, as does clicking Single-cell
+analysis or Differential expression in the bar at the top while this
 page is showing. No separate step is needed to make a study active.
 
 *Open in Figures* opens the Figures workspace on the selected study's

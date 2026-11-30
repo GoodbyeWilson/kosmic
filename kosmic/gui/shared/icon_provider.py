@@ -5,8 +5,8 @@ from __future__ import annotations
 import os
 from functools import lru_cache
 
-from PyQt6.QtCore import Qt, QRectF, QByteArray, QFileInfo
-from PyQt6.QtGui import QPainter, QPixmap, QIcon, QAbstractFileIconProvider
+from PyQt6.QtCore import Qt, QRectF, QByteArray
+from PyQt6.QtGui import QPainter, QPixmap, QIcon
 from PyQt6.QtSvg import QSvgRenderer
 
 
@@ -66,16 +66,3 @@ def make_icon(name: str, color_hex: str, size: int = 16) -> QIcon:
     p.end()
 
     return QIcon(pixmap)
-
-
-class LucideFileIconProvider(QAbstractFileIconProvider):
-    """QFileSystemModel icon provider using the Lucide folder/file SVGs."""
-
-    def icon(self, info_or_type):
-        from kosmic.gui.shared.theme import get_color
-        fg = get_color('fg_secondary')
-        is_dir = (
-            (isinstance(info_or_type, QFileInfo) and info_or_type.isDir())
-            or info_or_type == QAbstractFileIconProvider.IconType.Folder
-        )
-        return make_icon("folder" if is_dir else "file", fg, 16)

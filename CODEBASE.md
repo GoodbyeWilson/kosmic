@@ -53,7 +53,7 @@ that holds it or else from its folder, and the project's meta-analysis
 figures (ADR-014).
 
 **Step.** One stage within a workspace. Steps are listed in the
-Explorer pane, have completion state, and are what F1 resolves to a
+workflow sidebar, have completion state, and are what F1 resolves to a
 help page.
 
 **Selected and active study.** The study highlighted in the Project
@@ -67,7 +67,7 @@ study active.
 ## Repository structure
 
 ```
-main.py                 AppWindow: navigation rail, Explorer pane, page stack, output panel
+main.py                 AppWindow: top bar, workflow sidebar, page stack, output panel, status bar
 config.toml             analysis defaults, bound to constants in kosmic/__init__.py
 kosmic/                 the installable package
   paths.py              project and study folder layout
@@ -82,7 +82,7 @@ kosmic/                 the installable package
   visualisation/        matplotlib figures; style.py writes every exported figure (ADR-009)
   reference/            bundled reference data (HGNC, MGI, MSigDB Hallmark, gene sets, markers, GO, GWAS, Olink)
   gui/                  the PyQt6 layer
-    shared/             theme, widgets, page archetypes, Explorer pane, plot widgets
+    shared/             theme, widgets, page archetypes, top bar, workflow sidebar, plot widgets
     project/            Project workspace
     scrna/              scRNA Analysis workspace
     de_analysis/        Differential Expression workspace
@@ -386,9 +386,12 @@ from.
   from what exists on disk each time the project is scanned. In the
   scRNA and Differential Expression workspaces, completion is session
   state and resets when the active study changes.
-- **The Explorer pane reflects the visible workspace.** Its steps,
-  completion indicators and status line are re-installed whenever a
-  workspace is activated. Inactive workspaces must not modify it.
+- **The workflow sidebar reflects the visible workspace.** Its steps,
+  completion indicators, the status line and the folder link are
+  re-installed whenever a workspace is activated. Inactive workspaces
+  must not modify them. The sidebar does not show files: KOSMIC manages
+  them, and "Open study folder" (or "Open project folder") opens the
+  folder in the file manager.
 - **Selection versus active study.** See *Core concepts*. Navigating
   from the Project page to a per-study workspace adopts the selected
   study; navigating between two per-study workspaces keeps whatever

@@ -13,7 +13,7 @@ app actually launches (a fresh Python process) and gives us a clean exit.
 Runs headless via ``QT_QPA_PLATFORM=offscreen``. Does not enter the Qt
 event loop and does not trigger network calls. All workspaces are
 built eagerly during AppWindow construction (so the first nav-rail
-click is just a stack-page swap).
+click in the top bar is just a stack-page swap).
 
 Target: < 20 seconds.
 """
@@ -47,13 +47,14 @@ _SMOKE_SCRIPT = textwrap.dedent(
     import main
 
     window = main.AppWindow()
-    assert window._nav_rail is not None
-    assert window._explorer is not None
+    assert window._top_bar is not None
+    assert window.menuBar().actions() == [], 'the menus are in the top bar'
+    assert window._sidebar is not None
     assert window._stack is not None
     assert window._output_panel is not None
 
     # Every workspace is built eagerly during AppWindow construction so
-    # the first nav-rail click is instant. Catches regression to the old
+    # the first top-bar click is instant. Catches regression to the old
     # lazy-build pattern that caused per-tab hangs.
     assert window._project_workspace is not None, "Project not built"
     assert window._scrna_workspace is not None, "scRNA not built"
@@ -68,8 +69,8 @@ _SMOKE_SCRIPT = textwrap.dedent(
                      ('figures', window._figures_workspace)):
         page = window._stack.widget(window._MODE_DISPATCH[mode][0])
         assert page is ws or page.isAncestorOf(ws), mode
-    # The rail lists Methods Comparison between Meta and Figure Export.
-    keys = [k for k, *_ in window._nav_rail._MODE_ITEMS]
+    # The top bar lists Methods Comparison between Meta and Figures.
+    keys = [k for k, *_ in window._top_bar._MODE_ITEMS]
     assert keys.index('compare') == keys.index('meta') + 1 == keys.index('figures') - 1
 
     window.close()
