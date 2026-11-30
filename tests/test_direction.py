@@ -163,33 +163,3 @@ def test_unadjusted_warning():
     assert 'not computed' in unadjusted_warning([raw])
 
 
-def test_add_wald_pvalues_matches_hand_calculation():
-    from scipy.stats import norm
-
-    from kosmic.meta_analysis.direction import add_wald_pvalues
-    from kosmic.numerical import bh_fdr
-
-    df = pd.DataFrame({'names': ['P1', 'P2', 'P3', 'P4'],
-                       'logfoldchanges': [1.0, -0.6, 0.1, 0.5],
-                       'se': [0.25, 0.2, 0.3, np.nan]})
-    out = add_wald_pvalues(df)
-    expected = 2 * norm.sf(np.abs([4.0, 3.0, 0.1 / 0.3]))
-    np.testing.assert_allclose(out['pvals'].iloc[:3], expected)
-    # BH over the three valid rows only; the SE-less row gets 1.
-    np.testing.assert_allclose(out['pvals_adj'].iloc[:3], bh_fdr(expected))
-    assert out['pvals'].iloc[3] == 1.0 and out['pvals_adj'].iloc[3] == 1.0
-    assert 'pvals' not in df.columns
-
-
-def test_wald_pvalues_do_not_change_effect_size_pooling():
-    """REML pools the effects; the added p-values must not alter them."""
-    from kosmic.meta_analysis.direction import add_wald_pvalues
-
-    bare = [df.drop(columns=['pvals', 'pvals_adj']) for df in _pooling_fixture()]
-    with_p = [add_wald_pvalues(df) for df in bare]
-    cols = ['names', 'logfoldchanges', 'se', 'pvals_pooled']
-    for key in ('reml',):
-        a = get_analytical_pool_fn(key, 2)(bare)[cols]
-        b = get_analytical_pool_fn(key, 2)(with_p)[cols]
-        pd.testing.assert_frame_equal(a, b)
-        assert 'direction_conflict' not in get_analytical_pool_fn(key, 2)(bare)

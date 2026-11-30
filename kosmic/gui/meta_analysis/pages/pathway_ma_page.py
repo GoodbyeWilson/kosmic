@@ -116,7 +116,6 @@ class PathwayMAPage(SidebarPage):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._datasets = []
-        self._gene_datasets = []  # for finding pseudobulk paths
         self._project_folder = None
         self._output_selection = None  # folder under meta_analysis/ (ADR-007)
         self._run_output_selection = None
@@ -281,12 +280,11 @@ class PathwayMAPage(SidebarPage):
     # Data
     # ------------------------------------------------------------------
 
-    def set_datasets(self, datasets: list, gene_datasets=None,
+    def set_datasets(self, datasets: list,
                      project_folder=None, pathway_gene_sets=None,
                      output_selection=None):
         self._output_selection = output_selection
         self._datasets = datasets
-        self._gene_datasets = gene_datasets or []
         self._project_folder = project_folder
         if pathway_gene_sets is not None:
             self._pathway_gene_sets = pathway_gene_sets
