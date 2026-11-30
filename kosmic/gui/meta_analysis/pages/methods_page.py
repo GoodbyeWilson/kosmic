@@ -1,4 +1,4 @@
-# Discovery step 6: the auto-generated record of what actually ran.
+# Meta-Analysis Methods step: the auto-generated record of what actually ran.
 #
 # This was a "View Methods" button in the pooling page's sidebar that
 # opened a modal dialog. Two problems with that: what it prints spans

@@ -108,10 +108,8 @@ def main() -> int:
     step("de/open", open_de)
     de = w._de_workspace
     step("de/wait for load", lambda: _wait_for(app, lambda: de.current_adata is not None, 90))
-    for mode in ("scoring", "discovery"):
-        step(f"de/mode {mode}", lambda m=mode: de._on_mode_selected(m))
-        for i, (label, _) in enumerate(de.steps_for_mode(mode)):
-            step(f"de[{mode}]/{label}", lambda i=i: de.switch_tab(i), settle=1.0)
+    for i, (label, _) in enumerate(de.STEPS):
+        step(f"de/{label}", lambda i=i: de.switch_tab(i), settle=1.0)
 
     # ---- Meta -------------------------------------------------------------
     def open_meta():
@@ -120,10 +118,8 @@ def main() -> int:
     step("meta/open", open_meta)
     mw = w._meta_workspace
     step("meta/select studies page", lambda: mw.switch_page(0), settle=2.0)
-    step("meta/choose mode page", lambda: mw.switch_page(1))
-    step("meta/pick discovery", lambda: mw._on_consensus_mode_selected("exploratory"), settle=1.0)
-    for i, (label, _) in enumerate(mw.steps_for_mode(mw.consensus_mode)):
-        step(f"meta[discovery]/{label}", lambda i=i: mw.switch_page(i), settle=1.0)
+    for i, (label, _) in enumerate(mw.STEPS):
+        step(f"meta/{label}", lambda i=i: mw.switch_page(i), settle=1.0)
 
     # ---- Figures ----------------------------------------------------------
     def open_figs():

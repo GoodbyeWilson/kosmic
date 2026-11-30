@@ -131,33 +131,6 @@ def test_a_whole_study_runs_own_folder_is_preferred_to_the_flat_one(tmp_path):
     assert list(_read_gsea(saved.downstream_dir(study))['names']) == ['own folder']
 
 
-# -- Pathway-level discovery -------------------------------------------------------
-
-def test_pathway_discovery_names_each_run_with_its_counts(tmp_path):
-    from kosmic.meta_analysis.io import discover_de_results
-
-    study = _new_layout(make_study_folder(tmp_path, 'StudyB', form='counts'))
-    entries = [e for e in discover_de_results(tmp_path) if e['file_type'] == 'pathway_de']
-    found = sorted((e['accession'], e['counts']) for e in entries)
-    assert found == [('StudyB', 'decontX_counts'),
-                     ('StudyB_CD8_T_Cell', 'decontX_counts'),
-                     ('StudyB_Endothelial', 'decontX_counts')]
-    by_acc = {e['accession']: e for e in entries}
-    assert by_acc['StudyB_Endothelial']['path'].parent.name == 'Endothelial'
-    assert all(e['analysis_folder'] == study.name for e in entries)
-
-
-def test_pathway_discovery_reads_the_flat_folder_without_counts(tmp_path):
-    from kosmic.meta_analysis.io import discover_de_results
-
-    write_de_outputs(make_study_folder(tmp_path, form='counts'))
-    entries = [e for e in discover_de_results(tmp_path) if e['file_type'] == 'pathway_de']
-    assert sorted(e['path'].name for e in entries) == [
-        'parent_pathway_de_results.csv', 'pathway_de_results.csv']
-    # The whole-study run's accession, not one of the cell types'.
-    assert {(e['accession'], e['counts']) for e in entries} == {('StudyA', None)}
-
-
 # -- Figure Export -----------------------------------------------------------------
 
 @pytest.fixture(scope='module')
@@ -182,29 +155,3 @@ def test_figure_export_reads_the_selected_runs_folder(app, tmp_path):
         assert not st.available('fgsea_results')
         assert src.de_state().saved_path('gsea_library_results').parent == \
             de_downstream_dir(study, 'decontX_counts', ct)
-
-
-def test_the_meta_pathway_pool_holds_each_run_on_the_chosen_counts(app, tmp_path):
-    from kosmic.gui.meta_analysis.workspace import MetaAnalysisWorkspace
-
-    cell = 'Ventricular_Cardiomyocyte'
-    for study in ('Chaffin', 'Guo'):
-        for counts, lfc in (('raw', 0.5), ('decontX_counts', -0.5)):
-            run = de_run_dir(tmp_path / study, counts, cell)
-            run.mkdir(parents=True)
-            de_table(MARKER_GENES).to_csv(run / f'{study}_{cell}_DE_deseq2.csv', index=False)
-            out = de_downstream_dir(tmp_path / study, counts, cell)
-            out.mkdir(parents=True)
-            PATHWAYS.assign(logfoldchanges=[lfc]).to_csv(
-                out / 'pathway_de_results.csv', index=False)
-    ws = MetaAnalysisWorkspace()
-    ws._project_folder = str(tmp_path)
-    ws._rescan_project()
-    pool = {d['name']: d for d in ws._all_pathway_datasets}
-    assert sorted(pool) == [f'Chaffin_{cell}', f'Guo_{cell}']
-    assert all(d['df']['logfoldchanges'].eq(0.5).all() for d in pool.values())
-
-    ws._counts_combo.setCurrentIndex(ws._counts_combo.findData('decontX_counts'))
-    pool = {d['name']: d for d in ws._all_pathway_datasets}
-    assert sorted(pool) == [f'Chaffin_{cell}', f'Guo_{cell}']
-    assert all(d['df']['logfoldchanges'].eq(-0.5).all() for d in pool.values())

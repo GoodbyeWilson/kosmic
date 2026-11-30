@@ -61,7 +61,6 @@ def ws(app, study):
     from kosmic.gui.de_analysis.workspace import DEWorkspace
     w = DEWorkspace()
     w.project_dir = study
-    w.analysis_mode = 'discovery'
     w.gene_de_page._try_load_previous_results()
     return w
 
@@ -108,7 +107,7 @@ def test_a_cell_type_that_did_not_run_cannot_be_chosen(ws):
 def test_the_bar_is_shown_on_the_pages_after_gene_de(ws):
     ws.switch_tab(0)                                    # Load Data
     assert ws.run_bar.isHidden()
-    for step in (2, 3, 4):                              # Gene DE, Enrichment, Methods
+    for step in (ws.STEP_GENE_DE, ws.STEP_PATHWAY_DE, ws.STEP_ENRICHMENT, ws.STEP_METHODS):
         ws.switch_tab(step)
         assert not ws.run_bar.isHidden()
     ws.clear_runs()
@@ -116,7 +115,7 @@ def test_the_bar_is_shown_on_the_pages_after_gene_de(ws):
 
 
 def test_the_status_line_names_the_run(ws):
-    ws.switch_tab(2)
+    ws.switch_tab(ws.STEP_GENE_DE)
     ws.run_bar.combo.setCurrentIndex(2)
     text, _state = ws.compute_sidebar_status()
     assert text.startswith('Fibroblast: DE complete')

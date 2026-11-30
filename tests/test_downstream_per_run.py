@@ -70,7 +70,6 @@ def ws(app, tmp_path):
     w = DEWorkspace()
     w.project_dir = study
     w.h5ad_path = study / 'processed_data' / 'S1.h5ad'
-    w.analysis_mode = 'discovery'
     w.current_adata = _adata()
     w.sample_col, w.condition_col = 'sample', 'condition'
     w.control_label, w.disease_label = 'Control', 'Disease'
@@ -184,10 +183,9 @@ def test_saved_runs_are_listed_when_the_study_finishes_loading_on_gene_de(app, t
         _run(study, ct, cell_type_column='annotation', min_cells=floor, min_counts=0)
     w = DEWorkspace()
     w.project_dir = study
-    w.analysis_mode = 'discovery'
     w.sample_col, w.condition_col = 'sample', 'condition'
     w.control_label, w.disease_label = 'Control', 'Disease'
-    w.switch_tab(w.get_page_map().index(3))          # Gene DE, nothing loaded yet
+    w.switch_tab(w.STEP_GENE_DE)                      # Gene DE, nothing loaded yet
     assert not w.cell_type_runs and w.run_bar.isHidden()
 
     setup = w.setup_page
@@ -202,15 +200,14 @@ def test_the_run_bar_sits_above_each_pages_results(ws):
     results area of each page, not the setup sidebar; Methods has no
     results area and keeps it above the page."""
     gene_de, enrichment = ws.gene_de_page, ws.enrichment_page
-    pages = ws.get_page_map()
-    ws.switch_tab(pages.index(3))                      # Gene DE
+    ws.switch_tab(ws.STEP_GENE_DE)
     assert gene_de.content_layout.indexOf(ws.run_bar) == 0
-    ws.switch_tab(pages.index(5))                      # Enrichment
+    ws.switch_tab(ws.STEP_ENRICHMENT)
     assert enrichment.content_layout.indexOf(ws.run_bar) == 0
     assert gene_de.content_layout.indexOf(ws.run_bar) == -1
-    ws.switch_tab(pages.index(6))                      # Methods
+    ws.switch_tab(ws.STEP_METHODS)
     assert ws._top_layout.indexOf(ws.run_bar) == 0
-    ws.switch_tab(pages.index(3))
+    ws.switch_tab(ws.STEP_GENE_DE)
     assert gene_de.content_layout.indexOf(ws.run_bar) == 0
 
 

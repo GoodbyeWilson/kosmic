@@ -4,7 +4,6 @@ from kosmic.gui.shared.widgets.copyable_table import CopyableTableWidget
 from kosmic.gui.shared.widgets.dataset_overview import DatasetOverview
 from kosmic.gui.shared.widgets.base_worker import BaseWorker
 from kosmic.gui.shared.widgets.image_preview import ImagePreviewWidget
-from kosmic.gui.shared.widgets.mode_chooser import ModeChooserPage, ModeOption
 from kosmic.gui.shared.widgets.results_table import Column, ResultsTable
 from kosmic.gui.shared.widgets.results_table_view import ResultsTableView
 from kosmic.gui.shared.widgets.overview import IconTile, InfoPanel, StatBlock, StatusChip
@@ -36,8 +35,6 @@ __all__ = [
     "BaseWorker",
     "Column",
     "ImagePreviewWidget",
-    "ModeChooserPage",
-    "ModeOption",
     "IconTile",
     "InfoPanel",
     "ResultsTable",

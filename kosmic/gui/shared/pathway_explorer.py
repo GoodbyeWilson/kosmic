@@ -135,12 +135,10 @@ class PathwayExplorer(SimplePage):
     CONTENT_SPACING = 12
 
     pathways_changed = pyqtSignal(dict)
-    confirmed = pyqtSignal()  # emitted when user clicks Confirm (meta context)
 
-    def __init__(self, parent=None, workspace=None, context='de'):
+    def __init__(self, parent=None, workspace=None):
         super().__init__(parent)
         self._workspace = workspace
-        self._context = context   # 'de' or 'meta'
         self._current_pathways = {}
         self._var_names = None
         self._species = 'human'   # detected when set_var_names is called
@@ -210,37 +208,18 @@ class PathwayExplorer(SimplePage):
         layout.addWidget(self._coverage_tree, 1)
 
         # No-data hint (shown when no dataset loaded)
-        if self._context == 'meta':
-            no_data_text = (
-                "Import studies to see gene coverage against "
-                "the selected pathways.")
-            info_text = (
-                "Meta-analysis will run on genes within the "
-                "selected pathways only.")
-        else:
-            no_data_text = (
-                "Load a dataset to see gene coverage against "
-                "the selected pathways.")
-            info_text = (
-                "DE runs on all genes in the selected set. "
-                "Pathway DE groups results by individual pathway.")
+        no_data_text = (
+            "Load a dataset to see gene coverage against "
+            "the selected pathways.")
+        info_text = (
+            "Gene DE corrects its FDR over the genes of the chosen sets; "
+            "Pathway DE scores each pathway.")
 
         self._no_data_label = QLabel(no_data_text)
         self._no_data_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._no_data_label.setWordWrap(True)
         self._no_data_label.setProperty("role", "empty_placeholder")
         layout.addWidget(self._no_data_label)
-
-        # Confirm button (meta context: marks workflow step complete)
-        if self._context == 'meta':
-            self._confirm_btn = PrimaryButton("Confirm Pathways")
-            self._confirm_btn.setMinimumHeight(32)
-            self._confirm_btn.clicked.connect(self._on_confirm)
-            confirm_row = QHBoxLayout()
-            confirm_row.addStretch()
-            confirm_row.addWidget(self._confirm_btn)
-            confirm_row.addStretch()
-            layout.addLayout(confirm_row)
 
         info = HintLabel(info_text)
         info.setWordWrap(True)
@@ -499,9 +478,9 @@ class PathwayExplorer(SimplePage):
     def get_flat_pathways(self):
         return dict(self._current_pathways)
 
-    def _on_confirm(self):
-        """Confirm the current pathway selection (meta context)."""
-        self.confirmed.emit()
+    def current_name(self) -> str:
+        """The name of the gene set shown ('Metabolic -- Comprehensive')."""
+        return self._name_label.text()
 
 # Pathway subset picker (for large fetched / imported libraries)
 

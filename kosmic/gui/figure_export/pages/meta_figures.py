@@ -1,6 +1,6 @@
-# Meta-analysis figure pages: pooled volcano, per-study forest and
-# leave-one-out sensitivity, for gene- or pathway-level results, and the
-# study agreement (vote levels) of a gene-level run.
+# Meta-analysis figure pages: pooled volcano, per-study forest,
+# leave-one-out sensitivity and the study agreement (vote levels) of a
+# gene meta-analysis.
 #
 # Read the Meta figures' inputs (FigurePage._meta_inputs): the Meta-Analysis
 # workspace's figure_inputs() (ADR-010) -- the pooled tables of the latest
@@ -21,33 +21,24 @@ from kosmic import DEFAULT_FDR
 from kosmic.gui.figure_export.pages._base import FigurePage
 from kosmic.gui.figure_export.shared.controls_base import FigureControls
 
-LEVEL_GENE, LEVEL_PATHWAY = "Gene", "Pathway"
-
 
 class MetaFigurePage(FigurePage):
-    """Base for pages drawn from a meta-analysis result at one LEVEL."""
+    """Base for pages drawn from a gene meta-analysis result."""
 
-    LEVEL = 'gene'   # 'gene' or 'pathway'
-
-    @property
-    def UNAVAILABLE_MESSAGE(self):
-        return (f"Run a {self._level()}-level meta-analysis in the "
-                "Meta-Analysis workspace to view this figure.")
-
-    def _level(self) -> str:
-        return self.LEVEL
+    UNAVAILABLE_MESSAGE = ("Run a gene meta-analysis in the Meta-Analysis "
+                           "workspace to view this figure.")
 
     def _inputs(self) -> Optional[dict]:
         return self._meta_inputs()
 
     def _results(self):
         inputs = self._inputs()
-        df = inputs.get(f'{self._level()}_results') if inputs else None
+        df = inputs.get('gene_results') if inputs else None
         return df if df is not None and len(df) else None
 
     def _studies(self) -> list:
         inputs = self._inputs()
-        return inputs.get(f'{self._level()}_studies', []) if inputs else []
+        return inputs.get('gene_studies', []) if inputs else []
 
     def _labelled_studies(self) -> list:
         """The run's (name, table) pairs with each name shortened to its
@@ -67,7 +58,7 @@ class MetaFigurePage(FigurePage):
     def dependencies_met(self) -> bool:
         inputs = self._inputs()
         if hasattr(inputs, 'available'):          # a saved run: no table read
-            return inputs.available(f'{self._level()}_results')
+            return inputs.available('gene_results')
         return self._results() is not None
 
     def _default_export_dir(self) -> Optional[Path]:
@@ -106,8 +97,7 @@ class MetaVolcanoPage(MetaFigurePage):
     HEADLINE = "Meta-Analysed Differential Gene Expression"
 
     def _build_controls(self):
-        return _MetaVolcanoControls(max_labels=10, point_size=3,
-                                    genes=self.LEVEL == 'gene')
+        return _MetaVolcanoControls(max_labels=10, point_size=3, genes=True)
 
     def _make_render_func(self):
         df = self._results()
@@ -134,36 +124,21 @@ class MetaVolcanoPage(MetaFigurePage):
         return _render
 
     def _default_export_basename(self) -> str:
-        return f"{self._level()}_meta_volcano"
-
-
-class PathwayMetaVolcanoPage(MetaVolcanoPage):
-    TITLE = "Pathway Meta-Analysis Volcano"
-    HEADLINE = "Meta-Analysed Pathway Activity"
-    LEVEL = 'pathway'
-
-    def _build_controls(self):
-        return _MetaVolcanoControls(max_labels=20, point_size=6)
+        return "gene_meta_volcano"
 
 
 # -- Forest and leave-one-out --------------------------------------------------
 
 class _ItemControls(FigureControls):
-    """Pick one gene / pathway (most significant first) and the x range."""
+    """Pick one gene (most significant first) and the x range."""
 
-    def __init__(self, with_level: bool = False):
+    def __init__(self):
         super().__init__()
-        self.level = None
-        if with_level:
-            self.level = QComboBox()
-            self.level.addItems([LEVEL_GENE, LEVEL_PATHWAY])
-            self.add_row("Level:", self.level)
-
         self.item = QComboBox()
         self.item.setEditable(True)
         self.item.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         self.item.currentIndexChanged.connect(self.changed)
-        self.add_row("Gene / pathway:", self.item)
+        self.add_row("Gene:", self.item)
 
         # 0 = symmetric range fitted to the data.
         self.x_limit = QDoubleSpinBox()
@@ -190,7 +165,7 @@ class _ItemPage(MetaFigurePage):
     def _missing_studies(self) -> list:
         """Studies a saved run pooled whose DE table is not in the project."""
         inputs = self._inputs() or {}
-        return list(inputs.get(f'missing_{self._level()}_studies') or [])
+        return list(inputs.get('missing_gene_studies') or [])
 
     def dependencies_met(self) -> bool:
         return super().dependencies_met() and not self._missing_studies()
@@ -264,27 +239,11 @@ class StudyForestPage(_ItemPage):
         return f"forest_{self._controls.item.currentText()}"
 
 
-class PathwayForestPage(StudyForestPage):
-    TITLE = "Pathway Forest Plot"
-    LEVEL = 'pathway'
-
-
 class LeaveOneOutPage(_ItemPage):
     TITLE = "Leave-One-Out Sensitivity"
 
     def _build_controls(self):
-        ctrl = _ItemControls(with_level=True)
-        ctrl.level.currentIndexChanged.connect(self._on_level_changed)
-        return ctrl
-
-    def _level(self) -> str:
-        ctrl = getattr(self, '_controls', None)   # unset while the page is built
-        level = ctrl.level.currentText() if ctrl is not None else LEVEL_GENE
-        return 'pathway' if level == LEVEL_PATHWAY else 'gene'
-
-    def _on_level_changed(self):
-        self.on_activated()
-        self._invalidate_and_render()
+        return _ItemControls()
 
     def _make_render_func(self):
         item, row = self._item_row()

@@ -8,7 +8,6 @@ before it):
   ``.json`` sidecar whose parameters name the DE method and the studies
   pooled (``study_names``, each a study's DE accession such as
   ``Chaffin_Endothelial_Cell``);
-- a pathway-level run as ``pathway_ma_{method}.csv`` and ``.json``;
 - the Enrichment step's runs on the pooled gene list: one
   ``<run>_gsea_{library}.csv`` per pooling run and library (``<run>`` the
   gene-level run's stem; ``gsea_library_results_{library}.csv`` before),
@@ -36,7 +35,6 @@ import pandas as pd
 from kosmic.paths import meta_output_dir
 
 _GENE_RUN = re.compile(r'^consensus_(.+)_(analytical|ccexact|ccvec|cc)\.csv$')
-_PATHWAY_RUN = re.compile(r'^pathway_ma_(.+)\.csv$')
 _GSEA_LIBRARY = re.compile(r'^gsea_library_results_(.+)\.csv$')
 
 
@@ -51,13 +49,11 @@ _CALIBRATION_TEXT = {'analytical': 'analytical', 'cc': 'calibrated',
 
 @dataclass(frozen=True)
 class MetaRun:
-    """One saved meta-analysis run: a selection's gene-level run and the
-    newest pathway-level run beside it (either may be absent)."""
+    """One saved meta-analysis run: a selection's gene-level run."""
 
     project: Path
     selection: str
     gene_path: Optional[Path]
-    pathway_path: Optional[Path]
 
     @property
     def folder(self) -> Path:
@@ -68,9 +64,6 @@ class MetaRun:
         """'Endothelial Cell, decontX counts: reml + vote count (analytical)'."""
         from kosmic.meta_analysis.io import selection_label
         sel = selection_label(self.selection)
-        if self.gene_path is None:
-            m = _PATHWAY_RUN.match(self.pathway_path.name)
-            return f"{sel}: pathways, {m.group(1).replace('_', ' ')}"
         m = _GENE_RUN.match(self.gene_path.name)
         methods = m.group(1).replace('vote_count', 'vote count').replace('_', ' + ')
         return f"{sel}: {methods} ({_CALIBRATION_TEXT[m.group(2)]})"
@@ -83,7 +76,7 @@ def _newest(paths) -> Optional[Path]:
 
 def list_meta_runs(project_folder) -> list[MetaRun]:
     """The project's saved meta-analysis runs, by selection and then newest
-    first. A selection with pathway runs only gives one run.
+    first.
 
     Selections are read in both layouts: ``meta_analysis/<counts>/<selection>/``
     (ADR-015) and ``meta_analysis/<selection>/`` from earlier versions."""
@@ -100,11 +93,7 @@ def list_meta_runs(project_folder) -> list[MetaRun]:
         files = [p for p in folder.iterdir() if p.is_file()]
         genes = sorted((p for p in files if _GENE_RUN.match(p.name)),
                        key=lambda p: p.stat().st_mtime, reverse=True)
-        pathway = _newest(p for p in files if _PATHWAY_RUN.match(p.name))
-        for gene in genes or [None]:
-            if gene is None and pathway is None:
-                continue
-            runs.append(MetaRun(Path(project_folder), selection, gene, pathway))
+        runs.extend(MetaRun(Path(project_folder), selection, gene) for gene in genes)
     return runs
 
 
@@ -120,7 +109,7 @@ def read_parameters(csv_path) -> dict:
 _ANY_COUNTS = object()
 
 
-def study_tables(project_folder, names, *, level: str = 'gene',
+def study_tables(project_folder, names, *,
                  de_method: Optional[str] = None,
                  counts=_ANY_COUNTS) -> tuple[list, list]:
     """The DE tables of the studies a run pooled.
@@ -130,7 +119,6 @@ def study_tables(project_folder, names, *, level: str = 'gene',
     project_folder : path
     names : list of str
         The run's ``study_names``.
-    level : {'gene', 'pathway'}
     de_method : str, optional
         The gene-level run's DE method; a study without a table of that
         method uses another, as the Meta-Analysis workspace does.
@@ -147,8 +135,7 @@ def study_tables(project_folder, names, *, level: str = 'gene',
         ``missing`` the names with no readable table in the project (an
         external CSV imported for the run, or a study since removed).
     """
-    loaders, missing = _study_loaders(project_folder, names, level, de_method,
-                                      counts)
+    loaders, missing = _study_loaders(project_folder, names, de_method, counts)
     tables = []
     for name in names:
         if name in missing:
@@ -160,43 +147,23 @@ def study_tables(project_folder, names, *, level: str = 'gene',
     return tables, missing
 
 
-def _study_loaders(project_folder, names, level, de_method, counts=_ANY_COUNTS):
+def _study_loaders(project_folder, names, de_method, counts=_ANY_COUNTS):
     """({name: function loading its table}, names without a table), from
     the project's file listing only; gene tables on 'counts' only, unless
     it is left out."""
     from kosmic.meta_analysis.io import (
-        discover_de_results, load_de_results, load_study_de, require_se,
-        select_de_entries,
+        discover_de_results, load_study_de, select_de_entries,
     )
     discovered = discover_de_results(Path(project_folder))
     if counts is not _ANY_COUNTS:
         discovered = [e for e in discovered if e['file_type'] != 'de_results'
                       or e.get('counts') == counts]
     found: dict = {}
-    if level == 'gene':
-        chosen, _missing, _skipped = select_de_entries(
-            discovered, [de_method or 'deseq2'], allowed=names)
-        for entry in chosen:
-            found[entry['accession']] = (
-                lambda e=entry: load_study_de(e['path'], e.get('de_method')))
-    else:
-        by_name: dict = {}
-        for entry in discovered:
-            if entry['file_type'] == 'pathway_de':
-                by_name.setdefault(entry['accession'], []).append(entry)
-        for name, entries in by_name.items():
-            # The run's own folder before the flat one of earlier versions
-            # (ADR-016), and the pathway level, not pathway groups, as the
-            # workspace pools.
-            entries = sorted(entries, key=lambda e: e.get('counts') is None)
-            base = [e for e in entries if 'parent_' not in e['path'].name]
-            entry = (base or entries)[0]
-
-            def _load(e=entry, n=name):
-                df = load_de_results(str(e['path']), dataset_name=n)
-                require_se(df, str(e['path']))
-                return df
-            found[name] = _load
+    chosen, _missing, _skipped = select_de_entries(
+        discovered, [de_method or 'deseq2'], allowed=names)
+    for entry in chosen:
+        found[entry['accession']] = (
+            lambda e=entry: load_study_de(e['path'], e.get('de_method')))
     return found, [n for n in names if n not in found]
 
 
@@ -210,11 +177,8 @@ class MetaFigureInputs(Mapping):
             'selection': run.selection, 'project_folder': str(run.project)}
         self._loaders: dict[str, Callable] = {
             'gene_results': lambda: self._csv(run.gene_path),
-            'pathway_results': lambda: self._csv(run.pathway_path),
-            'gene_studies': lambda: self._studies('gene')[0],
-            'pathway_studies': lambda: self._studies('pathway')[0],
-            'missing_gene_studies': lambda: self._run_studies('gene')[1],
-            'missing_pathway_studies': lambda: self._run_studies('pathway')[1],
+            'gene_studies': lambda: self._studies()[0],
+            'missing_gene_studies': lambda: self._run_studies()[1],
             'gsea_library_results': lambda: self._csv(self._gsea_path()),
             'gsea_library_details': lambda: self._gsea_details()[0],
             'gsea_library_name': lambda: self._gsea_details()[1],
@@ -245,8 +209,6 @@ class MetaFigureInputs(Mapping):
         run = self.run
         if key in ('gene_results', 'gene_studies', 'enrichment_ranking'):
             return run.gene_path is not None and run.gene_path.is_file()
-        if key in ('pathway_results', 'pathway_studies'):
-            return run.pathway_path is not None and run.pathway_path.is_file()
         if key == 'gsea_library_results':
             return self._gsea_path() is not None
         if key == 'gsea_library_details':
@@ -266,35 +228,34 @@ class MetaFigureInputs(Mapping):
         except (OSError, ValueError):
             return None
 
-    def _run_studies(self, level: str):
-        """(names, {name: loader}, missing names) of the run's studies at
-        'level', from the run's sidecar and the project's file listing."""
-        if level not in self._loader_cache:
-            path = self.run.gene_path if level == 'gene' else self.run.pathway_path
+    def _run_studies(self):
+        """({name: loader}, missing names, names) of the run's studies, from
+        the run's sidecar and the project's file listing."""
+        if 'gene' not in self._loader_cache:
+            path = self.run.gene_path
             params = read_parameters(path) if path is not None else {}
             names = [str(n) for n in params.get('study_names') or []]
             # The study tables on the counts the run pooled (ADR-015); a
             # run saved before they were recorded takes any.
-            counts = (params['counts'] if 'counts' in params and level == 'gene'
-                      else _ANY_COUNTS)
-            if counts is None and level == 'gene':
-                # Runs saved before a fix to the Discovery step's reload
+            counts = params['counts'] if 'counts' in params else _ANY_COUNTS
+            if counts is None:
+                # Runs saved before a fix to the Gene Meta-Analysis step's reload
                 # recorded None although the run's folder names its counts.
                 from kosmic.meta_analysis.io import UNSPECIFIED_COUNTS, split_selection
                 folder_counts = split_selection(self.run.selection)[0]
                 if folder_counts and folder_counts != UNSPECIFIED_COUNTS:
                     counts = folder_counts
-            loaders, missing = (_study_loaders(self.run.project, names, level,
+            loaders, missing = (_study_loaders(self.run.project, names,
                                                params.get('de_method'), counts)
                                 if names else ({}, []))
-            self._loader_cache[level] = (names, loaders, missing)
-        names, loaders, missing = self._loader_cache[level]
+            self._loader_cache['gene'] = (names, loaders, missing)
+        names, loaders, missing = self._loader_cache['gene']
         return loaders, missing, names
 
-    def _studies(self, level: str):
+    def _studies(self):
         """([(name, table)], missing names) of the run's studies."""
-        if level not in self._study_cache:
-            loaders, missing, names = self._run_studies(level)
+        if 'gene' not in self._study_cache:
+            loaders, missing, names = self._run_studies()
             missing = list(missing)
             tables = []
             for name in names:
@@ -304,8 +265,8 @@ class MetaFigureInputs(Mapping):
                     tables.append((name, loaders[name]()))
                 except (OSError, ValueError):
                     missing.append(name)
-            self._study_cache[level] = (tables, missing)
-        return self._study_cache[level]
+            self._study_cache['gene'] = (tables, missing)
+        return self._study_cache['gene']
 
     def _gsea_path(self) -> Optional[Path]:
         """The run's own library GSEA ('<run>_gsea_<library>.csv'), newest

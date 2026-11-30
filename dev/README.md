@@ -13,8 +13,6 @@ file within `dev/` breaks that — adjust the `sys.path.insert` line.
 
 Benchmark harnesses that other scripts import.
 
-- `simulation_benchmark.py` — generates simulated multi-study datasets
-  with planted effects; used by the `compare_*` and `sweep_*` scripts.
 - `gwas_overlap.py` — nearest-gene GWAS overlap. Tested
   (`tests/test_gwas_overlap.py`) but **not yet wired into the app**; the
   Validation step's GWAS tab is a placeholder pointing here.
@@ -34,12 +32,9 @@ Checks against real data, run by hand and not part of `pytest`.
 
 Method comparisons and reference builders.
 
-- `compare_de_methods.py`, `compare_gene_methods.py`,
-  `compare_pathway_methods.py`, `compare_top_methods*.py` — head-to-head
-  runs of the pooling and DE methods on simulated data. Write CSVs
-  alongside themselves or into `results/`.
-- `sweep_k_tau.py` — how the methods behave as study count k and
-  heterogeneity τ² vary.
+- `compare_pathway_methods.py` — head-to-head runs of the pathway
+  pooling methods on simulated data. Writes CSVs alongside itself or into
+  `results/`.
 - `build_reference.py` — build a cell-type centroid reference (`.json.gz`)
   from an annotated h5ad, for `kosmic/reference/atlases/`. Record the
   input and filters in the file's `description` field.

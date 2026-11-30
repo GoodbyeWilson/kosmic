@@ -1,23 +1,28 @@
-# Gene heatmap page (per-pathway sample x gene heatmap).
+# Gene heatmap page (sample x gene heatmap of a chosen gene list).
 #
-# Reads the study's DE run (FigurePage._de: pathway_gene_sets, sample_col,
-# condition_col, min_cells, counts_source, disease/control_label) and the
-# counts of the gene sets' genes (StudySource.de_counts). Preparing the
-# per-sample table reads those counts, from the study's file when the DE
-# workspace does not hold it, so it runs on the render thread; the pathway
-# selector is filled once the first preparation is drawn.
+# Reads the study's DE run (FigurePage._de: de_results, pathway_gene_sets,
+# sample_col, condition_col, min_cells, counts_source, disease/control_label,
+# and the run's library GSEA, gsea_library_results) and the counts of the
+# listed genes (StudySource.de_counts). The rows come from the run: each of
+# its chosen gene sets' pathways, the top N genes by FDR, the leading-edge
+# genes of each significant gene set of the run's GSEA, or genes typed in. Preparing the per-sample table reads
+# those counts, from the study's file when the DE workspace does not hold
+# it, so it runs on the render thread; the gene-list selector is filled
+# once the first preparation is drawn.
 
 from __future__ import annotations
 
+import re
 import threading
 from pathlib import Path
 from typing import Optional
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
-    QComboBox, QHBoxLayout, QPushButton, QSizePolicy, QSpinBox,
+    QComboBox, QHBoxLayout, QLineEdit, QPushButton, QSizePolicy, QSpinBox,
 )
 
+from kosmic import DEFAULT_FDR
 from kosmic.de.de_analysis import tested_gene_set
 from kosmic.gui.de_analysis.plot_settings import HEATMAP_CMAPS
 from kosmic.visualisation.de.gene_heatmap import HOUSE_CMAP
@@ -25,12 +30,65 @@ from kosmic.gui.figure_export.pages._base import FigurePage
 from kosmic.gui.figure_export.shared.controls_base import FigureControls
 from kosmic.gui.shared.widgets import SecondaryLabel
 
+#: The top-N row lists offered, by FDR.
+TOP_N = (20, 30, 50, 100)
+#: The name of the typed gene list.
+TYPED = "Genes listed below"
+
+
+def _top_label(n: int) -> str:
+    return f"Top {n} by FDR"
+
+
+def _leading_edge_label(term: str) -> str:
+    from kosmic.reference.pathways.libraries import term_label
+    return f"Leading edge: {term_label(term)}"
+
+
+def _split_genes(text: str) -> list:
+    """Gene names typed in, separated by commas, semicolons or white space."""
+    return list(dict.fromkeys(g for g in re.split(r'[\s,;]+', text or '') if g))
+
+
+def row_gene_lists(de_results, gsea_results=None, typed: str = '',
+                   gene_sets=None) -> dict:
+    """{list name: [genes]} the heatmap can draw, in the order offered.
+
+    * Each pathway of the run's chosen gene sets (*gene_sets*), by name.
+    * 'Top N by FDR': the run's N genes with the smallest adjusted p-value.
+    * 'Leading edge: <set>': the leading-edge genes of each gene set of the
+      run's library GSEA with FDR < 0.05, most significant first.
+    * 'Genes listed below': the genes typed in, when any.
+    """
+    lists: dict = {}
+    for name, genes in (gene_sets or {}).items():
+        genes = [str(g) for g in genes]
+        if genes:
+            lists[str(name)] = genes
+    if de_results is not None and 'pvals_adj' in de_results.columns:
+        ranked = de_results.dropna(subset=['pvals_adj']).sort_values('pvals_adj')
+        for n in TOP_N:
+            genes = [str(g) for g in ranked['names'].head(n)]
+            if genes:
+                lists[_top_label(n)] = genes
+    if gsea_results is not None and len(gsea_results) and 'leading_edge' in gsea_results:
+        res = gsea_results.copy()
+        res['_fdr'] = res['pvals_adj'].astype(float)
+        for _, row in res[res['_fdr'] < DEFAULT_FDR].sort_values('_fdr').iterrows():
+            genes = [g for g in str(row['leading_edge']).split(';') if g.strip()]
+            if genes:
+                lists[_leading_edge_label(str(row['names']))] = genes
+    typed_genes = _split_genes(typed)
+    if typed_genes:
+        lists[TYPED] = typed_genes
+    return lists
+
 
 class _HeatmapControls(FigureControls):
     def __init__(self, default_w: int = 10, default_h: int = 8):
         super().__init__(default_w, default_h)
 
-        # Pathway selector with prev/next nav and a counter label.
+        # Gene-list selector with prev/next nav and a counter label.
         pw_row = QHBoxLayout()
         pw_row.setSpacing(4)
 
@@ -53,11 +111,19 @@ class _HeatmapControls(FigureControls):
         from PyQt6.QtWidgets import QWidget
         pw_container = QWidget()
         pw_container.setLayout(pw_row)
-        self.add_row("Pathway:", pw_container)
+        self.add_row("Genes:", pw_container)
 
         self._pw_label = SecondaryLabel("")
         self._pw_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.add_row("", self._pw_label)
+
+        self.typed_genes = QLineEdit()
+        self.typed_genes.setPlaceholderText("e.g. NPPA, NPPB, MYH7")
+        self.typed_genes.setToolTip(
+            "Your own genes, separated by commas or spaces. They are listed as "
+            f"'{TYPED}' in the Genes box.")
+        self.typed_genes.editingFinished.connect(self.changed)
+        self.add_row("Your genes:", self.typed_genes)
 
         self.cmap = QComboBox()
         self.cmap.addItems([HOUSE_CMAP] + HEATMAP_CMAPS)
@@ -117,12 +183,12 @@ class GeneHeatmapPage(FigurePage):
     TITLE = "Gene Heatmap"
     CHECKS_DE_STALENESS = True
     UNAVAILABLE_MESSAGE = (
-        "Load an adata with sample/condition assignments and selected gene sets "
-        "to view this figure."
+        "Run gene DE on a dataset with sample and condition assignments to "
+        "view this figure."
     )
 
     def __init__(self, workspace):
-        # (signature, sample_df, available_pathways) of the last preparation.
+        # (signature, sample_df, available_lists) of the last preparation.
         # Written on the render thread, read on the GUI thread.
         self._prepared: Optional[tuple] = None
         self._prep_lock = threading.Lock()
@@ -133,7 +199,7 @@ class GeneHeatmapPage(FigurePage):
 
     def dependencies_met(self) -> bool:
         de = self._de()
-        return (de is not None and de.available('pathway_gene_sets')
+        return (de is not None and de.available('de_results')
                 and de.available('sample_col') and de.available('condition_col')
                 and (de.current_adata is not None or de.h5ad_path is not None))
 
@@ -143,30 +209,35 @@ class GeneHeatmapPage(FigurePage):
         if not self.dependencies_met():
             return None
         de = self._de()
-        gs = de.pathway_gene_sets
+        gsea = (de.gsea_library_results if de.available('gsea_library_results')
+                else None)
+        typed = self._controls.typed_genes.text() if self._controls else ''
+        sets = de.pathway_gene_sets if de.available('pathway_gene_sets') else None
+        gs = row_gene_lists(de.de_results, gsea, typed, sets)
         if not gs:
             return None
         # Restrict to the DE-tested gene set (shared with the in-app heatmap)
         # so genes filtered out of DE, e.g. one-donor genes, never show.
         allowed = tested_gene_set(de.de_results)
         counts_source = de.counts_source or 'raw'
-        inputs = dict(gene_sets=dict(gs), sample_col=de.sample_col,
+        inputs = dict(gene_sets=gs, sample_col=de.sample_col,
                       condition_col=de.condition_col, min_cells=de.min_cells,
                       allowed=allowed, counts_source=counts_source,
                       # A cell type's run draws its cells only (ADR-016).
                       cells=de.cell_type_filter)
         inputs['signature'] = (self.workspace.data_version(), inputs['sample_col'],
                                inputs['condition_col'], inputs['min_cells'],
-                               tuple(sorted(gs)), counts_source,
+                               tuple((k, tuple(v)) for k, v in gs.items()),
+                               counts_source,
                                len(allowed) if allowed is not None else -1,
                                inputs['cells'])
         return inputs
 
     def _prepare(self, inputs: dict):
-        """(sample_df, available_pathways) for 'inputs', computed once per
-        signature. Reads the counts of the gene sets' genes: the DE
-        workspace's dataset when it holds the study with the run's counts,
-        else those genes from the study's file. Call from a render thread."""
+        """(sample_df, available_lists) for 'inputs', computed once per
+        signature. Reads the counts of the listed genes: the DE workspace's
+        dataset when it holds the study with the run's counts, else those
+        genes from the study's file. Call from a render thread."""
         with self._prep_lock:
             if self._prepared is not None and self._prepared[0] == inputs['signature']:
                 return self._prepared[1], self._prepared[2]
@@ -197,8 +268,8 @@ class GeneHeatmapPage(FigurePage):
         return sd, avail
 
     def _sync_pathways(self):
-        """List the pathways of the last preparation in the selector, without
-        drawing again (the render already drew the one selected)."""
+        """List the gene lists of the last preparation in the selector,
+        without drawing again (the render already drew the one selected)."""
         with self._prep_lock:
             avail = self._prepared[2] if self._prepared is not None else {}
         combo = self._controls.pathway_combo
@@ -237,7 +308,7 @@ class GeneHeatmapPage(FigurePage):
                     vmin=vmin, vmax=vmax, f=font_sizes, sz=figsize):
             from kosmic.visualisation.de.gene_heatmap import create_gene_heatmap
             sd, avail = self._prepare(inputs)
-            # The pathway selected, else the first, before the selector is
+            # The list selected, else the first, before the selector is
             # filled (it is filled from this preparation once drawn).
             name = pn if pn in avail else next(iter(avail), None)
             if sd is None or name is None:
@@ -254,5 +325,5 @@ class GeneHeatmapPage(FigurePage):
 
     def _default_export_basename(self) -> str:
         pw = self._controls.pathway_combo.currentText() if self._controls else ""
-        safe = pw.replace('/', '_').replace(' ', '_') if pw else "pathway"
+        safe = re.sub(r'[^A-Za-z0-9]+', '_', pw).strip('_') if pw else "genes"
         return f"heatmap_{safe}"

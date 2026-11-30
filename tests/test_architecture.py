@@ -17,7 +17,7 @@ that crosses a boundary fails here rather than being noticed later:
 
 5. Every concrete page/tab class in a workspace subpackage
    must inherit from one of the page bases (SimplePage, TabbedPage,
-   SidebarPage, SidebarTabbedPage, ModeChooserPage) or FigurePage. No
+   SidebarPage, SidebarTabbedPage) or FigurePage. No
    page may hand-roll its own QSplitter + sidebar geometry.
 
 Parsed via ``ast`` -- docstring mentions and comments do not trigger.

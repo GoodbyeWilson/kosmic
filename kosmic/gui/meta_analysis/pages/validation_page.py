@@ -1,4 +1,4 @@
-# Discovery step 5: how much should the pooled gene list be believed?
+# Meta-Analysis Validation step: how much should the pooled gene list be believed?
 #
 # Four questions, four tabs, deliberately under one heading because in
 # practice they are asked together:
@@ -39,13 +39,13 @@ from kosmic.gui.meta_analysis.pages.gene_ma.workers import (
 
 
 class ValidationPage(SidebarTabbedPage):
-    """Discovery step 5: internal stability plus external evidence."""
+    """Validation step: internal stability plus external evidence."""
 
     help_id = "meta/validation"
 
     log_message = pyqtSignal(str)
-    # GeneMAPage owns the per-mode result cache, so the LOO result goes
-    # back to it rather than this page reaching into its state.
+    # GeneMAPage keeps the run's results, so the LOO result goes back to
+    # it rather than this page reaching into its state.
     loo_complete = pyqtSignal(dict)
 
     def __init__(self, parent: Optional[QWidget] = None):
@@ -111,7 +111,6 @@ class ValidationPage(SidebarTabbedPage):
         from kosmic.gui.meta_analysis.pages.gene_ma.loo import LOOTab
         self._loo_tab = LOOTab(
             n_methods_getter=lambda: len(self._ctx('method_keys') or []),
-            mode_getter=lambda: self._ctx('mode') or '',
         )
         self._loo_tab.characterise_clicked.connect(
             self._show_replicator_characterisation)

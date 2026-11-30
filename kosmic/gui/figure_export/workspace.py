@@ -49,7 +49,7 @@ from kosmic.gui.figure_export.pages.library_gsea import LibraryGseaPage
 from kosmic.gui.figure_export.pages.library_gsea_mountain import LibraryGseaMountainPage
 from kosmic.gui.figure_export.pages.methods_comparison import MethodsVennPage
 from kosmic.gui.figure_export.pages.meta_figures import (
-    LeaveOneOutPage, MetaVolcanoPage, PathwayForestPage, PathwayMetaVolcanoPage,
+    LeaveOneOutPage, MetaVolcanoPage,
     StudyForestPage, VoteLevelsPage,
 )
 from kosmic.gui.figure_export.pages.patient_dotplot import PatientDotplotPage
@@ -90,9 +90,7 @@ _PAGE_REGISTRY: list[tuple[str, type[FigurePage]]] = [
     ("Enrichment", LeadingEdgeHeatmapPage),
     # Meta-Analysis (ADR-010)
     ("Meta-Analysis", MetaVolcanoPage),
-    ("Meta-Analysis", PathwayMetaVolcanoPage),
     ("Meta-Analysis", StudyForestPage),
-    ("Meta-Analysis", PathwayForestPage),
     ("Meta-Analysis", LeaveOneOutPage),
     ("Meta-Analysis", VoteLevelsPage),
     # The same enrichment figures, drawing the pooled run
@@ -193,8 +191,7 @@ class FigureExportWorkspace(QWidget):
         """The Meta-Analysis workspace's figure_inputs() when it holds a
         pooling run, else None."""
         inputs = self.meta_ws.figure_inputs() if self.meta_ws is not None else None
-        if inputs and (inputs.get('gene_results') is not None
-                       or inputs.get('pathway_results') is not None):
+        if inputs and inputs.get('gene_results') is not None:
             return inputs
         return None
 

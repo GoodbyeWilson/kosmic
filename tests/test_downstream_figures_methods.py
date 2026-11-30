@@ -108,7 +108,7 @@ def test_the_methods_sheet_describes_the_chosen_run_and_names_the_others(ws):
         _choose(ws, ct)
         page._show_gsea_results(GSEA)
         page._record_study_enrichment()
-    ws.switch_tab(4)                                    # Methods (discovery)
+    ws.switch_tab(ws.STEP_METHODS)
     text = ws.methods_page._text.toPlainText()
     assert 'Results for:' in text and 'Fibroblast' in text
     assert 'Cell-type column:' in text and 'annotation' in text

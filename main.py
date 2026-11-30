@@ -560,7 +560,7 @@ class AppWindow(QMainWindow):
             if scrna.current_project_dir:
                 ws.set_project_directory(str(scrna.current_project_dir))
 
-        steps = ws.steps_for_mode(ws.analysis_mode) if ws else []
+        steps = ws.STEPS if ws else []
 
         if not self._activate_workspace_common(
                 PAGE_DE, ws, steps,
@@ -608,7 +608,7 @@ class AppWindow(QMainWindow):
 
     def _activate_meta(self):
         ws = self._meta_workspace
-        steps = ws.steps_for_mode(ws.consensus_mode) if ws else []
+        steps = ws.STEPS if ws else []
         if not self._activate_workspace_common(
                 PAGE_META, ws, steps,
                 on_step_clicked=self._on_meta_step_clicked):
@@ -685,26 +685,6 @@ class AppWindow(QMainWindow):
         text, state = ws.compute_sidebar_status(tab_index)
         self._explorer.update_data_status(text, state)
 
-    def _on_de_mode_changed(self, mode: str):
-        ws = self._de_workspace
-        if ws is None:
-            return
-
-        with contextlib.suppress(TypeError):
-            self._explorer.step_clicked.disconnect()
-
-        self._explorer.set_workflow_steps(ws.steps_for_mode(mode))
-        self._explorer.step_clicked.connect(ws.on_sidebar_step)
-
-        for i, done in ws.iter_completed_steps():
-            if done:
-                self._explorer.set_step_complete(i)
-
-        self._sync_de_sidebar_to_stack()
-
-    # One dataset in memory at a time. A study is tens of gigabytes; two
-    # workspaces each holding a different one is what emptied the machine
-    # when the atlas was opened for its DE while scRNA still held a study.
     def _on_de_dataset_loaded(self, path: str):
         # Same study or not: DE reads its own counts-only copy from disk,
         # so whatever scRNA holds is redundant from here on. (The same
@@ -741,20 +721,6 @@ class AppWindow(QMainWindow):
         if self._meta_workspace is not None:
             self._meta_workspace.switch_page(index)
             self._explorer.set_active_step(index)
-
-    def _on_meta_mode_changed(self, mode: str):
-        ws = self._meta_workspace
-        if ws is None:
-            return
-        self._explorer.set_workflow_steps(ws.steps_for_mode(mode))
-        # Re-mark completed steps so ticks survive the rebuild.
-        for i, done in ws.iter_completed_steps():
-            if done:
-                self._explorer.set_step_complete(i)
-        # Mode selection always lands on sidebar index 3 (the first
-        # post-mode step). The workspace's switch_page(3) fires after
-        # this signal, so we can't reverse-lookup yet.
-        self._explorer.set_active_step(3)
 
     def _connect_workspace_signals(
         self,
@@ -866,7 +832,6 @@ class AppWindow(QMainWindow):
             workspace.tab_changed.connect(self._update_de_sidebar_status)
             workspace.step_completed.connect(
                 lambda _: self._update_de_sidebar_status(0))
-            workspace.mode_changed.connect(self._on_de_mode_changed)
             workspace.study_change_requested.connect(self.set_active_study)
             workspace.open_scrna_requested.connect(self._on_de_open_scrna_requested)
             workspace.dataset_loading.connect(self._on_de_dataset_loaded)
@@ -1025,7 +990,6 @@ class AppWindow(QMainWindow):
             self._connect_workspace_signals(
                 workspace, progress_bar=self._explorer.progress_panel.progress_bar)
             workspace.data_status.connect(self._explorer.update_data_status)
-            workspace.mode_changed.connect(self._on_meta_mode_changed)
             workspace.tab_changed.connect(self._explorer.set_active_step)
             self._meta_workspace = workspace
             self.project_changed.connect(self._sync_meta_to_active_project)

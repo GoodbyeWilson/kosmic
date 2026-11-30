@@ -1,7 +1,20 @@
 # Gene Heatmap
 
-Expression of one gene set's genes in every sample (donor), as a heatmap
-with genes as rows and samples as columns.
+Expression of a list of genes in every sample (donor), as a heatmap with
+genes as rows and samples as columns.
+
+## Genes
+
+The **Genes** list offers, from the DE run shown:
+
+- each pathway of the run's gene sets, when gene sets were chosen;
+- **Top 20, 30, 50 or 100 by FDR**: the run's genes with the smallest
+  adjusted p-value;
+- **Leading edge: <gene set>**: the leading-edge genes of each gene set
+  with FDR < 0.05 in the run's library GSEA (the DE workspace's
+  Enrichment page), most significant first;
+- **Genes listed below**: the genes typed in **Your genes**, separated by
+  commas or spaces.
 
 ## Values
 

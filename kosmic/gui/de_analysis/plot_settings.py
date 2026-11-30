@@ -22,9 +22,6 @@ HEATMAP_CMAPS = [
     'magma', 'cividis', 'PiYG', 'BrBG', 'seismic',
 ]
 
-_PAGE_GENE_DE = 4
-_PAGE_PATHWAY_DE = 5
-
 TAB_GENERAL = 0
 TAB_HEATMAP = 1
 TAB_VOLCANO = 2
@@ -187,7 +184,7 @@ class PlotSettingsDialog(QDialog):
 
         page_idx = self.ws.stack.currentIndex()
 
-        if page_idx == _PAGE_GENE_DE:
+        if page_idx == self.ws.STEP_GENE_DE:
             # Check which results sub-tab is active
             gene_de = self.ws.gene_de_page
             if hasattr(gene_de, '_results_tabs'):
@@ -202,7 +199,7 @@ class PlotSettingsDialog(QDialog):
             else:
                 self.tabs.setCurrentIndex(TAB_GENERAL)
 
-        elif page_idx == _PAGE_PATHWAY_DE:
+        elif page_idx == self.ws.STEP_PATHWAY_DE:
             self.tabs.setCurrentIndex(TAB_GENERAL)
         else:
             self.tabs.setCurrentIndex(TAB_GENERAL)

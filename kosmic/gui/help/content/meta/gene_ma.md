@@ -146,7 +146,7 @@ the shared atlas can correct its FDR over that list (see
 [Gene DE](../de/gene_de.md#one-gene-universe-for-both-arms)), so the
 merged analysis tests the same genes as the meta-analysis.
 
-## Tabs: Plots / Pathway Forest / Results / Venn / Enrichment / Cross-Dataset Reproducibility / LOO Validation
+## Tabs: Plots / Results / Venn
 
 *TODO.*
 

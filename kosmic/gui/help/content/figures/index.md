@@ -12,7 +12,7 @@ When a study has more than one saved DE run, for example one per cell type, a **
 
 A DE figure drawn from saved results that are older than the study's dataset file carries the note *These results were made before the study's file was last saved*, with the date. A later step, such as relabelling cell types, may have changed the data since; run the DE step again to update the figure.
 
-Some results are saved only by DE runs made with this version or later: the gene set selection of a gene DE run (needed by DE Genes by Pathway, Dataset Summary and the Gene Heatmap) and the running-enrichment curves of a library GSEA run. For an earlier run these figures stay greyed until the step is run again.
+Some results are saved only by DE runs made with this version or later: the gene set selection of a gene DE run (needed by DE Genes by Pathway and Dataset Summary, and for the Gene Heatmap's pathway lists) and the running-enrichment curves of a library GSEA run. For an earlier run these figures stay greyed until the step is run again.
 
 ## Available figures
 
@@ -31,7 +31,7 @@ A figure whose results are not available is greyed in the list, and its tooltip 
 | Pathway Activity | [Pathway Bubble](pathway_bubble.md), [Patient Dotplot](patient_dotplot.md) | The study's pathway DE (scoring) |
 | Enrichment | Pathway Enrichment (GSEA) | Preranked GSEA on the Pathway DE page of the DE workspace |
 | Enrichment | Library Enrichment (GSEA), Library GSEA (running enrichment), [Leading-Edge Heatmap](leading_edge.md) | A preranked GSEA run of the study against a library, from the DE workspace's Enrichment page |
-| Meta-Analysis | [Gene and Pathway Meta-Analysis Volcano](meta_volcano.md), [Gene and Pathway Forest Plot](meta_forest.md), [Leave-One-Out Sensitivity](meta_loo.md), [Study Agreement (Vote Levels)](meta_vote_levels.md) | A gene or pathway meta-analysis, in the Meta-Analysis workspace or saved in the project |
+| Meta-Analysis | [Gene Meta-Analysis Volcano](meta_volcano.md), [Gene Forest Plot](meta_forest.md), [Leave-One-Out Sensitivity](meta_loo.md), [Study Agreement (Vote Levels)](meta_vote_levels.md) | A gene meta-analysis, in the Meta-Analysis workspace or saved in the project |
 | Pooled Enrichment | Library Enrichment (GSEA), Library GSEA (running enrichment), Leading-Edge Heatmap | A preranked GSEA run of the Meta-Analysis Enrichment step on the pooled genes, in the Meta-Analysis workspace or saved in the project |
 | Methods Comparison | [Genes Called (Venn)](methods_venn.md) | A comparison of merged pseudobulk with meta-analysis, in the Methods Comparison workspace or saved in the project |
 

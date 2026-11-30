@@ -12,7 +12,7 @@ import numpy as np
 
 from kosmic.gui.shared.theme import NoScrollDoubleSpinBox, NoScrollComboBox, NoScrollSpinBox
 from kosmic.gui.shared.widgets import (
-    Column, ResultsTableView, SidebarTabbedPage,
+    Column, HintLabel, ResultsTableView, SidebarTabbedPage,
     SecondaryLabel, SectionHeader, PrimaryButton,
     StageAccordion, StageSummaryCard,
 )
@@ -279,7 +279,7 @@ class GeneDEPage(SidebarTabbedPage):
         self._shown_de_path = None
         self._last_run_comparison = None  # settings snapshot at last DE run
         self._setup_ui()
-        self.ws.mode_changed.connect(self._on_mode_changed)
+        self.ws.gene_sets_changed.connect(self._on_gene_sets_changed)
         # The run bar's choice (ADR-016): show that run here and give its
         # table to the steps after gene DE.
         self.ws.run_changed.connect(self._apply_shown_run)
@@ -296,6 +296,28 @@ class GeneDEPage(SidebarTabbedPage):
         # run would do; the collapsed summaries say it in two lines each.
         left_layout.addWidget(SectionHeader("ANALYSIS SETUP"))
         self._accordion = StageAccordion(left_layout)
+
+        sets_page = QWidget()
+        sets_lay = QVBoxLayout(sets_page)
+        sets_lay.setContentsMargins(0, 4, 0, 0)
+        sets_lay.setSpacing(4)
+        sets_hint = HintLabel(
+            "Optional. With gene sets chosen, the FDR is corrected over their "
+            "genes only (the fit stays genome-wide), the results show those "
+            "genes, and Pathway DE scores each pathway. Without, the analysis "
+            "is genome-wide.")
+        sets_hint.setWordWrap(True)
+        sets_lay.addWidget(sets_hint)
+        sets_btns = QHBoxLayout()
+        self._choose_sets_btn = QPushButton("Choose gene sets...")
+        self._choose_sets_btn.clicked.connect(self._choose_gene_sets)
+        sets_btns.addWidget(self._choose_sets_btn)
+        self._clear_sets_btn = QPushButton("Clear")
+        self._clear_sets_btn.setToolTip("Back to a genome-wide analysis.")
+        self._clear_sets_btn.clicked.connect(lambda: self.ws.set_gene_sets({}))
+        sets_btns.addWidget(self._clear_sets_btn)
+        sets_btns.addStretch()
+        sets_lay.addLayout(sets_btns)
 
         model_page = QWidget()
         model_lay = QVBoxLayout(model_page)
@@ -741,6 +763,11 @@ class GeneDEPage(SidebarTabbedPage):
         self._dataset_card.set_summary(["No data loaded", ""])
         left_layout.addWidget(self._dataset_card)
 
+        self._sets_card = StageSummaryCard("Gene sets", icon="layers")
+        self._sets_card.set_settings_widget(sets_page)
+        left_layout.addWidget(self._sets_card)
+        self._accordion.add_card('gene_sets', self._sets_card)
+
         self._model_card = StageSummaryCard("Model", icon="bar-chart-2")
         self._model_card.set_settings_widget(model_page)
         left_layout.addWidget(self._model_card)
@@ -1142,8 +1169,7 @@ class GeneDEPage(SidebarTabbedPage):
         '<scope>_and_meta_genes' with the others. (Not 'meta_gene_sets':
         kosmic.comparison.design.uses_gene_sets looks for 'gene_sets' to
         recognise pathway gene sets.)"""
-        sets = (getattr(self.ws, 'analysis_mode', None) == 'scoring'
-                and bool(self.ws.pathway_gene_sets))
+        sets = self.ws.uses_gene_sets
         atlas = (getattr(self.ws, 'gene_universe', None) == 'shared_atlas'
                  and bool(self._atlas_genes()))
         scope = {(False, False): 'genome', (True, False): 'gene_sets',
@@ -1190,49 +1216,52 @@ class GeneDEPage(SidebarTabbedPage):
         return loaded_count_source(self.ws.current_adata)
 
     def _refresh_pathway_ui_visibility(self):
-        """Hide the pathway-driven views when there are no pathways.
-
-        The pathway-only display filter usefully narrows a genome-wide
-        discovery result; in hypothesis mode the results are already
-        restricted to the committed list, making the toggle a no-op.
-
-        Two whole tabs are pathway-driven and are hidden outright without
-        gene sets. 'Pathway Genes' is self-explanatory; 'Top DE Genes' is
-        less obviously so -- it is a pathway drill-down (click a pathway
-        to open its genes, with a 'Back to Pathways' control), not a
-        top-N gene list, so in discovery mode it has nothing to draw.
-        """
-        has_pathways = bool(getattr(self.ws, 'pathway_gene_sets', None))
-        discovery = getattr(self.ws, 'analysis_mode', None) != 'scoring'
+        """Show the pathway-driven views only when gene sets are chosen: the
+        'Pathway genes only' display filter (useful on a genome-wide result
+        made before the sets were chosen) and the two tabs that are views of
+        the sets, 'Pathway Genes' and 'Top DE Genes' (a pathway drill-down,
+        not a top-N gene list)."""
+        has_pathways = self.ws.uses_gene_sets
         if hasattr(self, '_pathway_only_check'):
-            self._pathway_only_check.setVisible(has_pathways and discovery)
-
-        # Both tabs are views of the chosen pathways: hypothesis mode only.
-        # Discovery tests the whole transcriptome, and a pathway list left
-        # over from a hypothesis run must not bring them back.
+            self._pathway_only_check.setVisible(has_pathways)
         for attr in ('_pw_gene_tab_idx', '_topde_tab_idx'):
             idx = getattr(self, attr, None)
             if idx is not None and self.tabs is not None:
-                self.tabs.setTabVisible(idx, has_pathways and not discovery)
+                self.tabs.setTabVisible(idx, has_pathways)
 
-    def _on_mode_changed(self, mode):
-        """Reset the pathway-only volcano filter to the mode's natural default.
+    def _choose_gene_sets(self):
+        from kosmic.gui.de_analysis.gene_set_dialog import GeneSetDialog
+        GeneSetDialog(self.ws, self).exec()
 
-        Discovery shows the whole transcriptome, hypothesis restricts to the
-        committed panel. Without this, switching hypothesis -> discovery would
-        leave the filter on and keep the volcano restricted to the old panel
-        genes even after a genome-wide rerun.
-        """
+    def _on_gene_sets_changed(self):
+        """Gene sets chosen or cleared: the pathway views follow, the
+        'Pathway genes only' filter defaults to on with sets, and the run is
+        flagged stale (its FDR scope changed)."""
         self._refresh_pathway_ui_visibility()
-        if not hasattr(self, '_pathway_only_check'):
-            return
-        want = (mode == 'scoring')
-        if self._pathway_only_check.isChecked() != want:
-            self._pathway_only_check.blockSignals(True)
-            self._pathway_only_check.setChecked(want)
-            self._pathway_only_check.blockSignals(False)
-            if self.ws.de_results is not None:
-                self._on_pval_toggle()
+        self._refresh_card_summaries()
+        if hasattr(self, '_pathway_only_check'):
+            want = self.ws.uses_gene_sets
+            if self._pathway_only_check.isChecked() != want:
+                self._pathway_only_check.blockSignals(True)
+                self._pathway_only_check.setChecked(want)
+                self._pathway_only_check.blockSignals(False)
+        if self.ws.de_results is not None:
+            if self.ws.pathway_gene_sets and self.ws.current_adata is not None:
+                from kosmic.de.de_analysis import prepare_gene_coverage
+                from kosmic.scrna.counts import count_var_names
+                from kosmic.scrna.inspect.detection import detect_species
+                species = detect_species(list(self.ws.current_adata.var_names))
+                _, self.ws.pathway_coverage = prepare_gene_coverage(
+                    self.ws.pathway_gene_sets,
+                    set(count_var_names(self.ws.current_adata)), species)
+            else:
+                self.ws.pathway_coverage = None
+            self._filter_results()
+            self._on_pval_toggle()
+        self._populate_heatmap_combo()
+        self._populate_pw_gene_combo()
+        self._update_topde()
+        self._refresh_run_dirty()
 
     # --- Activation ---
 
@@ -1381,7 +1410,7 @@ class GeneDEPage(SidebarTabbedPage):
                 'cooks_filter': self.cooks_filter_check.isChecked(),
                 'fdr_threshold': self.pval_filter.value(),
                 'log2fc_threshold': self.fc_filter.value(),
-                'mode': getattr(self.ws, 'analysis_mode', None),
+                'gene_sets': self.ws.geneset_label or None,
             }
             provenance.record_stage(
                 study_dir, Path(self.ws.h5ad_path).stem, stage, params,
@@ -1630,7 +1659,7 @@ class GeneDEPage(SidebarTabbedPage):
         # genome-wide volcano shows, on for hypothesis) before rendering.
         if hasattr(self, '_pathway_only_check'):
             self._pathway_only_check.blockSignals(True)
-            self._pathway_only_check.setChecked(self.ws.analysis_mode == 'scoring')
+            self._pathway_only_check.setChecked(self.ws.uses_gene_sets)
             self._pathway_only_check.blockSignals(False)
         self._refresh_pathway_ui_visibility()
 
@@ -1641,10 +1670,7 @@ class GeneDEPage(SidebarTabbedPage):
         self._populate_pw_gene_combo()
         self._update_topde()
 
-        if self.ws.analysis_mode == 'scoring':
-            self.ws.mark_step_complete(3)  # scoring step 3 = Gene DE
-        elif self.ws.analysis_mode == 'discovery':
-            self.ws.mark_step_complete(2)  # discovery step 2 = Gene DE
+        self.ws.mark_step_complete(self.ws.STEP_GENE_DE)
 
         # Loaded results are treated as matching the current settings, so the
         # Run button is not flagged stale until something changes.
@@ -1943,6 +1969,14 @@ class GeneDEPage(SidebarTabbedPage):
         if not hasattr(self, '_model_card'):
             return
         self._refresh_dataset_card()
+        gs = self.ws.pathway_gene_sets or {}
+        if gs:
+            n_genes = len({g for genes in gs.values() for g in genes})
+            self._sets_card.set_summary([self.ws.geneset_label or f"{len(gs)} pathways",
+                                         f"FDR over their {n_genes:,} genes"])
+        else:
+            self._sets_card.set_summary(["None", "Genome-wide FDR"])
+        self._clear_sets_btn.setEnabled(bool(gs))
 
         unit = ("per donor (pseudobulk)" if self.ws.unit == 'sample'
                 else "per cell (pseudoreplicated)")
@@ -2526,8 +2560,7 @@ class GeneDEPage(SidebarTabbedPage):
         never asked for this.
         """
         genes = None
-        if (getattr(self.ws, 'analysis_mode', None) == 'scoring'
-                and self.ws.pathway_gene_sets):
+        if self.ws.uses_gene_sets:
             genes = set()
             for members in self.ws.pathway_gene_sets.values():
                 genes.update(members)
@@ -2651,10 +2684,7 @@ class GeneDEPage(SidebarTabbedPage):
 
         self._populate_results()
         self._on_pval_toggle()
-        if self.ws.analysis_mode == 'scoring':
-            self.ws.mark_step_complete(3)
-        elif self.ws.analysis_mode == 'discovery':
-            self.ws.mark_step_complete(2)
+        self.ws.mark_step_complete(self.ws.STEP_GENE_DE)
         self._last_run_comparison = self._current_comparison()
         self._refresh_run_dirty()
         self.status_label.setText(
@@ -2716,8 +2746,6 @@ class GeneDEPage(SidebarTabbedPage):
                          select=0)
 
         self._auto_export_significant()
-        self._auto_export_pathway_stats()
-        self._auto_export_gene_level_stats()
 
         # Render through the shared toggle path so the initial volcano honours
         # the 'Pathway genes only' / 'Raw p-values' checkbox states.
@@ -3116,7 +3144,7 @@ class GeneDEPage(SidebarTabbedPage):
         else:
             n_sig = 0
 
-        hypothesis = getattr(self.ws, 'analysis_mode', None) == 'scoring'
+        hypothesis = self.ws.uses_gene_sets
         lines = []
         if universe:
             lines.append(f"Universe genes: {universe:,}")
@@ -3258,9 +3286,8 @@ class GeneDEPage(SidebarTabbedPage):
         if self.ws.pathway_gene_sets:
             for pw_name in sorted(self.ws.pathway_gene_sets.keys()):
                 self.heatmap_pathway_combo.addItem(pw_name)
-        # Hypothesis runs are about the committed sets, so start there.
-        if (self.ws.pathway_gene_sets
-                and getattr(self.ws, 'analysis_mode', None) == 'scoring'):
+        # A run on chosen gene sets is about them, so start there.
+        if self.ws.uses_gene_sets:
             self.heatmap_pathway_combo.setCurrentIndex(
                 self.heatmap_pathway_combo.count()
                 - len(self.ws.pathway_gene_sets))
@@ -3459,83 +3486,7 @@ class GeneDEPage(SidebarTabbedPage):
             self.ws.log_message.emit(
                 f"Warning: could not export significant genes: {e}")
 
-    def _auto_export_pathway_stats(self):
-        """Export pathway-level statistics for downstream meta-analysis."""
-        from kosmic.de.sample_stats_export import compute_pathway_stats
 
-        if self.ws.current_adata is None or self.ws.sample_df is None:
-            return
-        if not all([self.ws.sample_col, self.ws.condition_col,
-                    self.ws.control_label, self.ws.disease_label]):
-            return
-
-        gse_id = self.ws.gse_accession or (
-            Path(self.ws.h5ad_path).stem if self.ws.h5ad_path else "unknown")
-
-        try:
-            norm_df, raw_df = compute_pathway_stats(
-                self.ws.current_adata, self.ws.sample_df,
-                self.ws.sample_col, self.ws.condition_col,
-                self.ws.control_label, self.ws.disease_label,
-                self.ws.pathway_gene_sets, gse_id,
-            )
-            if norm_df.empty:
-                return
-
-            stats_dir = de_run_dir(self.ws.project_dir, self._count_source())
-            stats_dir.mkdir(parents=True, exist_ok=True)
-            norm_path = stats_dir / f"{gse_id}_PathwayStats_Norm.csv"
-            raw_path = stats_dir / f"{gse_id}_PathwayStats_Raw.csv"
-            norm_df.to_csv(norm_path, index=False)
-            raw_df.to_csv(raw_path, index=False)
-            self.ws.log_message.emit(
-                f"Exported pathway stats: {norm_path.name}, {raw_path.name}")
-        except Exception as e:
-            self.ws.log_message.emit(
-                f"Warning: Could not export pathway stats: {str(e)}")
-
-    def _auto_export_gene_level_stats(self):
-        """Export gene-level statistics for downstream meta-analysis."""
-        from kosmic.de.sample_stats_export import compute_gene_level_stats
-
-        if self.ws.current_adata is None or self.ws.sample_df is None:
-            return
-        if not all([self.ws.sample_col, self.ws.condition_col,
-                    self.ws.control_label, self.ws.disease_label]):
-            return
-
-        gse_id = self.ws.gse_accession or (
-            Path(self.ws.h5ad_path).stem if self.ws.h5ad_path else "unknown")
-
-        try:
-            norm_df, raw_df = compute_gene_level_stats(
-                self.ws.current_adata, self.ws.sample_df,
-                self.ws.sample_col, self.ws.condition_col,
-                self.ws.control_label, self.ws.disease_label,
-                self.ws.pathway_gene_sets, gse_id,
-            )
-            if norm_df.empty:
-                self.ws.log_message.emit(
-                    "Warning: No pathway genes found in data")
-                return
-
-            self.ws.log_message.emit(
-                f"Exporting gene-level stats for {len(norm_df)} genes...")
-            stats_dir = de_run_dir(self.ws.project_dir, self._count_source())
-            stats_dir.mkdir(parents=True, exist_ok=True)
-            norm_path = stats_dir / f"{gse_id}_GeneStats_Norm.csv"
-            raw_path = stats_dir / f"{gse_id}_GeneStats_Raw.csv"
-            norm_df.to_csv(norm_path, index=False)
-            raw_df.to_csv(raw_path, index=False)
-            self.ws.log_message.emit(
-                f"Exported gene stats: {norm_path.name}, {raw_path.name}")
-        except Exception as e:
-            self.ws.log_message.emit(
-                f"Warning: Could not export gene-level stats: {str(e)}")
-            import traceback
-            traceback.print_exc()
-
-    # --- Gene Expression tab ---
 
     def _draw_expression_bars(self, plot, expr_df, genes):
         """Draw per-donor log-CPM expression bars (control vs disease) for

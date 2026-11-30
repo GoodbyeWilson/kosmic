@@ -33,8 +33,8 @@ Integration and Comparison*.
   annotation and ambient-RNA decontamination
 - **Pseudobulk differential expression** with donors as the unit of
   replication (PyDESeq2), with adjustment for sample-level covariates
-- **Hypothesis-driven pathway analysis** — test predefined pathways or
-  gene programmes across studies
+- **Pathway analysis** — optionally focus a study's DE on chosen gene
+  sets (FDR over their genes) and score each pathway per donor
 - **Cross-study meta-analysis** — random-effects pooling of study-level
   results, with rank-based and p-value-combination methods alongside
   and permutation-calibrated significance
@@ -78,14 +78,16 @@ would throw that question away. Where consistent cell-type annotation
 across datasets is needed, a shared atlas can instead be built from the
 studies, annotated once, and the labels transferred back to each study.
 
-## Analysis modes
+## Analysis
 
-- **Hypothesis mode** — test a predefined pathway or gene programme in
-  each study, combine the pathway-level evidence across studies, and
-  identify the genes contributing to the signal.
-- **Discovery mode** — genome-wide meta-analysis to find the genes that
-  are consistently differentially expressed in a cell type across
-  studies, followed by enrichment analysis of the pooled result.
+- **Differential expression** — genome-wide by default. Choosing gene
+  sets on the Gene DE page focuses it on predefined pathways or gene
+  programmes: the FDR is corrected over their genes, and Pathway DE
+  scores each pathway per donor and tests it between conditions.
+- **Meta-analysis** — genome-wide pooling to find the genes that are
+  consistently differentially expressed in a cell type across studies,
+  followed by enrichment analysis of the pooled result and
+  leave-one-study-out validation.
 
 The pooling methods are compared with each other and with merged
 pseudobulk in the **Methods Comparison** workspace.

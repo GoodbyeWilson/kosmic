@@ -12,6 +12,7 @@ analysis is the donor / sample rather than the cell.
 
 | Setting | Effect |
 |---|---|
+| **Gene sets** | Optional. None by default: the analysis is genome-wide. **Choose gene sets...** opens the [gene-set picker](gene_set.md). With gene sets chosen, the DESeq2 fit stays genome-wide but the FDR is corrected over the sets' genes only, the results show those genes, the Pathway Genes and Top DE Genes tabs appear, and Pathway DE scores each pathway. **Clear** returns to a genome-wide analysis. Changing them flags the run for re-running. |
 | **Pseudobulk method** | DESeq2. limma-voom is planned and listed, not yet available. |
 | **Min cells per donor** | A donor contributing fewer cells is dropped. |
 | **Min transcripts per donor** | A donor whose cells sum to fewer transcripts is dropped. Off (0) by default. |
@@ -163,15 +164,16 @@ type's cells and the donors its run kept. After
 Sortable, filterable. The sidebar's display filters apply to this tab
 *and* the volcano simultaneously.
 
-> **Note:** Pathway / pct-cells filters trigger a BH FDR recompute
-> over the visible scope (Bourgon Independent Filtering). The
-> displayed FDR therefore matches the visible gene universe, not the
-> genome-wide one. The find-gene field is a display lookup and does
-> **not** redefine the scope.
+> **Note:** The display filters (find gene, raw p-values, pathway genes
+> only) change what is shown, never the FDR: it is the one the DE run
+> computed, over its gene sets' genes when gene sets were chosen, else
+> over every gene it tested.
 
 ### Gene Heatmap
 
-Per-sample expression heatmap for the genes in a chosen pathway.
+Per-sample expression heatmap of the top 20, 30, 50 or 100 genes by FDR,
+of a pathway of the chosen gene sets, or of the genes typed in the box
+beside the list.
 
 ### Gene Expression
 
@@ -180,12 +182,13 @@ typed in the input field. Comma-separate to plot a panel.
 
 ### Pathway Genes
 
-Same per-gene bar render as **Gene Expression**, but driven by a
-pathway dropdown rather than a free-text gene list.
+With gene sets chosen: the same per-gene bars as **Gene Expression**,
+for the genes of the pathway chosen in the list.
 
 ### Top DE Genes
 
-Stacked summary of the strongest hits, optionally grouped by pathway.
+With gene sets chosen: the strongest genes of each pathway; click a
+pathway to open its genes.
 
 ## Methods
 

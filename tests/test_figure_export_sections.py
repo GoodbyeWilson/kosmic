@@ -47,7 +47,7 @@ def test_sections_list_their_own_figures_greyed_without_data(qapp):
     meta = _rows(ws)
     assert VoteLevelsPage.TITLE in [t for t, _g, _tip in meta]
     assert all(greyed for _t, greyed, _tip in meta)     # no meta-analysis run
-    assert 'Run a gene-level meta-analysis' in meta[0][2]
+    assert 'Run a gene meta-analysis' in meta[0][2]
 
     ws._available_only.setChecked(True)
     assert _rows(ws) == []
@@ -63,7 +63,6 @@ def test_a_figure_with_data_is_not_greyed_and_is_opened(qapp):
     results = pd.DataFrame({'names': ['A', 'B'], 'n_up': [2, 0], 'n_down': [0, 0],
                             'logfoldchanges': [1.0, 0.1], 'fdr': [0.01, 0.5]})
     inputs = {'gene_results': results, 'gene_studies': [('S1', None), ('S2', None)],
-              'pathway_results': None, 'pathway_studies': [],
               'selection': 'x', 'project_folder': None}
     ws = FigureExportWorkspace(meta_workspace=SimpleNamespace(figure_inputs=lambda: inputs))
     ws._available_only.setChecked(True)
