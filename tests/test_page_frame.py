@@ -1,0 +1,111 @@
+"""The page frame (ADR-020): an optional page header and action bar in every
+page base, the four step states, and the dataset context in the sidebar."""
+from __future__ import annotations
+
+import os
+
+import pytest
+
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+
+@pytest.fixture(scope='module')
+def app():
+    from PyQt6.QtWidgets import QApplication
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.mark.parametrize('base', ['SimplePage', 'SidebarPage', 'SidebarTabbedPage', 'TabbedPage'])
+def test_every_page_base_offers_the_slots_on_first_use(app, base):
+    from kosmic.gui.shared import widgets
+    page = getattr(widgets, base)()
+    assert page.page_header is None and page._action_bar is None   # nothing until asked
+    header = page.set_page_header("Quality Control", "Filter low-quality cells.")
+    assert page._page_outer.itemAt(0).widget() is header            # at the top
+    bar = page.action_bar
+    outer = page._page_outer
+    assert outer.itemAt(outer.count() - 1).widget() is bar          # at the foot
+    assert page.action_bar is bar and page.set_page_header("QC") is header
+
+
+def test_the_header_shows_the_four_step_states(app):
+    from kosmic.gui.shared.widgets import STEP_STATUS, PageHeader
+    header = PageHeader()
+    header.set_text("Decontaminate", "Remove ambient RNA.")
+    assert header.chip.isHidden()
+    for status, (text, state) in STEP_STATUS.items():
+        header.set_status(status)
+        assert header.chip.text() == text
+        assert header.chip.property("role") == f"chip_{state}"
+    assert set(STEP_STATUS) == {'completed', 'not_run', 'optional', 'attention'}
+    header.set_status('attention', "2 samples failed")
+    assert header.chip.text() == "2 samples failed"
+    header.set_status(None)
+    assert header.chip.isHidden()
+
+
+def test_the_action_bar_navigates(app):
+    from kosmic.gui.shared.widgets import PageActionBar, PrimaryButton
+    bar = PageActionBar()
+    assert bar.previous_btn.isHidden() and bar.continue_btn.isHidden()
+    assert bar.isHidden()                      # nothing to show: no empty strip
+    seen = []
+    bar.set_previous("Marker Check", lambda: seen.append('back'))
+    bar.set_continue("Subset", lambda: seen.append('on'))
+    run = PrimaryButton("Run DecontX")
+    bar.add_primary(run)
+    assert bar.continue_btn.text() == "Continue to Subset"
+    assert bar.previous_btn.text() == "Marker Check"
+    bar.previous_btn.click()
+    bar.continue_btn.click()
+    assert seen == ['back', 'on']
+    bar.set_continue_visible(False)
+    assert bar.continue_btn.isHidden()
+    assert run.parent() is bar
+    assert not bar.isHidden()                  # Previous and Run still shown
+    bar.previous_btn.hide()
+    run.hide()
+    assert bar.isHidden()
+    run.show()                                 # a page showing its button again
+    assert not bar.isHidden()
+
+
+def test_decontaminate_uses_the_frame(app):
+    from kosmic.gui.scrna.workspace import ScRNAWorkspace
+    ws = ScRNAWorkspace()
+    page = ws.decontx_tab
+    assert page.page_header.title.text() == "Decontaminate"     # the step's name
+    assert page.page_header.chip.text() == "Optional"
+    bar = page.action_bar
+    assert bar.previous_btn.text() == "Marker Check"
+    assert bar.continue_btn.text() == "Continue to Subset"
+    assert page._run_btn.parent() is bar and page._recheck_btn.parent() is bar
+    bar.continue_btn.click()
+    assert ws.stack.currentWidget() is ws.filter_tab
+
+
+def test_the_load_data_pages_continue_from_the_action_bar(app):
+    from kosmic.gui.de_analysis.workspace import DEWorkspace
+    de = DEWorkspace()
+    bar = de.setup_page.action_bar
+    assert bar.continue_btn.text() == "Continue to Gene DE"
+    assert bar.continue_btn.isHidden() and bar.isHidden()   # nothing loaded yet
+    assert not hasattr(de.setup_page, '_continue_btn')
+
+    from kosmic.gui.scrna.workspace import ScRNAWorkspace
+    ws = ScRNAWorkspace()
+    bar = ws.download_tab.action_bar
+    assert bar.continue_btn.text() == "Continue to Gene Names"
+    assert not hasattr(ws.download_tab, '_continue_btn')
+
+
+def test_the_sidebar_shows_the_dataset_context(app):
+    from kosmic.gui.shared.workflow_sidebar import WorkflowSidebar
+    bar = WorkflowSidebar()
+    assert bar._context.isHidden()
+    bar.set_context("Chaffin", "357,437 cells · 36,492 genes")
+    assert not bar._context.isHidden()
+    assert bar._context_title.text() == "Chaffin"
+    assert bar._context_detail.text() == "357,437 cells · 36,492 genes"
+    bar.set_context(None)
+    assert bar._context.isHidden()

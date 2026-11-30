@@ -257,12 +257,18 @@ Each stage is its own pull request. No analysis code changes. Tests pass at
 each stage, and each page is checked in the running app.
 
 0. **Tokens and theme clean-up.** `tokens.py`; remove the unused roles; add
-   the two missing ones; one table style; flat tabs.
-1. **Components.** `PageHeader`, `PageActionBar`, `ResultsToolbar` (from
-   Cluster's UMAP toolbar), `StatusChip` promoted to shared, `DatasetContext`;
-   the `header` / `action_bar` slots in the page bases.
+   the two missing ones; one table style; flat tabs; the slate palette.
+   Done in #128, except the named type roles: font sizes are still the
+   ladder in `theme.py`, written per rule.
+1. **Components.** `PageHeader`, `PageActionBar`, the four step states on
+   `StatusChip`, the dataset context in the workflow sidebar; the header /
+   action bar slots in the page bases. Each lands with a user, so none is
+   unused code: Decontaminate takes the header and action bar, the two Load
+   Data pages move their Continue onto the action bar. `ResultsToolbar` is
+   built with the Cluster page, its first user (stage 4).
 2. **Cheap pages** (already on a base; add header and action bar): Load Data
-   (both, content moved to the top), Methods (both), Decontaminate,
+   (both, content moved to the top; Continue is already in the action bar),
+   Methods (both),
    Enrichment (both), Validation, Pathway DE, Subset, Comparison, and the
    Figures base (one change covers about 20 figure pages).
 3. **Medium**: Gene Names (columns "Original name" and "Harmonised symbol";
@@ -273,7 +279,8 @@ each stage, and each page is checked in the running app.
    - Inspect: remove the duplication between the summary panel and the four
      metric cards; keep the mapping panel and the samples table.
    - QC: filter values in the card summaries; preview versus applied.
-   - Cluster (with Annotate): results toolbar, legend, resizable panel.
+   - Cluster (with Annotate): `ResultsToolbar` (from its UMAP toolbar),
+     legend, resizable panel.
    - Gene DE: the run bar becomes part of the dataset context.
    - Gene MA.
 

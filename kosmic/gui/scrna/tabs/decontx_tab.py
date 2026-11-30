@@ -18,8 +18,7 @@
 # decontaminated before this existed.
 
 from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtGui import QFont
-from PyQt6.QtWidgets import QCheckBox, QGridLayout, QGroupBox, QLabel, QProgressBar
+from PyQt6.QtWidgets import QCheckBox, QGridLayout, QGroupBox, QProgressBar
 
 from kosmic.gui.shared import dialogs, run_worker
 from kosmic.gui.shared.theme import NoScrollComboBox
@@ -105,13 +104,13 @@ class DecontXTab(SimplePage):
     # ------------------------------------------------------------------
     def _setup_ui(self):
         layout = self.body_layout
-
-        header = QLabel("Decontaminate (DecontX)")
-        header.setFont(QFont("Segoe UI", 14, QFont.Weight.Bold))
-        layout.addWidget(header)
+        self.set_page_header(
+            "Decontaminate",
+            "Remove ambient RNA from each sample with DecontX, using the "
+            "cell-type labels.")
+        self.page_header.set_status('optional')
 
         desc = SecondaryLabel(
-            "Remove ambient RNA contamination using cell-type labels. "
             "DecontX subtracts transcripts that belong to other cell "
             "types present in the sample (for example cardiomyocyte "
             "counts leaking into endothelial cells). Run it here, on the "
@@ -162,7 +161,6 @@ class DecontXTab(SimplePage):
         self._run_btn = PrimaryButton("Run DecontX")
         self._run_btn.clicked.connect(self._run_decontx)
         self._run_btn.setEnabled(False)
-        layout.addWidget(self._run_btn)
 
         # For a study decontaminated before the re-check existed.
         self._recheck_btn = SecondaryButton("Re-apply QC limits only")
@@ -171,7 +169,6 @@ class DecontXTab(SimplePage):
             "corrected counts, without running DecontX again.")
         self._recheck_btn.clicked.connect(self._run_recheck_only)
         self._recheck_btn.setVisible(False)
-        layout.addWidget(self._recheck_btn)
 
         self._progress_bar = QProgressBar()
         self._progress_bar.setRange(0, 100)
@@ -187,6 +184,17 @@ class DecontXTab(SimplePage):
 
         self._status_label = SecondaryLabel("")
         layout.addWidget(self._status_label)
+
+        # The foot: back to Marker Check, the run, on to Subset (an
+        # optional step, so Continue is always offered).
+        steps = self.main_window.WORKFLOW_STEPS
+        bar = self.action_bar
+        bar.set_previous(steps[_STEP_INDEX - 1][0],
+                         lambda: self.main_window.switch_tab(_STEP_INDEX - 1))
+        bar.add_secondary(self._recheck_btn)
+        bar.add_primary(self._run_btn)
+        bar.set_continue(steps[_STEP_INDEX + 1][0],
+                         lambda: self.main_window.switch_tab(_STEP_INDEX + 1))
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -218,6 +226,7 @@ class DecontXTab(SimplePage):
         self._status_label.setText("")
         self._run_btn.setEnabled(False)
         self._recheck_btn.setVisible(False)
+        self.page_header.set_status('optional')
 
     def refresh_theme(self):
         return
@@ -309,6 +318,7 @@ class DecontXTab(SimplePage):
         ok, reason = check_decontx_prerequisites(adata, sample_col, label_col)
 
         already = DECONTX_LAYER in adata.layers
+        self.page_header.set_status('completed' if already else 'optional')
         if not ok:
             self._gate_label.setText(reason)
             self._gate_label.set_state('warning')

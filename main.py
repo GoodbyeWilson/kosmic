@@ -211,8 +211,8 @@ class AppWindow(QMainWindow):
         main_layout.addWidget(self._top_bar)
 
         self._sidebar = WorkflowSidebar()
-        self.project_changed.connect(self._refresh_folder_link)
-        self.study_changed.connect(self._refresh_folder_link)
+        self.project_changed.connect(self._refresh_sidebar_context)
+        self.study_changed.connect(self._refresh_sidebar_context)
 
         self._stack = QStackedWidget()
         self._stack.setMinimumHeight(200)
@@ -781,16 +781,47 @@ class AppWindow(QMainWindow):
     # Pages that work on one study; the others work on the whole project.
     _STUDY_PAGES = (PAGE_SCRNA, PAGE_DE, PAGE_FIGURES)
 
-    def _refresh_folder_link(self, *_):
-        """The sidebar's link opens the folder of what the page works on:
-        the active study, or the project."""
+    def _refresh_sidebar_context(self, *_):
+        """The sidebar's dataset context and folder link follow what the
+        page works on: the active study, or the project."""
         page = self._stack.currentIndex()
         if page == PAGE_HOME:
             self._sidebar.set_folder(None)
+            self._sidebar.set_context(None)
         elif page in self._STUDY_PAGES:
             self._sidebar.set_folder(self.current_study_path, "Open study folder")
+            self._sidebar.set_context(*self._study_context())
         else:
             self._sidebar.set_folder(self.current_project_dir, "Open project folder")
+            self._sidebar.set_context(*self._project_context())
+
+    def _study_context(self) -> tuple[str | None, str]:
+        """("Chaffin", "357,437 cells · 36,492 genes") from the study's
+        manifest; the size is left out when nothing is recorded."""
+        study = self.current_study_path
+        if study is None:
+            return "No study selected", "Choose one on the Project page"
+        from kosmic.manifest import study_overview
+        try:
+            dataset = study_overview(study)["dataset"] or {}
+        except Exception:
+            dataset = {}
+        n_cells, n_genes = dataset.get("n_cells"), dataset.get("n_genes")
+        detail = (f"{n_cells:,} cells \u00b7 {n_genes:,} genes"
+                  if n_cells and n_genes else "")
+        return study.name, detail
+
+    def _project_context(self) -> tuple[str | None, str]:
+        """("New_QC_DecontX", "5 studies"): independent studies only, not
+        the atlas or subsets."""
+        project = self.current_project_dir
+        if project is None:
+            return None, ""
+        from kosmic.paths import list_studies
+        from kosmic.project_workflow import study_kind
+        n = sum(1 for a in list_studies(project)
+                if study_kind(project / a)[0] == "study")
+        return project.name, f"{n} {'study' if n == 1 else 'studies'}"
 
     def _activate_workspace_common(
         self,
@@ -809,7 +840,7 @@ class AppWindow(QMainWindow):
         # A workspace without steps (Methods comparison, Figures) has no
         # sidebar: it would be an empty column.
         self._sidebar.setVisible(bool(steps))
-        self._refresh_folder_link()
+        self._refresh_sidebar_context()
         if on_step_clicked is not None:
             self._sidebar.step_clicked.connect(on_step_clicked)
         if workspace is None:
@@ -1079,7 +1110,7 @@ class AppWindow(QMainWindow):
         self._stack.setCurrentIndex(PAGE_HOME)
         self._sidebar.set_workflow_steps([])
         self._sidebar.setVisible(False)
-        self._refresh_folder_link()
+        self._refresh_sidebar_context()
 
     def _open_help(self):
         """Slot for the Home page's 'Open help' link."""

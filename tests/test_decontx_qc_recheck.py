@@ -21,6 +21,14 @@ from kosmic.scrna.qc.decontx import DECONTX_LAYER, qc_limits, recheck_qc
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 
+
+def _steps():
+    from kosmic.gui.scrna.workspace import ScRNAWorkspace
+    return ScRNAWorkspace.WORKFLOW_STEPS
+
+
+_STEPS = _steps()
+
 def _study():
     """Six cells; the corrected counts leave two of them near-empty."""
     raw = np.full((6, 10), 100.0, dtype=np.float32)          # all pass QC
@@ -103,6 +111,7 @@ def test_the_screen_offers_the_recheck_alone_on_a_decontaminated_study(app, tmp_
         current_adata = _study()
         current_h5ad_path = str(h5ad)
         _adata_version = 1
+        WORKFLOW_STEPS = _STEPS          # the page names its neighbours
 
     tab = DecontXTab(MW())
     tab.on_tab_activated()
@@ -122,6 +131,7 @@ def test_without_recorded_qc_the_option_is_off(app, tmp_path):
         current_adata = _study()
         current_h5ad_path = str(tmp_path / 'S.h5ad')
         _adata_version = 1
+        WORKFLOW_STEPS = _STEPS          # the page names its neighbours
 
     tab = DecontXTab(MW())
     tab.on_tab_activated()
@@ -149,6 +159,7 @@ def test_a_finished_run_records_decontx_then_the_recheck(app, monkeypatch):
         current_adata = _study()
         current_h5ad_path = None
         _adata_version = 1
+        WORKFLOW_STEPS = _STEPS          # the page names its neighbours
 
         def set_adata(self, adata, path, switch=False):
             self.current_adata = adata

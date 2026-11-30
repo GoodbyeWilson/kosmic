@@ -22,8 +22,10 @@ from typing import Optional, Tuple
 
 from PyQt6.QtWidgets import QTabWidget, QVBoxLayout, QWidget
 
+from kosmic.gui.shared.widgets.page_frame import PageSlotsMixin
 
-class TabbedPage(QWidget):
+
+class TabbedPage(PageSlotsMixin, QWidget):
     """Archetype-2 base: no sidebar, 'QTabWidget' fills the body."""
 
     #: Help-content path (relative to 'kosmic/gui/help/content/',
@@ -40,6 +42,7 @@ class TabbedPage(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(*self.CONTENT_MARGINS)
         outer.setSpacing(0)
+        self._page_outer = outer        # header / action bar slots
 
         self.tabs = QTabWidget()
         outer.addWidget(self.tabs)
