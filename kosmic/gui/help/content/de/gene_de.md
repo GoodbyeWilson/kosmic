@@ -21,7 +21,7 @@ analysis is the donor / sample rather than the cell.
 | **Filter genes within each study** | Atlas only -- see below. |
 | **Exclude mitochondrial genes (MT-)** | Removes MT- genes before testing. In single-nucleus data, mitochondrial transcripts come from cytoplasmic carry-over or ambient RNA, so differences between conditions are technical. Off by default. |
 | **Exclude ribosomal protein genes (RPL/RPS)** | Removes cytosolic ribosomal protein genes before testing; mitochondrial ribosomal genes (MRPL/MRPS) are kept. These genes are transcribed in the nucleus, so exclude them only if you treat their changes as technical. Off by default. |
-| **FDR** and **Min \|log2FC\|** (Significance card) | The significance rule. A gene is significant when its FDR is below the first and, if Min \|log2FC\| is set, its \|log2FC\| exceeds the second. Min \|log2FC\| is Off by default, so significance rests on FDR alone. Both values are recorded with each run: the significant-genes file, the per-cell-type summary and the Methods text use them, and a saved run reopens with them. A new run starts from FDR < 0.05 with no minimum, not from the values of a saved run shown before it, unless you change them yourself; the output panel says when it resets them. Changing them after a run does not run the test again: press **Apply filters** under the volcano to update the shown results and the run's files: its significant-genes file, its .json record and, for a run of one cell type, its row of the summary table. The DE Results tab states the rule its count uses. A run saved before KOSMIC recorded them reopens with \|log2FC\| > 0.25, the setting of the time, and the output panel says the value is assumed. |
+| **FDR** and **Min \|log2FC\|** (Significance card) | The significance rule. A gene is significant when its FDR is below the first and, if Min \|log2FC\| is set, its \|log2FC\| exceeds the second. Min \|log2FC\| is Off by default, so significance rests on FDR alone. Both values are recorded with each run: the significant-genes file, the per-cell-type summary and the Methods text use them, and a saved run reopens with them. A new run starts from FDR < 0.05 with no minimum, not from the values of a saved run shown before it, unless you change them yourself; the output log says when it resets them. Changing them after a run does not run the test again: press **Apply filters** under the volcano to update the shown results and the run's files: its significant-genes file, its .json record and, for a run of one cell type, its row of the summary table. The DE Results tab states the rule its count uses. A run saved before KOSMIC recorded them reopens with \|log2FC\| > 0.25, the setting of the time, and the output log says the value is assumed. |
 | **Count source** | Shows which counts are loaded: the original counts, or the DecontX-corrected counts. Choose them under *Counts* on the Load Data page; every step on this page, the per-cell-type run and the exported pseudobulk read the counts loaded. An atlas combined from the studies' DecontX counts holds only those counts, so it shows DecontX-corrected counts here and its runs are saved under `decontX_counts/`. |
 
 Excluded genes take no part in normalisation or the FDR correction, and
@@ -48,7 +48,7 @@ each cell type's meta-analysis genes only** and run by cell type on the
 atlas. Each cell type is then corrected and reported over the genes its
 newest meta-analysis tested, read from
 `meta_analysis/<counts>/<cell type>/consensus_*_genes.csv` for the counts
-loaded here. The output panel names the file used for each cell type. A
+loaded here. The output log names the file used for each cell type. A
 cell type with no saved meta-analysis is skipped, not run over every gene.
 The fit still uses every gene, and this run's own expression filter still
 applies within the list, so a few genes near its threshold can drop out.
@@ -87,7 +87,7 @@ the donor's cells of that type.
 Before setting a floor, look at where it would fall. Each donor's summed
 depth is written to the pseudobulk file (`{accession}_pseudobulk.csv`,
 column `total_counts`) beside the cell count, and donors dropped by
-either filter are named in the output panel when the analysis runs. In
+either filter are named in the output log when the analysis runs. In
 shallow datasets the floor mostly removes donors from rare cell types
 (mast cells, neurons, lymphatics); it rarely touches the abundant ones.
 In a small study losing one donor can leave an arm with a single
@@ -132,7 +132,7 @@ Either setting is recorded in the run's provenance as
 `gene_filter_per_study`, so the methods text says which was used.
 
 The **Run DE Analysis** button starts the worker. Progress shows in the
-output panel; results render across the tabs on the right when it
+output log; results render across the tabs on the right when it
 finishes.
 
 ## Reading the results

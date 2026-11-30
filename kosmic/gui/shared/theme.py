@@ -131,7 +131,7 @@ def style_pg_plot(plot_widget, title: str = '', left_label: str = '',
 
     Call this after creating a pg.PlotWidget to match the app theme.
     Reads font sizes from plot settings so the user's base font is respected.
-    All labels are linked to View → Plot Settings base font size.
+    All labels are linked to the Plot settings base font size.
     """
     from PyQt6.QtGui import QFont
 
@@ -745,7 +745,7 @@ def get_stylesheet() -> str:
         border: none;
     }}
 
-    /* === File tree (main.py explorer pane) ======================= */
+    /* === Trees (help contents, pathway coverage) ================== */
 
     QTreeView {{
         background: {c['bg_secondary']};
@@ -912,6 +912,53 @@ def get_stylesheet() -> str:
         color: {c['fg_primary']};
     }}
 
+    /* Group heading in the workflow sidebar (DATA PREPARATION, ANALYSIS). */
+    QLabel[role="workflow_group"] {{
+        color: {c['fg_primary']};
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 1px;
+        padding: 14px 12px 6px 12px;
+        margin-top: 8px;
+        border-top: 1px solid {c['border']};
+        background: transparent;
+    }}
+    QLabel[role="workflow_group"][first="true"] {{
+        padding-top: 12px;
+        margin-top: 0px;
+        border-top: none;
+    }}
+
+    /* "Output" in the status bar; marked when a failure is logged. */
+    QToolButton[role="status_button"] {{
+        background-color: transparent;
+        color: {c['fg_secondary']};
+        border: none;
+        padding: 0 10px;
+    }}
+    QToolButton[role="status_button"]:hover {{
+        color: {c['fg_primary']};
+        background-color: {c['bg_hover']};
+    }}
+    QToolButton[role="status_button"][attention="true"] {{
+        color: {c['fg_inverse']};
+        background-color: {c['error']};
+    }}
+
+    /* "Open study folder" at the foot of the workflow sidebar. */
+    QPushButton[role="sidebar_link"] {{
+        background-color: transparent;
+        color: {c['fg_secondary']};
+        border: none;
+        border-top: 1px solid {c['border']};
+        text-align: left;
+        padding: 10px 12px;
+    }}
+    QPushButton[role="sidebar_link"]:hover {{
+        color: {c['fg_primary']};
+        background-color: {c['bg_hover']};
+    }}
+
     /* === Log output text area (OutputPanel) ===================== */
 
     QTextEdit[role="log_output"] {{
@@ -986,6 +1033,22 @@ def get_stylesheet() -> str:
         border-radius: 3px;
     }}
     QToolButton[role="row_kebab"]::menu-indicator {{
+        image: none;
+    }}
+
+    /* Project, settings and help menus in the top bar. */
+    QToolButton[role="top_bar"] {{
+        background-color: transparent;
+        color: {c['fg_primary']};
+        border: 1px solid transparent;
+        border-radius: 6px;
+        padding: 6px 8px;
+    }}
+    QToolButton[role="top_bar"]:hover {{
+        background-color: {c['bg_hover']};
+        border-color: {c['border']};
+    }}
+    QToolButton[role="top_bar"]::menu-indicator {{
         image: none;
     }}
 

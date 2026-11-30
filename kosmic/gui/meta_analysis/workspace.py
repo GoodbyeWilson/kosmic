@@ -47,7 +47,6 @@ class MetaAnalysisWorkspace(QWidget):
     step_completed = pyqtSignal(int)
     data_status = pyqtSignal(str, str)  # (text, color) for sidebar status panel
     tab_changed = pyqtSignal(int)   # sidebar index of the newly active sub-page
-    project_directory_changed = pyqtSignal(str)  # syncs sidebar file tree
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -94,6 +93,8 @@ class MetaAnalysisWorkspace(QWidget):
         ("Validation", "Stability of the result, and outside evidence for it."),
         ("Methods", "Auto-generated record of what actually ran; copy-pasteable."),
     )
+    # Headings in the workflow sidebar, by the index of their first step.
+    WORKFLOW_GROUPS = {0: "Data", 1: "Analysis", 4: "Report"}
 
     def figure_inputs(self) -> dict:
         """The results the Figures workspace draws from (ADR-010).
@@ -528,7 +529,6 @@ class MetaAnalysisWorkspace(QWidget):
         if not folder or not Path(folder).is_dir():
             return
         self._project_folder = folder
-        self.project_directory_changed.emit(folder)
         self.settings.setValue("meta/project_dir", folder)
         Path(folder, "meta_analysis").mkdir(exist_ok=True)
         self._log(f"Project directory set: {folder}")

@@ -57,7 +57,7 @@ is an ordinary PR.
 
 In the app, **F1 opens the website at the page for the screen in
 front** (`HelpManager.open`). The same Markdown ships inside the
-package as the offline fallback: Help → *Offline Help Browser*, and
+package as the offline fallback: the **?** menu → *Offline help browser*, and
 where F1 lands when no site is configured or it cannot be reached.
 The site is `https://docs.scmetaanalysis.com/` (`site_url` in `mkdocs.yml`
 and `[help] site_url` in `config.toml`; keep them the same). When the

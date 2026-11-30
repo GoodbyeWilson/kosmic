@@ -18,7 +18,6 @@ class ComparisonWorkspace(QWidget):
 
     status_message = pyqtSignal(str)
     log_message = pyqtSignal(str)
-    project_directory_changed = pyqtSignal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -42,7 +41,6 @@ class ComparisonWorkspace(QWidget):
         if Path(folder) != self.project_folder:
             self.bundle = None
         self.project_folder = Path(folder)
-        self.project_directory_changed.emit(str(folder))
         self.compare_page.set_project(self.project_folder)
 
     def on_activated(self) -> None:

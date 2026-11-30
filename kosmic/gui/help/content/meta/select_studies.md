@@ -32,7 +32,7 @@ meta-analysis pools results made on one of them. The **Counts** box
 lists the counts the project's results were made on, with the number of
 studies that have results on each, and only results on the chosen counts
 are listed. The counts that most results were made on are chosen first, and the original counts when two are equal. A
-study with no result on the chosen counts is named in the output panel.
+study with no result on the chosen counts is named in the output log.
 
 Results saved before KOSMIC recorded the counts of a run are listed
 under **Counts not recorded**.
@@ -72,7 +72,7 @@ does not replace earlier results:
   `meta_analysis/decontX_counts/Endothelial_Cell/`;
 - whole-study results: `meta_analysis/original_counts/all_cells/`;
 - more than one cell type: `meta_analysis/original_counts/mixed/`, with
-  a warning in the output panel.
+  a warning in the output log.
 
 A selection that includes an externally imported result, or results
 whose counts were not recorded, is saved under
@@ -89,7 +89,7 @@ folder for the current selection. Results saved by earlier versions in
 ## DE method filter
 
 The meta-analysis pools DESeq2 results only. A study with no DESeq2
-result is not listed or pooled, and the output panel names it; run DESeq2
+result is not listed or pooled, and the output log names it; run DESeq2
 for it in the DE workspace to include it.
 
 ## Skipping a problematic study

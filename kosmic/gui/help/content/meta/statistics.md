@@ -141,7 +141,7 @@ Every pooled table (gene and pathway) therefore carries three columns:
 The counts use each study's adjusted p-value (`pvals_adj`) as written
 by the study's DE step (Gene DE for genes, Pathway DE for pathways). A study
 whose results table has no adjusted p-value is not counted, and the
-output panel names it when the run starts. When no study has adjusted
+output log names it when the run starts. When no study has adjusted
 p-values the columns are omitted rather than reported as zero. A significant gene with `direction_conflict` set should be read
 as a disagreement between studies, not as a consistent change.
 

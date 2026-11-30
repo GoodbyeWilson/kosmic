@@ -194,3 +194,8 @@ ready to be performed next.
 
 Press **F1** from any KOSMIC screen to open the help page for that part
 of the application. Terms are defined in the [Glossary](glossary.md).
+
+The output log records what KOSMIC has done this session, including
+any errors. Open it with **Output** at the bottom right of the window,
+**Output log** in the **?** menu, or **Ctrl+`**. When a step fails, the
+status line at the bottom says so and the Output button turns red.

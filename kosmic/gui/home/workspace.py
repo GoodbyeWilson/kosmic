@@ -5,7 +5,7 @@
 #   2. Expandable "How does KOSMIC work?" walkthroughs (collapsed by
 #      default) for users who want orientation.
 #   3. Tutorial / help quick links in the footer.
-# Reached via the DNA logo at the top of the nav rail.
+# Reached via the KOSMIC logo at the left of the top bar.
 from __future__ import annotations
 
 from typing import Optional

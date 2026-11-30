@@ -68,7 +68,7 @@ Seurat object whose default assay is SCT looks like counts by that test
 alone. So after reading the matrix, KOSMIC also compares each cell's row
 sum with the per-cell total the depositor recorded (`nCount_RNA`,
 `n_counts`, `total_counts` or similar) and reports the result in the
-output panel:
+output log:
 
 - **Equal** — raw counts.
 - **At or below for every cell** — counts with some genes or ambient
@@ -80,7 +80,7 @@ output panel:
   this usually means the file itself holds no original counts.
 
 If the file records no per-cell total, the check is skipped and the
-output panel says so.
+output log says so.
 
 ## Seurat files
 
@@ -88,7 +88,7 @@ KOSMIC exports the RNA assay's `counts` slot by running R as a separate
 process, then assembles the h5ad — so a normalised or `SCT` assay is not
 picked up by mistake. R and the Seurat package have to be installed;
 KOSMIC finds R on `PATH` or under `C:\Program Files\R`. Large objects
-take a while; progress appears in the output panel.
+take a while; progress appears in the output log.
 
 `.Robj` files from GEO are sometimes double-compressed (GEO gzips a file
 R had already compressed). That is handled.

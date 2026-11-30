@@ -140,7 +140,7 @@ assert scrna.current_adata is None and de.current_adata is None
 assert scrna.download_tab._load_worker is None, 'scRNA started a load'
 assert de.setup_page._load_worker is None, 'DE started a load'
 
-# The navigation rail opens Figure Export on the active study again.
+# The top bar opens Figure Export on the active study again.
 window._on_mode_selected('figures')
 assert fw.source.study().name == 'StudyA'
 fw.source.wait()
@@ -154,7 +154,7 @@ os._exit(0)
 
 def test_open_in_figures_loads_nothing_and_keeps_the_active_study(tmp_path):
     """Opening a project and then Figure Export, from the Project page's
-    Open in Figures or the navigation rail, starts no scRNA or DE load."""
+    Open in Figures or the top bar, starts no scRNA or DE load."""
     import subprocess
     import sys
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

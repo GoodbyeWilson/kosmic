@@ -92,7 +92,7 @@ def main() -> int:
 
     # ---- scRNA ------------------------------------------------------------
     def open_scrna():
-        w._nav_rail.set_active("scrna")
+        w._top_bar.set_active("scrna")
         w._on_mode_selected("scrna")
     step("scrna/open", open_scrna)
     sc = w._scrna_workspace
@@ -103,7 +103,7 @@ def main() -> int:
 
     # ---- DE ---------------------------------------------------------------
     def open_de():
-        w._nav_rail.set_active("de")
+        w._top_bar.set_active("de")
         w._on_mode_selected("de")
     step("de/open", open_de)
     de = w._de_workspace
@@ -113,7 +113,7 @@ def main() -> int:
 
     # ---- Meta -------------------------------------------------------------
     def open_meta():
-        w._nav_rail.set_active("meta")
+        w._top_bar.set_active("meta")
         w._on_mode_selected("meta")
     step("meta/open", open_meta)
     mw = w._meta_workspace
@@ -123,7 +123,7 @@ def main() -> int:
 
     # ---- Figures ----------------------------------------------------------
     def open_figs():
-        w._nav_rail.set_active("figures")
+        w._top_bar.set_active("figures")
         w._on_mode_selected("figures")
     step("figures/open", open_figs, settle=1.5)
 

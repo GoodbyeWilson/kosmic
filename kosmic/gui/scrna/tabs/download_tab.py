@@ -1005,7 +1005,7 @@ class DownloadTab(TabbedPage):
             tsv_files, _convert_tsv, label="TSV", worker_attr='_tsv_worker')
 
     def _refresh_local(self):
-        """Refresh local file state (sidebar file tree handles display)."""
+        """Refresh local file state."""
         pass
 
     def _log(self, msg: str):

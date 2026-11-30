@@ -167,7 +167,7 @@ studies, which does not use the studies it leaves out; see
 [Statistical approach](statistics.md#direction-of-effect-across-studies).
 
 Studies whose DE results have no adjusted p-values are not counted; the
-output panel names them when the run starts.
+output log names them when the run starts.
 
 ## Olink panel overlay
 

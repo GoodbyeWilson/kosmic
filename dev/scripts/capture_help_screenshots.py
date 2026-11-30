@@ -42,7 +42,7 @@ SETTLE_MS = 400     # let layouts and background scans finish before grabbing
 # ---------------------------------------------------------------------------
 
 def _project_step(window, step: int, select: str | None = None):
-    window._nav_rail.set_active("project")
+    window._top_bar.set_active("project")
     window._on_mode_selected("project")
     ws = window._project_workspace
     if select:
@@ -54,7 +54,7 @@ def _scrna_tab(window, study: str, tab: int):
     """Open scRNA on 'study' at step 'tab'. The first call on a study
     starts the h5ad load; later tabs wait for it (see CAPTURES)."""
     window.set_active_study(study)
-    window._nav_rail.set_active("scrna")
+    window._top_bar.set_active("scrna")
     window._on_mode_selected("scrna")
     window._scrna_workspace.switch_tab(tab)
 
@@ -65,7 +65,7 @@ def _scrna_load(window, study: str):
 
 def _de_setup(window, study: str):
     window.set_active_study(study)
-    window._nav_rail.set_active("de")
+    window._top_bar.set_active("de")
     window._on_mode_selected("de")
     window._de_workspace.switch_tab(0)
 
@@ -84,7 +84,7 @@ def _comparison(window, cell_type: str = 'Ventricular Cardiomyocyte'):
     project has no saved comparison for it, one is run (and saved in the
     project's methods_comparison/ folder); a saved merged run whose design
     differs is left alone, since that would ask Resolve or Run anyway."""
-    window._nav_rail.set_active("compare")
+    window._top_bar.set_active("compare")
     window._on_mode_selected("compare")
     page = window._comparison_workspace.compare_page
     labels = [s.cell_type for s in page.selections]
@@ -100,7 +100,7 @@ def _comparison(window, cell_type: str = 'Ventricular Cardiomyocyte'):
 def _figures_venn(window):
     """The Venn diagram of the comparison shown in Methods Comparison."""
     from kosmic.gui.figure_export.pages.methods_comparison import MethodsVennPage
-    window._nav_rail.set_active("figures")
+    window._top_bar.set_active("figures")
     window._on_mode_selected("figures")
     ws = window._figures_workspace
     ws.show_section("compare")

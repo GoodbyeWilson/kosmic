@@ -65,11 +65,11 @@ matplotlib.use('Agg')
 from kosmic.paths import scaffold_project, scaffold_study
 
 # PyQt Imports
-from PyQt6.QtCore import Qt, QTimer, QSettings, pyqtSignal
+from PyQt6.QtCore import Qt, QEvent, QTimer, QSettings, pyqtSignal
 from PyQt6.QtGui import QGuiApplication, QAction
 from PyQt6.QtWidgets import (
-    QApplication, QMainWindow, QWidget, QVBoxLayout, QLabel,
-    QHBoxLayout, QStackedWidget, QFileDialog, QSplitter,
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QLabel, QToolButton,
+    QStackedWidget, QSplitter,
 )
 
 # KOSMIC!!
@@ -77,18 +77,19 @@ from kosmic.gui.shared import borderless, dialogs
 from kosmic.gui.shared.theme import apply_theme, get_current_mode, ThemeMode
 from kosmic.gui.shared.icon_provider import make_icon
 from kosmic.gui.shared.splash import SplashScreen
-from kosmic.gui.shared.explorer import ExplorerPane
-from kosmic.gui.shared.nav_rail import NavigationRail
+from kosmic.gui.shared.workflow_sidebar import WorkflowSidebar
+from kosmic.gui.shared.top_bar import TopBar
 from kosmic.gui.shared.output_panel import OutputPanel
+from kosmic.gui.shared.workflow import StepStatusPanel
 
 # Used for accurate scaling across monitors with different DPI.
 QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
     Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
 )
 
-# Stack page indices. Visual order in the nav rail is independent
-# (defined by NavigationRail._MODE_ITEMS); the rail emits a mode key
-# and _MODE_DISPATCH maps it to one of these.
+# Stack page indices. Visual order in the top bar is independent
+# (defined by TopBar._MODE_ITEMS); the bar emits a mode key and
+# _MODE_DISPATCH maps it to one of these.
 PAGE_SCRNA = 0
 PAGE_DE = 1
 PAGE_FIGURES = 2
@@ -100,7 +101,7 @@ PAGE_COMPARISON = 6
 
 # Our main app. All other files moved out of here to clean up
 class AppWindow(QMainWindow):
-    """Main application window with navigation rail and stacked tabs/workspaces."""
+    """Main application window: top bar of workspaces over the stacked workspaces."""
 
     # Project state signals: workspaces subscribe to react to user picks.
     project_changed = pyqtSignal(object)        # Path or None
@@ -122,8 +123,16 @@ class AppWindow(QMainWindow):
         self.current_project_dir: Path | None = None
         self.current_accession: str | None = None
 
+        # The top bar replaces the Windows title bar (see _install_frame).
+        # The flag must be set before the window has children.
+        from kosmic.gui.shared import window_frame
+        self._own_title_bar = window_frame.supported()
+        if self._own_title_bar:
+            self.setWindowFlags(self.windowFlags() | Qt.WindowType.FramelessWindowHint)
+
         self._setup_ui()
-        self._build_menu_bar()
+        self._build_menus()
+        self._install_frame()
         self._load_geometry()
 
     @property
@@ -144,6 +153,8 @@ class AppWindow(QMainWindow):
             scaffold_project(new_path)
             self.settings.setValue("last_project_dir", str(new_path))
             self._push_recent_project(new_path)
+        self._top_bar.set_project_name(
+            new_path.name if new_path else None, str(new_path) if new_path else None)
         self.project_changed.emit(new_path)
         self.study_changed.emit(None)
 
@@ -189,43 +200,38 @@ class AppWindow(QMainWindow):
 
         central = QWidget()
         self.setCentralWidget(central)
-        main_layout = QHBoxLayout(central)
+        main_layout = QVBoxLayout(central)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
 
-        self._nav_rail = NavigationRail()
-        self._nav_rail.mode_selected.connect(self._on_mode_selected)
-        self._nav_rail.theme_toggled.connect(self._toggle_theme)
-        self._nav_rail.tutorial_clicked.connect(self._start_tutorial)
-        self._nav_rail.home_clicked.connect(
+        self._top_bar = TopBar()
+        self._top_bar.mode_selected.connect(self._on_mode_selected)
+        self._top_bar.home_clicked.connect(
             lambda: self._on_mode_selected("home"))
-        main_layout.addWidget(self._nav_rail)
+        main_layout.addWidget(self._top_bar)
 
-        self._explorer = ExplorerPane()
-        self._explorer.folder_opened.connect(self._on_folder_opened)
+        self._sidebar = WorkflowSidebar()
+        self.project_changed.connect(self._refresh_folder_link)
+        self.study_changed.connect(self._refresh_folder_link)
 
         self._stack = QStackedWidget()
         self._stack.setMinimumHeight(200)
 
-        self._output_panel = OutputPanel()
-        self._output_panel.setMinimumHeight(60)
-        self._vsplitter = QSplitter(Qt.Orientation.Vertical)
-        self._vsplitter.addWidget(self._stack)
-        self._vsplitter.addWidget(self._output_panel)
-        self._vsplitter.setStretchFactor(0, 3)
-        self._vsplitter.setStretchFactor(1, 1)
-        self._vsplitter.setChildrenCollapsible(False)
-        self._vsplitter.setHandleWidth(6)
+        # The status line, shown in the status bar (built below); made here
+        # because the workspaces built next report to it.
+        self._status_panel = StepStatusPanel()
 
-        saved_vsizes = self.settings.value("output_splitter")
-        if saved_vsizes:
-            self._vsplitter.setSizes([int(s) for s in saved_vsizes])
-        else:
-            self._vsplitter.setSizes([700, 120])
+        # The output log is a window of its own, opened from the status
+        # bar's Output button; a failure it records is pointed to there.
+        self._output_panel = OutputPanel(self)
+        saved_output = self.settings.value("output_window")
+        if saved_output:
+            self._output_panel.restoreGeometry(saved_output)
+        self._output_panel.problem_logged.connect(self._on_output_problem)
 
         self._splitter = QSplitter(Qt.Orientation.Horizontal)
-        self._splitter.addWidget(self._explorer)
-        self._splitter.addWidget(self._vsplitter)
+        self._splitter.addWidget(self._sidebar)
+        self._splitter.addWidget(self._stack)
         self._splitter.setStretchFactor(0, 0)
         self._splitter.setStretchFactor(1, 1)
         self._splitter.setCollapsible(0, False)
@@ -249,7 +255,7 @@ class AppWindow(QMainWindow):
             self._placeholders[mode_key] = slot
             self._stack.insertWidget(page_index, slot)
 
-        # Build every workspace eagerly during startup. Each nav-rail
+        # Build every workspace eagerly during startup. Each top-bar
         # click is then just a stack-page swap (no per-click build hang).
         # The splash's set_status callback (if any) shows progress.
         for mode_key, (_, label, loader, _) in self._MODE_DISPATCH.items():
@@ -258,13 +264,12 @@ class AppWindow(QMainWindow):
 
         # Land on Project if a project was auto-reopened, else Home.
         if self.current_project_dir is not None:
-            self._nav_rail.set_active("project")
+            self._top_bar.set_active("project")
             self._activate_project()
             self._output_panel.log("Project")
         else:
-            self._stack.setCurrentIndex(PAGE_HOME)
+            self._activate_home()
             self._output_panel.log("Home")
-            self._explorer.set_workflow_steps([])
 
         # Auto-restore the last opened project, if it still exists.
         last_project = self.settings.value("last_project_dir", "") or ""
@@ -272,6 +277,15 @@ class AppWindow(QMainWindow):
             self.set_project_directory(str(last_project))
 
         self._status_bar = self.statusBar()
+        self._status_bar.addWidget(self._status_panel, 1)
+        self._output_btn = QToolButton()
+        self._output_btn.setText("Output")
+        self._output_btn.setProperty("role", "status_button")
+        self._output_btn.setToolTip("Show the output log (Ctrl+`)")
+        self._output_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._output_btn.clicked.connect(self._output_panel.toggle_window)
+        self._output_panel.visibility_changed.connect(self._on_output_shown)
+        self._status_bar.addPermanentWidget(self._output_btn)
         self._resource_label = QLabel("CPU: —  RAM: —")
         self._resource_label.setProperty("role", "status_metric")
         self._status_bar.addPermanentWidget(self._resource_label)
@@ -285,13 +299,6 @@ class AppWindow(QMainWindow):
         self._resource_timer.start(2000)
         self._update_resource_usage()
 
-        saved_root = self.settings.value("explorer_root", "")
-        if not saved_root or not os.path.isdir(saved_root):
-            saved_root = self.settings.value("last_directory", "")
-        if saved_root and os.path.isdir(saved_root):
-            self._explorer.set_root(saved_root)
-        else:
-            self._explorer.set_root(os.path.dirname(os.path.abspath(__file__)))
 
         # Help panel docks to the right; hidden until F1 / Help menu is hit.
         from kosmic.gui.help.help_browser import HelpManager
@@ -303,56 +310,71 @@ class AppWindow(QMainWindow):
         if cb is not None:
             cb(message)
 
-    def _build_menu_bar(self):
-        menu_bar = self.menuBar()
-
-        file_menu = menu_bar.addMenu("File")
-
-        open_action = QAction("Open Project...", self)
-        open_action.setShortcut("Ctrl+O")
-        open_action.triggered.connect(self._open_project_from_menu)
-        file_menu.addAction(open_action)
-
-        file_menu.addSeparator()
-
-        exit_action = QAction("Exit", self)
-        exit_action.setShortcut("Ctrl+Q")
-        exit_action.triggered.connect(self.close)
-        file_menu.addAction(exit_action)
-
-        view_menu = menu_bar.addMenu("View")
-
-        plot_settings_action = QAction("Plot Settings...", self)
-        plot_settings_action.setShortcut("Ctrl+,")
-        plot_settings_action.triggered.connect(self._open_plot_settings)
-        view_menu.addAction(plot_settings_action)
-
+    def _build_menus(self):
+        """Fill the top bar's project, settings and help menus. The
+        shortcuts are window actions, so they work without a menu bar."""
         from kosmic.gui.help.about_dialogs import show_about
-        help_menu = menu_bar.addMenu("Help")
+        bar = self._top_bar
 
-        help_action = QAction("Help on This Page", self)
-        help_action.setShortcut("F1")
-        help_action.setToolTip("Open the documentation for this screen.")
-        help_action.triggered.connect(self._show_help)
-        help_menu.addAction(help_action)
-        offline_action = QAction("Offline Help Browser", self)
-        offline_action.setToolTip(
-            "The same pages, bundled with the app, for when there is no "
-            "internet connection.")
-        offline_action.triggered.connect(self._show_offline_help)
-        help_menu.addAction(offline_action)
+        def action(text, slot, shortcut=None, tip=None):
+            act = QAction(text, self)
+            if shortcut:
+                act.setShortcut(shortcut)
+                act.setShortcutContext(Qt.ShortcutContext.ApplicationShortcut)
+                self.addAction(act)
+            if tip:
+                act.setToolTip(tip)
+            act.triggered.connect(slot)
+            return act
 
-        help_menu.addSeparator()
+        self._open_project_action = action(
+            "Open project...", self._open_project, "Ctrl+O")
+        self._new_project_action = action("New project...", self._new_project)
+        bar.project_menu.aboutToShow.connect(self._fill_project_menu)
+        self._fill_project_menu()
 
-        about_action = QAction("About KOSMIC", self)
-        about_action.triggered.connect(lambda: show_about(self))
-        help_menu.addAction(about_action)
+        bar.settings_menu.addAction(action(
+            "Plot settings...", self._open_plot_settings, "Ctrl+,"))
+        self._dark_theme_action = action("Dark theme", self._toggle_theme)
+        self._dark_theme_action.setCheckable(True)
+        self._dark_theme_action.setChecked(self._is_dark)
+        bar.settings_menu.addAction(self._dark_theme_action)
 
-        help_menu.addSeparator()
+        bar.help_menu.addAction(action(
+            "Help on this page", self._show_help, "F1",
+            "Open the documentation for this screen."))
+        bar.help_menu.addAction(action(
+            "Offline help browser", self._show_offline_help,
+            tip="The same pages, bundled with the app, for when there is no "
+                "internet connection."))
+        bar.help_menu.addAction(action("Start tutorial", self._start_tutorial))
+        bar.help_menu.addAction(action(
+            "Output log", lambda: self._output_panel.show_window(), "Ctrl+`",
+            "What KOSMIC has done this session, and any errors."))
+        bar.help_menu.addSeparator()
+        bar.help_menu.addAction(action("About KOSMIC", lambda: show_about(self)))
+        bar.help_menu.setToolTipsVisible(True)
 
-        tutorial_action = QAction("Start Tutorial", self)
-        tutorial_action.triggered.connect(self._start_tutorial)
-        help_menu.addAction(tutorial_action)
+        self.addAction(action("Exit", self.close, "Ctrl+Q"))
+
+    def _fill_project_menu(self):
+        """Recent projects, then Open and New."""
+        menu = self._top_bar.project_menu
+        menu.clear()
+        current = str(self.current_project_dir) if self.current_project_dir else None
+        recents = [p for p in self._load_recent_projects() if p != current]
+        if recents:
+            header = menu.addAction("Recent projects")
+            header.setEnabled(False)
+            for path in recents:
+                act = menu.addAction(Path(path).name)
+                act.setToolTip(path)
+                act.triggered.connect(
+                    lambda _=False, p=path: self._on_project_open_requested(p))
+            menu.addSeparator()
+        menu.addAction(self._open_project_action)
+        menu.addAction(self._new_project_action)
+        menu.setToolTipsVisible(True)
 
     def _show_help(self):
         """F1: the documentation page for the screen in front."""
@@ -494,7 +516,7 @@ class AppWindow(QMainWindow):
                 self, "Open a project first",
                 "This workspace needs a project folder. Open or create one "
                 "from the Project page, then try again.")
-            self._nav_rail.set_active("project")
+            self._top_bar.set_active("project")
             self._on_mode_selected("project")
             return
         figures_on_study = (mode == "figures"
@@ -516,15 +538,15 @@ class AppWindow(QMainWindow):
                     "This workspace works on one study at a time. Add a "
                     "study on the Project page and select it in the table, "
                     "then open this workspace.")
-                self._nav_rail.set_active("project")
+                self._top_bar.set_active("project")
                 self._on_mode_selected("project")
                 return
 
         page_index, label, _loader, activator = spec
 
-        self._nav_rail.set_active(mode)
+        self._top_bar.set_active(mode)
         with contextlib.suppress(TypeError):
-            self._explorer.step_clicked.disconnect()
+            self._sidebar.step_clicked.disconnect()
 
         # All workspaces are built eagerly during startup, so this is
         # now just a stack-page swap + the workspace's own activation.
@@ -547,7 +569,7 @@ class AppWindow(QMainWindow):
         if ws.current_adata is None and ws.current_project_dir:
             ws.download_tab.on_tab_activated()
         active_tab = ws.stack.currentIndex()
-        self._explorer.set_active_step(active_tab)
+        self._sidebar.set_active_step(active_tab)
         self._update_sidebar_status(active_tab)
 
     def _activate_de(self):
@@ -574,10 +596,10 @@ class AppWindow(QMainWindow):
         if ws.current_adata is None:
             ws.switch_tab(0)
         if ws.project_dir:
-            self._explorer.update_data_status(
+            self._status_panel.update_status(
                 f"<b>Project:</b> {ws.project_dir.name}")
         else:
-            self._explorer.update_data_status("Set a project directory to begin")
+            self._status_panel.update_status("Set a project directory to begin")
         if ws.progress_bar:
             ws.progress_bar.setValue(0)
 
@@ -613,17 +635,13 @@ class AppWindow(QMainWindow):
                 PAGE_META, ws, steps,
                 on_step_clicked=self._on_meta_step_clicked):
             return
-        self._explorer.set_active_step(ws.current_stack_page())
-        if ws.project_folder:
-            self._explorer.set_root(ws.project_folder)
+        self._sidebar.set_active_step(ws.current_stack_page())
         ws.on_activated()
 
     def _activate_comparison(self):
         ws = self._comparison_workspace
         if not self._activate_workspace_common(PAGE_COMPARISON, ws, []):
             return
-        if ws.project_folder:
-            self._explorer.set_root(str(ws.project_folder))
         ws.on_activated()
 
     def _sync_scrna_to_de(self, ws, scrna) -> None:
@@ -674,16 +692,16 @@ class AppWindow(QMainWindow):
         page_map = ws.get_page_map()
         for step_idx, mapped_page in enumerate(page_map):
             if mapped_page == stack_page:
-                self._explorer.set_active_step(step_idx)
+                self._sidebar.set_active_step(step_idx)
                 return
-        self._explorer.set_active_step(0)
+        self._sidebar.set_active_step(0)
 
     def _update_de_sidebar_status(self, tab_index: int):
         ws = self._de_workspace
         if ws is None:
             return
         text, state = ws.compute_sidebar_status(tab_index)
-        self._explorer.update_data_status(text, state)
+        self._status_panel.update_status(text, state)
 
     def _on_de_dataset_loaded(self, path: str):
         # Same study or not: DE reads its own counts-only copy from disk,
@@ -720,31 +738,25 @@ class AppWindow(QMainWindow):
     def _on_meta_step_clicked(self, index: int):
         if self._meta_workspace is not None:
             self._meta_workspace.switch_page(index)
-            self._explorer.set_active_step(index)
+            self._sidebar.set_active_step(index)
 
     def _connect_workspace_signals(
         self,
         workspace,
         *,
         wire_log_message: bool = True,
-        wire_project_dir: bool = True,
         wire_step_completed: bool = True,
         progress_bar=None,
     ) -> None:
         """Wire workspace signals (status_message, log_message,
-        project_directory_changed, step_completed) to output-panel +
-        explorer slots. Optional kwargs let a workspace skip a signal
-        it doesn't emit."""
+        step_completed) to the output panel and the workflow sidebar.
+        Optional kwargs let a workspace skip a signal it doesn't emit."""
         workspace.status_message.connect(self._output_panel.log)
         if wire_log_message and hasattr(workspace, 'log_message'):
             workspace.log_message.connect(self._output_panel.log)
-        if (wire_project_dir
-                and hasattr(workspace, 'project_directory_changed')):
-            workspace.project_directory_changed.connect(
-                self._update_explorer_root)
         if wire_step_completed and hasattr(workspace, 'step_completed'):
             workspace.step_completed.connect(
-                self._explorer.set_step_complete)
+                self._sidebar.set_step_complete)
         if progress_bar is not None:
             workspace.progress_bar = progress_bar
 
@@ -766,6 +778,20 @@ class AppWindow(QMainWindow):
         layout.addWidget(label)
         return page
 
+    # Pages that work on one study; the others work on the whole project.
+    _STUDY_PAGES = (PAGE_SCRNA, PAGE_DE, PAGE_FIGURES)
+
+    def _refresh_folder_link(self, *_):
+        """The sidebar's link opens the folder of what the page works on:
+        the active study, or the project."""
+        page = self._stack.currentIndex()
+        if page == PAGE_HOME:
+            self._sidebar.set_folder(None)
+        elif page in self._STUDY_PAGES:
+            self._sidebar.set_folder(self.current_study_path, "Open study folder")
+        else:
+            self._sidebar.set_folder(self.current_project_dir, "Open project folder")
+
     def _activate_workspace_common(
         self,
         page_index: int,
@@ -773,14 +799,19 @@ class AppWindow(QMainWindow):
         steps: list,
         on_step_clicked=None,
     ) -> bool:
-        """Switch to ``page_index``, install ``steps`` in the explorer,
+        """Switch to ``page_index``, install ``steps`` in the sidebar,
         wire ``on_step_clicked``, and replay completed-step state.
         Returns False (and the caller bails) if the workspace isn't
         built yet."""
         self._stack.setCurrentIndex(page_index)
-        self._explorer.set_workflow_steps(steps)
+        self._sidebar.set_workflow_steps(
+            steps, getattr(workspace, 'WORKFLOW_GROUPS', None))
+        # A workspace without steps (Methods comparison, Figures) has no
+        # sidebar: it would be an empty column.
+        self._sidebar.setVisible(bool(steps))
+        self._refresh_folder_link()
         if on_step_clicked is not None:
-            self._explorer.step_clicked.connect(on_step_clicked)
+            self._sidebar.step_clicked.connect(on_step_clicked)
         if workspace is None:
             return False
         # Step-less workspaces (e.g. Figure Export) have no completed-step
@@ -788,7 +819,7 @@ class AppWindow(QMainWindow):
         if hasattr(workspace, 'iter_completed_steps'):
             for i, done in workspace.iter_completed_steps():
                 if done:
-                    self._explorer.set_step_complete(i)
+                    self._sidebar.set_step_complete(i)
         return True
 
     def _load_scrna_mode(self):
@@ -804,7 +835,7 @@ class AppWindow(QMainWindow):
 
         workspace.download_tab.data_status_changed.connect(
             self._output_panel.log)
-        panel = self._explorer.progress_panel
+        panel = self._status_panel
         for tab in (workspace.download_tab, workspace.gene_names_tab,
                     workspace.qc_tab, workspace.cluster_tab,
                     workspace.annotate_tab, workspace.filter_tab):
@@ -827,8 +858,8 @@ class AppWindow(QMainWindow):
             from kosmic.gui.de_analysis.workspace import DEWorkspace
             workspace = DEWorkspace()
             self._connect_workspace_signals(
-                workspace, progress_bar=self._explorer.progress_panel.progress_bar)
-            workspace.tab_changed.connect(self._explorer.set_active_step)
+                workspace, progress_bar=self._status_panel.progress_bar)
+            workspace.tab_changed.connect(self._sidebar.set_active_step)
             workspace.tab_changed.connect(self._update_de_sidebar_status)
             workspace.step_completed.connect(
                 lambda _: self._update_de_sidebar_status(0))
@@ -863,8 +894,7 @@ class AppWindow(QMainWindow):
             )
             # No workflow steps; reads project dir from upstream workspaces.
             self._connect_workspace_signals(
-                workspace, wire_project_dir=False,
-                wire_step_completed=False)
+                workspace, wire_step_completed=False)
             self._figures_workspace = workspace
         except Exception as e:
             workspace = self._build_error_page(
@@ -988,9 +1018,9 @@ class AppWindow(QMainWindow):
             from kosmic.gui.meta_analysis.workspace import MetaAnalysisWorkspace
             workspace = MetaAnalysisWorkspace()
             self._connect_workspace_signals(
-                workspace, progress_bar=self._explorer.progress_panel.progress_bar)
-            workspace.data_status.connect(self._explorer.update_data_status)
-            workspace.tab_changed.connect(self._explorer.set_active_step)
+                workspace, progress_bar=self._status_panel.progress_bar)
+            workspace.data_status.connect(self._status_panel.update_status)
+            workspace.tab_changed.connect(self._sidebar.set_active_step)
             self._meta_workspace = workspace
             self.project_changed.connect(self._sync_meta_to_active_project)
             # Pull the current project directory if one is already loaded.
@@ -1009,7 +1039,7 @@ class AppWindow(QMainWindow):
             from kosmic.gui.comparison.workspace import ComparisonWorkspace
             workspace = ComparisonWorkspace()
             self._connect_workspace_signals(
-                workspace, progress_bar=self._explorer.progress_panel.progress_bar)
+                workspace, progress_bar=self._status_panel.progress_bar)
             self._comparison_workspace = workspace
             self.project_changed.connect(self._sync_comparison_to_active_project)
             if self.current_project_dir is not None:
@@ -1047,7 +1077,9 @@ class AppWindow(QMainWindow):
 
     def _activate_home(self):
         self._stack.setCurrentIndex(PAGE_HOME)
-        self._explorer.set_workflow_steps([])
+        self._sidebar.set_workflow_steps([])
+        self._sidebar.setVisible(False)
+        self._refresh_folder_link()
 
     def _open_help(self):
         """Slot for the Home page's 'Open help' link."""
@@ -1071,7 +1103,7 @@ class AppWindow(QMainWindow):
             workspace.open_in_requested.connect(self._on_open_study_in)
             workspace.import_requested.connect(self._on_project_import_requested)
             workspace.step_changed.connect(self._on_project_step_changed)
-            workspace.progress_changed.connect(self._sync_project_explorer)
+            workspace.progress_changed.connect(self._sync_project_sidebar)
             self.project_changed.connect(self._refresh_project_workspace)
             self.study_list_changed.connect(self._refresh_project_workspace)
             # Study selection only needs to update the active-row marker,
@@ -1101,16 +1133,16 @@ class AppWindow(QMainWindow):
                 PAGE_PROJECT, ws, steps,
                 on_step_clicked=ws.on_sidebar_step if ws else None):
             return
-        self._explorer.set_active_step(ws.current_step)
-        self._explorer.update_data_status(*ws.compute_sidebar_status())
+        self._sidebar.set_active_step(ws.current_step)
+        self._status_panel.update_status(*ws.compute_sidebar_status())
         if self.current_project_dir is not None:
             ws.set_last_directory(str(self.current_project_dir.parent))
 
     def _on_project_step_changed(self, index: int) -> None:
         if self._stack.currentIndex() == PAGE_PROJECT:
-            self._explorer.set_active_step(index)
+            self._sidebar.set_active_step(index)
 
-    def _sync_project_explorer(self) -> None:
+    def _sync_project_sidebar(self) -> None:
         """Replay step completion + STATUS after the project page
         re-scans the folder. Only while the Project page is showing;
         other workspaces own the explorer the rest of the time."""
@@ -1118,9 +1150,9 @@ class AppWindow(QMainWindow):
         if ws is None or self._stack.currentIndex() != PAGE_PROJECT:
             return
         for i, done in ws.iter_completed_steps():
-            self._explorer.set_step_complete(i, done)
-        self._explorer.set_active_step(ws.current_step)
-        self._explorer.update_data_status(*ws.compute_sidebar_status())
+            self._sidebar.set_step_complete(i, done)
+        self._sidebar.set_active_step(ws.current_step)
+        self._status_panel.update_status(*ws.compute_sidebar_status())
 
     def _refresh_project_workspace(self, *args):
         ws = self._project_workspace
@@ -1148,7 +1180,6 @@ class AppWindow(QMainWindow):
         else:
             msg = "No active study."
         self._output_panel.log(msg)
-        self.statusBar().showMessage(msg, 4000)
 
     def _on_project_download_requested(self):
         """Jump to the scRNA Load Data tab so the user can download into the active study."""
@@ -1282,8 +1313,8 @@ class AppWindow(QMainWindow):
         'figures' opens Figure Export on the study without making it the
         active study: its figures are read from the study's folder unless a
         workspace already holds it, so nothing is loaded or released
-        (ADR-014). Figure Export opened from the navigation rail later
-        shows the active study again.
+        (ADR-014). Opening Figures from the top bar later shows the
+        active study again.
         """
         if not accession:
             return
@@ -1293,7 +1324,7 @@ class AppWindow(QMainWindow):
             if self.current_project_dir is None:
                 return
             self._figures_study_request = self.current_project_dir / accession
-        self._nav_rail.set_active(mode)
+        self._top_bar.set_active(mode)
         self._on_mode_selected(mode)
 
     def _on_study_action(self, accession: str, action: str) -> None:
@@ -1418,33 +1449,13 @@ class AppWindow(QMainWindow):
     def _on_project_open_requested(self, folder: str):
         self.set_project_directory(folder)
         self.settings.setValue("last_directory", folder)
-        self._explorer.set_root(folder)
         self._output_panel.log(f"Project: {folder}")
 
     def _on_project_create_requested(self, folder: str):
         self.set_project_directory(folder)
         self.settings.setValue("last_directory", str(Path(folder).parent))
-        self._explorer.set_root(folder)
         self._output_panel.log(f"Created project: {folder}")
 
-    def _update_explorer_root(self, directory: str):
-        self._explorer.set_root(directory)
-        self.settings.setValue("explorer_root", directory)
-
-    def _on_folder_opened(self, folder: str):
-        self.settings.setValue("explorer_root", folder)
-        self._output_panel.log(f"Project: {folder}")
-
-        current_page = self._stack.currentIndex()
-        if current_page == PAGE_SCRNA and self._scrna_workspace is not None:
-            self._scrna_workspace.set_project_directory(folder)
-            self._output_panel.log(f"Analysis folder: {folder}")
-        elif current_page == PAGE_DE and self._de_workspace is not None:
-            self._de_workspace.set_project_directory(folder)
-            self._output_panel.log(f"DE project folder: {folder}")
-        elif current_page == PAGE_META and self._meta_workspace is not None:
-            self._meta_workspace.set_project_directory_external(folder)
-            self._output_panel.log(f"Meta-analysis project: {folder}")
 
     def _refresh_sidebar_status(self, _step_index=None):
         if self._scrna_workspace:
@@ -1455,10 +1466,10 @@ class AppWindow(QMainWindow):
         # Clear every step -- raw reload restarts the pipeline from the top.
         n_steps = len(self._scrna_workspace.WORKFLOW_STEPS)
         for i in range(n_steps):
-            self._explorer.set_step_complete(i, False)
+            self._sidebar.set_step_complete(i, False)
 
     def _on_scrna_tab_changed(self, tab_index: int):
-        self._explorer.set_active_step(tab_index)
+        self._sidebar.set_active_step(tab_index)
         self._update_sidebar_status(tab_index)
 
     def _update_sidebar_status(self, tab_index: int):
@@ -1466,31 +1477,26 @@ class AppWindow(QMainWindow):
         if ws is None:
             return
         text, state = ws.compute_sidebar_status(tab_index)
-        self._explorer.update_data_status(text, state)
+        self._status_panel.update_status(text, state)
 
-    def _open_project_from_menu(self):
-        if self._stack.currentIndex() == PAGE_SCRNA and self._scrna_workspace is not None:
-            self._scrna_workspace.open_project_dialog()
-        elif self._stack.currentIndex() == PAGE_DE and self._de_workspace is not None:
-            self._de_workspace.open_project_dialog()
-        elif self._stack.currentIndex() == PAGE_META and self._meta_workspace is not None:
-            folder = QFileDialog.getExistingDirectory(
-                self, "Open Project Folder",
-                self.settings.value("last_directory", ""),
-            )
-            if folder:
-                self._explorer.set_root(folder)
-                self._meta_workspace.set_project_directory_external(folder)
-                self.settings.setValue("explorer_root", folder)
+    def _open_project(self):
+        if self._project_workspace is not None:
+            self._project_workspace.choose_project_to_open()
+
+    def _new_project(self):
+        if self._project_workspace is not None:
+            self._project_workspace.choose_new_project()
 
     def _toggle_theme(self):
         self._is_dark = not self._is_dark
+        self._dark_theme_action.setChecked(self._is_dark)
         if self._is_dark:
             apply_theme(QApplication.instance(), ThemeMode.DARK)
         else:
             apply_theme(QApplication.instance(), ThemeMode.LIGHT)
-        self._nav_rail.refresh_theme()
-        self._explorer.refresh_theme()
+        self._top_bar.refresh_theme()
+        self._sidebar.refresh_theme()
+        self._status_panel.refresh_theme()
         self._output_panel.refresh_theme()
         from kosmic.gui.help.help_browser import HelpManager
         HelpManager.instance().refresh_theme()
@@ -1553,6 +1559,55 @@ class AppWindow(QMainWindow):
             f"CPU: {cpu:4.1f}%  RAM: {used_gb:.1f}/{total_gb:.0f} GB"
         )
 
+    def _on_output_problem(self, first_line: str):
+        """A failure was logged: say so on the status line and mark the
+        Output button, unless the log is already open."""
+        if self._output_panel.isVisible():
+            return
+        self._status_panel.update_status(f"{first_line} (see Output)", "error")
+        self._set_output_attention(True)
+
+    def _on_output_shown(self, shown: bool):
+        if shown:
+            self._set_output_attention(False)
+
+    def _set_output_attention(self, on: bool):
+        btn = getattr(self, '_output_btn', None)
+        if btn is None:
+            return
+        btn.setProperty("attention", on)
+        btn.style().unpolish(btn)
+        btn.style().polish(btn)
+
+    def _install_frame(self):
+        """On Windows the top bar is the title bar: one bar, with the
+        window buttons at its right. Elsewhere the system title bar stays."""
+        from kosmic.gui.shared import window_frame
+        bar = self._top_bar
+        bar.minimise_clicked.connect(self.showMinimized)
+        bar.maximise_clicked.connect(
+            lambda: self.showNormal() if self.isMaximized() else self.showMaximized())
+        bar.close_clicked.connect(self.close)
+        self._frame = None
+        if self._own_title_bar:
+            self._frame = window_frame.WindowsFrame(self, bar)
+            bar.show_window_buttons(True)
+
+    def nativeEvent(self, event_type, message):
+        frame = getattr(self, '_frame', None)
+        if frame is not None:
+            handled = frame.native_event(message)
+            if handled is not None:
+                return handled
+        # Not super().nativeEvent(): under PyQt6 6.12 that crashes the
+        # process (access violation). QWidget's own returns False anyway.
+        return False, 0
+
+    def changeEvent(self, event):
+        if event.type() == QEvent.Type.WindowStateChange:
+            self._top_bar.set_maximised(self.isMaximized())
+        super().changeEvent(event)
+
     def closeEvent(self, event):
         # An unapplied subclustering is applied, discarded or kept open.
         scrna = self._scrna_workspace
@@ -1562,7 +1617,7 @@ class AppWindow(QMainWindow):
         self._resource_timer.stop()
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue("explorer_splitter", self._splitter.sizes())
-        self.settings.setValue("output_splitter", self._vsplitter.sizes())
+        self.settings.setValue("output_window", self._output_panel.saveGeometry())
         event.accept()
         # Closing the main window is closing KOSMIC. Qt only quits when
         # the last window closes, and a message box ("Annotations saved
