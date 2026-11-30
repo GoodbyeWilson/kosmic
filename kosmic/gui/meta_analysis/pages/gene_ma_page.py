@@ -89,9 +89,6 @@ class _SumRankKeys:
         return isinstance(key, str) and sumrank_proportion(key) is not None
 
 
-# The DE method whose results are pooled: DESeq2, the only one.
-_DE_METHOD_COMBO_MAP = ['deseq2']
-
 # The filename keys a DE method's results are saved under. No other
 # DE method's results are ever used in their place.
 _DE_METHOD_ALIASES = {

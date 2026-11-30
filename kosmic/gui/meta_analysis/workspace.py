@@ -920,7 +920,6 @@ class MetaAnalysisWorkspace(QWidget):
         if hasattr(self, '_pw_ma_page') and self._pw_ma_page is not None:
             self._pw_ma_page.set_datasets(
                 self.pathway_datasets,
-                gene_datasets=self.datasets,
                 project_folder=self._project_folder)
 
         n_all = len(self._all_gene_datasets)
@@ -1165,7 +1164,6 @@ class MetaAnalysisWorkspace(QWidget):
                                    '_current_pathways', {})
             self._pw_ma_page.set_datasets(
                 self.pathway_datasets,
-                gene_datasets=self.datasets,
                 project_folder=self._project_folder,
                 pathway_gene_sets=pw_gene_sets,
                 output_selection=self.output_selection)

@@ -83,40 +83,6 @@ def unadjusted_warning(datasets: Sequence[pd.DataFrame]) -> Optional[str]:
 
 
 
-def add_wald_pvalues(df: pd.DataFrame) -> pd.DataFrame:
-    """Add Wald-test 'pvals' and within-study BH 'pvals_adj' to a summary.
-
-    For tables that carry an effect and its standard error but no test
-    result, such as the DESeq2 + VIF pathway summaries. The statistic is
-    z = logfoldchanges / se against the standard normal, two-sided; the
-    adjustment is Benjamini-Hochberg over the rows of this one study.
-
-    Parameters
-    ----------
-    df : DataFrame
-        One study's table with 'logfoldchanges' and 'se'.
-
-    Returns
-    -------
-    DataFrame
-        A copy with 'pvals' and 'pvals_adj'. Rows with a missing or
-        non-positive SE get p = 1 and are left out of the BH denominator.
-    """
-    from scipy.stats import norm
-
-    from kosmic.numerical import bh_fdr
-
-    out = df.copy()
-    lfc = pd.to_numeric(out['logfoldchanges'], errors='coerce').to_numpy(float)
-    se = pd.to_numeric(out['se'], errors='coerce').to_numpy(float)
-    valid = np.isfinite(lfc) & np.isfinite(se) & (se > 0)
-    z = np.divide(lfc, se, out=np.zeros_like(lfc), where=valid)
-    pvals = np.where(valid, 2 * norm.sf(np.abs(z)), np.nan)
-    out['pvals'] = np.where(valid, np.clip(pvals, 1e-300, 1.0), 1.0)
-    adj = bh_fdr(np.where(valid, out['pvals'], np.nan))
-    out['pvals_adj'] = adj
-    return out
-
 def annotate_direction(meta_df: pd.DataFrame,
                        datasets: Sequence[pd.DataFrame],
                        fdr: float = DEFAULT_FDR) -> pd.DataFrame:
