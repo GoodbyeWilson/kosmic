@@ -77,7 +77,6 @@ class ResultsTab(QWidget):
         self.table.setSelectionMode(
             QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setSortingEnabled(True)
-        self.table.setAlternatingRowColors(True)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.itemSelectionChanged.connect(self._on_selection_changed)
         lay.addWidget(self.table)

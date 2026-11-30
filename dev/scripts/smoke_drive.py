@@ -65,7 +65,8 @@ def main() -> int:
     from kosmic.gui.shared.theme import ThemeMode, apply_theme
 
     app = QApplication(sys.argv[:1])
-    app.setStyle("Fusion")
+    from kosmic.gui.shared.style import KosmicStyle
+    app.setStyle(KosmicStyle())
     apply_theme(app, ThemeMode.DARK)
     w = kosmic_main.AppWindow()
     w.resize(1600, 1000)

@@ -14,6 +14,7 @@ from kosmic.gui.shared.widgets import BaseWorker, PrimaryButton, SecondaryButton
 
 from kosmic.reference.pathways import builtin_registry
 from kosmic.gui.shared import dialogs, run_worker
+from kosmic.gui.shared import tokens as T
 
 # Built-in gene set catalogue: (display name, registry key, description).
 # Pathways are looked up lazily so missing files surface as a clear error
@@ -131,7 +132,7 @@ class PathwayExplorer(SimplePage):
 
     help_id = "de/pathway_explorer"
 
-    CONTENT_MARGINS = (20, 20, 20, 20)
+    CONTENT_MARGINS = (T.SPACE_XL,) * 4
     CONTENT_SPACING = 12
 
     pathways_changed = pyqtSignal(dict)
@@ -199,7 +200,6 @@ class PathwayExplorer(SimplePage):
         self._coverage_tree = QTreeWidget()
         self._coverage_tree.setHeaderLabels(["Pathway", "Available", "Total", "Coverage", "Missing"])
         self._coverage_tree.setRootIsDecorated(False)
-        self._coverage_tree.setAlternatingRowColors(True)
         cov_header = self._coverage_tree.header()
         cov_header.setStretchLastSection(False)
         cov_header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
@@ -651,7 +651,6 @@ class _GeneSetBrowserDialog(QDialog):
 
         self._builtin_list = QListWidget()
         self._builtin_list.setSpacing(2)
-        self._builtin_list.setAlternatingRowColors(True)
         self._builtin_list.itemDoubleClicked.connect(self._on_builtin_double_click)
 
         for display_name, gene_dict, description in BUILTIN_SETS:

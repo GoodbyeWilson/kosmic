@@ -94,7 +94,6 @@ class ReproducibilityTab(QWidget):
         self.matrix_table_strict.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectItems)
         self.matrix_table_strict.setSortingEnabled(False)
-        self.matrix_table_strict.setAlternatingRowColors(True)
         strict_lay.addWidget(self.matrix_table_strict)
         m_split.addWidget(strict_wrap)
 
@@ -107,7 +106,6 @@ class ReproducibilityTab(QWidget):
         self.matrix_table_dir.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectItems)
         self.matrix_table_dir.setSortingEnabled(False)
-        self.matrix_table_dir.setAlternatingRowColors(True)
         dir_lay.addWidget(self.matrix_table_dir)
         m_split.addWidget(dir_wrap)
 
@@ -135,7 +133,6 @@ class ReproducibilityTab(QWidget):
         self.orphan_table.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows)
         self.orphan_table.setSortingEnabled(True)
-        self.orphan_table.setAlternatingRowColors(True)
         lay.addWidget(self.orphan_table)
         return widget
 
@@ -158,7 +155,6 @@ class ReproducibilityTab(QWidget):
         self.repro_table.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows)
         self.repro_table.setSortingEnabled(True)
-        self.repro_table.setAlternatingRowColors(True)
         lay.addWidget(self.repro_table)
         return widget
 

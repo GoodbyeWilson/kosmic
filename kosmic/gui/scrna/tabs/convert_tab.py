@@ -242,7 +242,6 @@ class ConvertTab(SidebarTabbedPage):
         # The mapping report this tab used to carry is in the sidebar now,
         # so the table gets the full width.
         self.samples_table = CopyableTableWidget()
-        self.samples_table.setAlternatingRowColors(False)
         self.samples_table.horizontalHeader().setStretchLastSection(True)
         samples_layout.addWidget(self.samples_table, 1)
         self._tabs.addTab(samples_page, "Samples")
@@ -535,7 +534,6 @@ class ConvertTab(SidebarTabbedPage):
         hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         hdr.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         hdr.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
-        self.meta_table.setAlternatingRowColors(False)
         self.meta_table.verticalHeader().setVisible(False)
 
         self._columns_dialog = QDialog(self)

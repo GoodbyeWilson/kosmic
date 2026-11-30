@@ -65,6 +65,8 @@ from PyQt6.QtWidgets import (
     QFrame, QScrollArea, QSplitter, QVBoxLayout, QWidget,
 )
 
+from kosmic.gui.shared import tokens as T
+
 
 class SidebarPage(QWidget):
     """Archetype-3 base: left sidebar + right content body."""
@@ -79,14 +81,14 @@ class SidebarPage(QWidget):
     # their controls clipped at the card edge.
     SIDEBAR_WIDTH: int = round(320 * UI_FONT_SCALE)
     SIDEBAR_MIN_WIDTH: Optional[int] = round(320 * UI_FONT_SCALE)
-    SIDEBAR_MARGINS: Tuple[int, int, int, int] = (10, 10, 10, 10)
-    SIDEBAR_SPACING: int = 8
+    SIDEBAR_MARGINS: Tuple[int, int, int, int] = (T.SPACE_MD,) * 4
+    SIDEBAR_SPACING: int = T.SPACE_SM
     SIDEBAR_SCROLLABLE: bool = True
     INITIAL_SIZES: Tuple[int, int] = (round(320 * UI_FONT_SCALE), 800)
     SIDEBAR_STRETCH: int = 0
     CONTENT_STRETCH: int = 1
     HANDLE_WIDTH: int = 4
-    CONTENT_MARGINS: Tuple[int, int, int, int] = (8, 0, 0, 0)
+    CONTENT_MARGINS: Tuple[int, int, int, int] = (T.SPACE_SM, 0, 0, 0)
 
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)

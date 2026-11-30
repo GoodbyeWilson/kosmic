@@ -61,7 +61,6 @@ class EnrichmentTab(QWidget):
         self.table.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSortingEnabled(True)
-        self.table.setAlternatingRowColors(True)
         self.table.horizontalHeader().setStretchLastSection(True)
         tt_lay.addWidget(self.table)
         self._subtabs.addTab(table_tab, "Results")

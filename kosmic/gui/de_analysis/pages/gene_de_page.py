@@ -33,6 +33,7 @@ from kosmic import (
     DE_FILTER_MIN_COUNT, DE_FILTER_MIN_SAMPLES,
 )
 from kosmic.gui.shared import dialogs, run_worker
+from kosmic.gui.shared import tokens as T
 
 
 _DE_COLOR_SCHEMES = [
@@ -264,7 +265,7 @@ class GeneDEPage(SidebarTabbedPage):
     """Step 2: pseudobulk DE execution, volcano, results table."""
 
     help_id = "de/gene_de"
-    CONTENT_MARGINS = (8, 0, 0, 0)
+    CONTENT_MARGINS = (T.SPACE_SM, 0, 0, 0)
 
     analysis_complete = pyqtSignal()  # emitted when DE finishes successfully
 
@@ -910,7 +911,6 @@ class GeneDEPage(SidebarTabbedPage):
         self.results_table = ResultsTableView()
         self.results_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         self.results_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        self.results_table.setAlternatingRowColors(True)
         self.results_table.setSortingEnabled(True)
         results_layout_inner.addWidget(self.results_table)
 

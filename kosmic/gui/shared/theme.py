@@ -8,6 +8,7 @@ from PyQt6.QtWidgets import (
 import re
 
 from kosmic import DEFAULT_BASE_FONT_SIZE, DEFAULT_EXPORT_DPI, UI_FONT_SCALE
+from kosmic.gui.shared import tokens as T
 
 
 class ThemeMode(Enum):
@@ -343,7 +344,7 @@ def get_stylesheet() -> str:
     QGroupBox {{
         background-color: {c['bg_secondary']};
         border: 1px solid {c['border']};
-        border-radius: 6px;
+        border-radius: {T.RADIUS_MD}px;
         margin-top: 8px;
         padding: 8px 8px 6px 8px;
         font-weight: 600;
@@ -367,9 +368,25 @@ def get_stylesheet() -> str:
         background-color: {c['bg_tertiary']};
         color: {c['fg_primary']};
         border: 1px solid {c['border']};
-        border-radius: 4px;
-        padding: 3px 10px;
+        border-radius: {T.RADIUS_MD}px;
+        padding: 0px {T.SPACE_MD}px;
         font-weight: 500;
+    }}
+
+    /* Framed buttons are CONTROL_HEIGHT tall (content + 1px borders). */
+    QPushButton:!flat {{
+        min-height: {T.CONTROL_HEIGHT - 2}px;
+    }}
+
+    /* Links, chips and toggles are text-sized, not control-sized. */
+    QPushButton[role="link_accent"], QPushButton[role="flat_text"],
+    QPushButton[role="row_action"], QPushButton[role="sidebar_link"],
+    QPushButton[role="filter_chip"], QPushButton[role="metric_toggle"],
+    QPushButton[role="toggle"], QPushButton[role="dataset_card"],
+    QPushButton#ghost_button, QPushButton#tab_button,
+    QPushButton#tutorial_btn, QPushButton#tutorial_btn_auto,
+    QPushButton#tutorial_btn_primary, QPushButton#volcano_filter_btn {{
+        min-height: 0px;
     }}
 
     QPushButton:hover {{
@@ -394,19 +411,22 @@ def get_stylesheet() -> str:
     }}
 
     /* Primary action buttons */
-    QPushButton#primary_button {{
+    QPushButton#primary_button,
+    QPushButton[role="primary"] {{
         background-color: {c['accent_primary']};
         color: {c['fg_inverse']};
         border-color: {c['accent_primary']};
         font-weight: 600;
     }}
 
-    QPushButton#primary_button:hover {{
+    QPushButton#primary_button:hover,
+    QPushButton[role="primary"]:hover {{
         background-color: {c['accent_hover']};
         border-color: {c['accent_hover']};
     }}
 
-    QPushButton#primary_button:pressed {{
+    QPushButton#primary_button:pressed,
+    QPushButton[role="primary"]:pressed {{
         background-color: {c['accent_active']};
         border-color: {c['accent_active']};
     }}
@@ -414,7 +434,8 @@ def get_stylesheet() -> str:
     /* The ID selector above outranks the generic
        'QPushButton:disabled', so without this a disabled primary
        button keeps its accent colour and reads as clickable. */
-    QPushButton#primary_button:disabled {{
+    QPushButton#primary_button:disabled,
+    QPushButton[role="primary"]:disabled {{
         background-color: {c['bg_secondary']};
         color: {c['fg_tertiary']};
         border-color: {c['border']};
@@ -426,9 +447,13 @@ def get_stylesheet() -> str:
         background-color: {c['bg_input']};
         color: {c['fg_primary']};
         border: 1px solid {c['border']};
-        border-radius: 4px;
-        padding: 3px 8px;
+        border-radius: {T.RADIUS_SM}px;
+        padding: 0px {T.SPACE_SM}px;
         selection-background-color: {c['accent_primary']};
+    }}
+
+    QLineEdit {{
+        min-height: {T.CONTROL_HEIGHT - 2}px;
     }}
 
     QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus {{
@@ -441,7 +466,8 @@ def get_stylesheet() -> str:
     }}
 
     QSpinBox, QDoubleSpinBox {{
-        padding: 3px 4px;
+        padding: 0px {T.SPACE_XS}px;
+        min-height: {T.CONTROL_HEIGHT - 2}px;
     }}
 
     /* === ComboBox ========================================= */
@@ -450,9 +476,9 @@ def get_stylesheet() -> str:
         background-color: {c['bg_input']};
         color: {c['fg_primary']};
         border: 1px solid {c['border']};
-        border-radius: 4px;
-        padding: 5px 8px;
-        min-height: 20px;
+        border-radius: {T.RADIUS_SM}px;
+        padding: 0px {T.SPACE_SM}px;
+        min-height: {T.CONTROL_HEIGHT - 2}px;
     }}
 
     QComboBox:hover {{
@@ -474,37 +500,47 @@ def get_stylesheet() -> str:
 
     /* === Lists & Tables ================================== */
 
-    QListWidget, QTableWidget {{
+    /* One table style (ADR-020 rule 7): no gridlines and no alternating
+       rows; a thin line under each row, a hover highlight. Row height is
+       tokens.ROW_HEIGHT, set by the application style (style.py). */
+    QListWidget, QTableWidget, QTableView {{
         background-color: {c['bg_input']};
         color: {c['fg_primary']};
         border: 1px solid {c['border']};
-        border-radius: 4px;
-        alternate-background-color: {c['bg_secondary']};
+        border-radius: {T.RADIUS_SM}px;
+        alternate-background-color: {c['bg_input']};
+        gridline-color: transparent;
         selection-background-color: {c['accent_primary']};
         selection-color: {c['fg_inverse']};
         outline: none;
     }}
 
-    QListWidget::item, QTableWidget::item {{
-        padding: 4px;
+    QListWidget::item {{
+        padding: {T.SPACE_XS}px;
     }}
 
-    QListWidget::item:hover, QTableWidget::item:hover {{
+    QTableWidget::item, QTableView::item {{
+        padding: 0px {T.SPACE_SM}px;
+        border-bottom: 1px solid {c['divider']};
+    }}
+
+    QListWidget::item:hover, QTableWidget::item:hover, QTableView::item:hover {{
         background-color: {c['bg_hover']};
     }}
 
-    QListWidget::item:selected, QTableWidget::item:selected {{
+    QListWidget::item:selected, QTableWidget::item:selected,
+    QTableView::item:selected {{
         background-color: {c['accent_primary']};
         color: {c['fg_inverse']};
     }}
 
     QHeaderView::section {{
-        background-color: {c['bg_tertiary']};
-        color: {c['fg_primary']};
+        background-color: {c['bg_secondary']};
+        color: {c['fg_secondary']};
         border: none;
-        border-right: 1px solid {c['border']};
         border-bottom: 1px solid {c['border']};
-        padding: 6px 8px;
+        padding: {T.SPACE_SM}px;
+        font-size: 11px;
         font-weight: 600;
     }}
 
@@ -598,7 +634,7 @@ def get_stylesheet() -> str:
     }}
 
     QCheckBox::indicator {{
-        border-radius: 3px;
+        border-radius: {T.RADIUS_SM}px;
     }}
 
     QRadioButton::indicator {{
@@ -616,50 +652,30 @@ def get_stylesheet() -> str:
 
     /* === Tab Widget (internal tabs, e.g. DE Analysis) ===== */
 
+    /* Flat tabs: the active one is underlined in the accent colour. */
     QTabWidget::pane {{
-        border: 1px solid {c['border']};
+        border: none;
+        border-top: 1px solid {c['border']};
         background-color: {c['bg_primary']};
-        border-radius: 4px;
     }}
 
     QTabBar::tab {{
-        background-color: {c['bg_tertiary']};
+        background-color: transparent;
         color: {c['fg_secondary']};
-        border: 1px solid {c['border']};
-        border-bottom: none;
-        border-top-left-radius: 4px;
-        border-top-right-radius: 4px;
-        padding: 6px 16px;
-        margin-right: 2px;
+        border: none;
+        border-bottom: {T.TAB_UNDERLINE}px solid transparent;
+        padding: {T.SPACE_SM}px {T.SPACE_LG}px;
+        margin-right: {T.SPACE_XS}px;
     }}
 
     QTabBar::tab:selected {{
-        background-color: {c['bg_primary']};
         color: {c['fg_primary']};
         font-weight: 600;
-        border-bottom: 1px solid {c['bg_primary']};
+        border-bottom: {T.TAB_UNDERLINE}px solid {c['accent_primary']};
     }}
 
     QTabBar::tab:hover:!selected {{
-        background-color: {c['bg_hover']};
-    }}
-
-    /* === Menu Bar ========================================= */
-
-    QMenuBar {{
-        background-color: {c['bg_secondary']};
         color: {c['fg_primary']};
-        border-bottom: 1px solid {c['border']};
-        padding: 1px 0;
-    }}
-
-    QMenuBar::item {{
-        padding: 4px 8px;
-        background: transparent;
-    }}
-
-    QMenuBar::item:selected {{
-        background-color: {c['bg_hover']};
     }}
 
     /* === Status Bar ======================================= */
@@ -678,11 +694,19 @@ def get_stylesheet() -> str:
         background-color: {c['bg_tertiary']};
         color: {c['fg_primary']};
         border: 1px solid {c['border']};
-        border-radius: 4px;
+        border-radius: {T.RADIUS_SM}px;
         padding: 4px 8px;
     }}
 
     /* === Semantic labels ================================== */
+
+    /* The figure's name at the top of a Figures page's sidebar. */
+    QLabel[role="section_title"] {{
+        font-size: 15px;
+        font-weight: 600;
+        color: {c['fg_primary']};
+        background-color: transparent;
+    }}
 
     QLabel[role="header"] {{
         font-size: 15px;
@@ -713,7 +737,7 @@ def get_stylesheet() -> str:
     QFrame[role="card"] {{
         background-color: {c['bg_secondary']};
         border: 2px solid {c['border']};
-        border-radius: 8px;
+        border-radius: {T.RADIUS_LG}px;
         padding: 20px;
     }}
 
@@ -730,18 +754,11 @@ def get_stylesheet() -> str:
     QFrame[role="panel"] {{
         background-color: {c['bg_secondary']};
         border: 1px solid {c['border']};
-        border-radius: 6px;
+        border-radius: {T.RADIUS_MD}px;
     }}
 
     QFrame[role="panel"] QLabel {{
         background-color: transparent;
-        border: none;
-    }}
-
-    /* === 1px horizontal dividers ================================== */
-
-    QWidget[role="divider"] {{
-        background-color: {c['border']};
         border: none;
     }}
 
@@ -841,7 +858,7 @@ def get_stylesheet() -> str:
         background-color: {c['bg_tertiary']};
         color: {c['fg_primary']};
         border: 1px solid {c['border']};
-        border-radius: 4px;
+        border-radius: {T.RADIUS_SM}px;
         padding: 4px 20px;
         font-size: 12px;
     }}
@@ -855,7 +872,7 @@ def get_stylesheet() -> str:
         background-color: {c['error']};
         color: {c['fg_inverse']};
         border: 1px solid {c['error']};
-        border-radius: 4px;
+        border-radius: {T.RADIUS_SM}px;
         padding: 4px 24px;
         font-size: 13px;
         font-weight: bold;
@@ -890,7 +907,7 @@ def get_stylesheet() -> str:
     QPushButton#ghost_button {{
         background-color: {c['bg_primary']};
         border: 1px solid {c['border']};
-        border-radius: 4px;
+        border-radius: {T.RADIUS_SM}px;
         font-size: 12px;
         padding: 6px 12px;
     }}
@@ -968,19 +985,10 @@ def get_stylesheet() -> str:
         selection-background-color: {c['bg_hover']};
     }}
 
-    QFrame[role="workflow_card"] {{
-        background-color: {c['bg_secondary']};
-        border: 1px solid {c['border']};
-        border-radius: 6px;
-    }}
-    QLabel[role="workflow_card_title"] {{
-        color: {c['fg_primary']};
-    }}
-
     QFrame[role="walkthrough_card"] {{
         background-color: {c['bg_secondary']};
         border: 1px solid {c['border']};
-        border-radius: 6px;
+        border-radius: {T.RADIUS_MD}px;
     }}
     QToolButton[role="walkthrough_header"] {{
         background-color: transparent;
@@ -1019,21 +1027,7 @@ def get_stylesheet() -> str:
     }}
     QPushButton[role="row_action"]:hover {{
         background-color: {c['bg_hover']};
-        border-radius: 3px;
-    }}
-
-    /* Hamburger-icon menu trigger inside table rows. */
-    QToolButton[role="row_kebab"] {{
-        background-color: transparent;
-        border: none;
-        padding: 0px;
-    }}
-    QToolButton[role="row_kebab"]:hover {{
-        background-color: {c['bg_hover']};
-        border-radius: 3px;
-    }}
-    QToolButton[role="row_kebab"]::menu-indicator {{
-        image: none;
+        border-radius: {T.RADIUS_SM}px;
     }}
 
     /* Project, settings and help menus in the top bar. */
@@ -1041,7 +1035,7 @@ def get_stylesheet() -> str:
         background-color: transparent;
         color: {c['fg_primary']};
         border: 1px solid transparent;
-        border-radius: 6px;
+        border-radius: {T.RADIUS_MD}px;
         padding: 6px 8px;
     }}
     QToolButton[role="top_bar"]:hover {{
@@ -1059,7 +1053,7 @@ def get_stylesheet() -> str:
         background-color: {c['bg_primary']};
         color: {c['fg_secondary']};
         border: 1px solid {c['border']};
-        border-radius: 4px;
+        border-radius: {T.RADIUS_SM}px;
         padding: 8px 10px;
         font-size: 13px;
         text-align: left;
@@ -1081,7 +1075,7 @@ def get_stylesheet() -> str:
     QFrame#dataset_hero_card {{
         background-color: {c['bg_card']};
         border: 1px solid {c['border']};
-        border-radius: 8px;
+        border-radius: {T.RADIUS_LG}px;
     }}
 
     /* Card children paint no background of their own (the base QWidget
@@ -1102,7 +1096,7 @@ def get_stylesheet() -> str:
     QFrame#icon_tile {{
         background-color: {c['bg_tertiary']};
         border: 1px solid {c['border']};
-        border-radius: 10px;
+        border-radius: {T.RADIUS_LG}px;
     }}
 
     QFrame#icon_tile QLabel {{
@@ -1128,7 +1122,7 @@ def get_stylesheet() -> str:
     QFrame[role="file_row"] {{
         background-color: {c['bg_card']};
         border: 1px solid {c['border']};
-        border-radius: 8px;
+        border-radius: {T.RADIUS_LG}px;
     }}
 
     QFrame[role="file_row"]:hover {{
@@ -1164,7 +1158,7 @@ def get_stylesheet() -> str:
     QFrame#stage_card {{
         background-color: {c['bg_card']};
         border: 1px solid {c['border']};
-        border-radius: 8px;
+        border-radius: {T.RADIUS_LG}px;
     }}
 
     QFrame#stage_card:hover {{
@@ -1191,7 +1185,7 @@ def get_stylesheet() -> str:
     QLabel#volcano_gene_legend {{
         background-color: {c['bg_card']};
         border: 1px solid {c['border']};
-        border-radius: 6px;
+        border-radius: {T.RADIUS_MD}px;
         padding: 6px 8px;
         color: {c['fg_primary']};
     }}
@@ -1200,14 +1194,6 @@ def get_stylesheet() -> str:
         font-size: 14px;
         font-weight: 600;
         color: {c['fg_primary']};
-    }}
-
-    /* Thin horizontal rule under flat section headers */
-    QFrame[role="section_rule"] {{
-        background-color: {c['border']};
-        border: none;
-        max-height: 1px;
-        min-height: 1px;
     }}
 
     /* Numbered step badge on section cards. The card-scoped selector
@@ -1225,7 +1211,7 @@ def get_stylesheet() -> str:
     QFrame[role="banner_success"] {{
         background-color: transparent;
         border: 1px solid {c['success']};
-        border-radius: 8px;
+        border-radius: {T.RADIUS_LG}px;
     }}
 
     QFrame[role="banner_success"] QLabel {{
@@ -1237,7 +1223,7 @@ def get_stylesheet() -> str:
     QFrame[role="banner_info"] {{
         background-color: transparent;
         border: 1px solid {c['border']};
-        border-radius: 8px;
+        border-radius: {T.RADIUS_LG}px;
     }}
 
     QFrame[role="banner_info"] QLabel {{
@@ -1245,22 +1231,6 @@ def get_stylesheet() -> str:
         background-color: transparent;
         font-size: 12px;
     }}
-
-    /* Clickable expander bar (View all metadata columns) */
-    QFrame[role="expander_bar"] {{
-        background-color: {c['bg_card']};
-        border: 1px solid {c['border']};
-        border-radius: 8px;
-    }}
-
-    QFrame[role="expander_bar"]:hover {{
-        border-color: {c['accent_hover']};
-    }}
-
-    QFrame[role="expander_bar"] QLabel {{
-        background-color: transparent;
-    }}
-
 
     /* Quiet accent link button (Edit, Close, View elbow plot) */
     QPushButton[role="link_accent"] {{
@@ -1280,7 +1250,7 @@ def get_stylesheet() -> str:
     QFrame[role="drop_zone"] {{
         background-color: transparent;
         border: 1px dashed {c['border']};
-        border-radius: 8px;
+        border-radius: {T.RADIUS_LG}px;
     }}
 
     QFrame[role="drop_zone"] QLabel {{
@@ -1308,7 +1278,7 @@ def get_stylesheet() -> str:
     QFrame#info_panel {{
         background-color: {c['bg_card']};
         border: 1px solid {c['border']};
-        border-radius: 8px;
+        border-radius: {T.RADIUS_LG}px;
     }}
 
     QLabel[role="panel_title"] {{
@@ -1365,43 +1335,9 @@ def get_stylesheet() -> str:
         background-color: {c['bg_card']};
         color: {c['fg_secondary']};
         border: 1px solid {c['border']};
-        border-radius: 6px;
+        border-radius: {T.RADIUS_MD}px;
         padding: 10px 14px;
         font-size: 12px;
-    }}
-
-    /* === Mode-selection cards (choose_analysis, choose_consensus) ==== */
-
-    _ModeCard {{
-        background-color: {c['bg_secondary']};
-        border: 2px solid {c['border']};
-        border-radius: 10px;
-    }}
-
-    _ModeCard[state="hover"], _ModeCard[state="selected"] {{
-        border-color: {c['accent_primary']};
-    }}
-
-    _ModeCard QLabel {{
-        background-color: transparent;
-        border: none;
-    }}
-
-    /* Circular step-number badge inside _ModeCard */
-    _ModeCard QLabel#step_badge {{
-        background-color: {c['accent_primary']};
-        color: {c['fg_inverse']};
-        border-radius: 11px;
-        border: none;
-        font-weight: bold;
-    }}
-
-    /* Workflow "steps" section header sub-title (letter-spaced) */
-    _ModeCard QLabel#mode_card_steps_title {{
-        color: {c['fg_secondary']};
-        letter-spacing: 1.5px;
-        background-color: transparent;
-        border: none;
     }}
 
     /* === Tutorial overlay card ====================================== */
@@ -1410,7 +1346,7 @@ def get_stylesheet() -> str:
         background-color: {c['bg_primary']};
         border: 1px solid {c['border']};
         border-left: 4px solid {c['accent_primary']};
-        border-radius: 6px;
+        border-radius: {T.RADIUS_MD}px;
     }}
 
     QFrame#tutorial_card QLabel#tutorial_title {{
@@ -1439,7 +1375,7 @@ def get_stylesheet() -> str:
         background-color: transparent;
         color: {c['fg_secondary']};
         border: 1px solid {c['border']};
-        border-radius: 4px;
+        border-radius: {T.RADIUS_SM}px;
         padding: 5px 12px;
         font-size: 12px;
     }}
@@ -1448,7 +1384,7 @@ def get_stylesheet() -> str:
         background-color: {c['accent_primary']};
         color: {c['fg_inverse']};
         border: 1px solid {c['accent_primary']};
-        border-radius: 4px;
+        border-radius: {T.RADIUS_SM}px;
         padding: 5px 16px;
         font-size: 12px;
         font-weight: 600;
@@ -1458,33 +1394,10 @@ def get_stylesheet() -> str:
         background-color: transparent;
         color: {c['accent_primary']};
         border: 1px solid {c['accent_primary']};
-        border-radius: 4px;
+        border-radius: {T.RADIUS_SM}px;
         padding: 5px 12px;
         font-size: 12px;
         font-weight: 500;
-    }}
-
-    /* === Success-bordered "loaded state" panel (setup, de workspace) == */
-
-    QFrame#loaded_frame {{
-        background-color: {c['bg_secondary']};
-        border: 1px solid {c['success']};
-        border-radius: 6px;
-    }}
-
-    QFrame#loaded_frame QLabel {{
-        background-color: transparent;
-        border: none;
-    }}
-
-    QLabel#loaded_title {{
-        color: {c['success']};
-        font-size: 14px;
-        font-weight: bold;
-    }}
-
-    QLabel#loaded_title[state="error"] {{
-        color: {c['error']};
     }}
 
     /* === Inline image preview (interactive_plots.ImagePreviewWidget) == */
@@ -1494,45 +1407,11 @@ def get_stylesheet() -> str:
         border: 1px solid {c['border']};
     }}
 
-    /* === Dialog / simulation-benchmark progress stage labels ========= */
-
-    QLabel[role="stage_idle"] {{ color: {c['fg_tertiary']}; }}
-    QLabel[role="stage_active"] {{ color: {c['fg_primary']}; }}
-    QLabel[role="stage_done_icon"] {{
-        color: {c['success']};
-        font-weight: bold;
-    }}
-
     /* === Bottom status strip (download_tab tab_status) ============== */
 
     QLabel#tab_status_strip {{
         padding: 4px 10px;
         border-top: 1px solid {c['border']};
-    }}
-
-    /* === Content scroll area (borderless, uses primary bg) ========== */
-
-    QScrollArea[role="content_scroll"] {{
-        border: none;
-        background-color: {c['bg_primary']};
-    }}
-
-    /* === Data-table styling used by result-area tables ============== */
-
-    QTableWidget[role="result_table"] {{
-        background-color: {c['bg_primary']};
-        gridline-color: {c['border']};
-        color: {c['fg_primary']};
-        font-size: 12px;
-    }}
-
-    QTableWidget[role="result_table"] QHeaderView::section {{
-        background-color: {c['bg_secondary']};
-        color: {c['fg_primary']};
-        border: 1px solid {c['border']};
-        padding: 4px;
-        font-size: 11px;
-        font-weight: bold;
     }}
 
     /* === Emphasised inline headlines (bold + padding) =============== */
@@ -1562,13 +1441,6 @@ def get_stylesheet() -> str:
         background-color: transparent;
     }}
 
-    /* === Page title ================================================== */
-
-    QLabel[role="page_title"] {{
-        font-size: 21px;
-        font-weight: bold;
-    }}
-
     /* === Sub-section title (13px bold, used inside cards) ============ */
 
     QLabel[role="subsection_title"] {{
@@ -1576,14 +1448,6 @@ def get_stylesheet() -> str:
         font-weight: bold;
         background-color: transparent;
         border: none;
-    }}
-
-    /* === Validation headline (padded rounded bg_secondary banner) ==== */
-
-    QLabel[role="validation_headline"] {{
-        padding: 12px;
-        border-radius: 6px;
-        background-color: {c['bg_secondary']};
     }}
 
     /* === Success banner (green bold with padding) ==================== */
@@ -1596,23 +1460,10 @@ def get_stylesheet() -> str:
         background-color: transparent;
     }}
 
-    /* === Bold italic text (hint_label in characterise dialog) ======== */
-
-    QLabel[role="italic_hint"] {{
-        font-style: italic;
-        background-color: transparent;
-    }}
-
     /* === Borderless list widget (dataset picker) ===================== */
 
     QListWidget[role="borderless"] {{
         border: none;
-    }}
-
-    /* === Bold-only title (no colour change) ========================== */
-
-    QLabel[role="bold_label"] {{
-        font-weight: bold;
     }}
 
     /* === Cluster-tab per-colour legend overlay ======================= */
@@ -1620,7 +1471,7 @@ def get_stylesheet() -> str:
     QFrame#legend_overlay {{
         background-color: {c['bg_secondary']};
         border: 1px solid {c['border']};
-        border-radius: 4px;
+        border-radius: {T.RADIUS_SM}px;
     }}
 
     QFrame#legend_overlay QLabel[role="legend_text"] {{
@@ -1643,7 +1494,7 @@ def get_stylesheet() -> str:
         background-color: {c['bg_tertiary']};
         color: {c['fg_secondary']};
         border: none;
-        border-radius: 4px;
+        border-radius: {T.RADIUS_SM}px;
         padding: 4px;
         font-size: 11px;
     }}
@@ -1687,7 +1538,7 @@ def get_stylesheet() -> str:
         background-color: rgba(40, 40, 40, 180);
         color: #ddd;
         border: 1px solid #666;
-        border-radius: 3px;
+        border-radius: {T.RADIUS_SM}px;
         padding: 3px 8px;
         font-size: 12px;
     }}
@@ -1701,12 +1552,6 @@ def get_stylesheet() -> str:
     QLabel[role="padded_status"] {{
         padding: 4px;
         background-color: transparent;
-    }}
-
-    /* === Venn bar plot top spacer ============================== */
-
-    QWidget#venn_top_spacer {{
-        background-color: {c['bg_primary']};
     }}
 
     /* === Tree widget with no outer border (meta workspace) =========== */
@@ -1727,23 +1572,10 @@ def get_stylesheet() -> str:
         border: 2px solid {c['accent_primary']};
     }}
 
-    /* === Compact bordered button with small padding (reload / toggles) */
-
-    QPushButton[role="compact_secondary"] {{
-        border: 1px solid {c['border']};
-        border-radius: 4px;
-        padding: 1px 6px;
-        font-size: 11px;
-    }}
-
-    QPushButton[role="compact_secondary"]:hover {{
-        border-color: {c['accent_primary']};
-    }}
-
     /* Toggleable compact button (qc_tab metric selector) */
     QPushButton[role="metric_toggle"] {{
         border: 1px solid {c['border']};
-        border-radius: 3px;
+        border-radius: {T.RADIUS_SM}px;
         padding: 1px 6px;
         font-size: 11px;
         background-color: {c['bg_secondary']};

@@ -37,6 +37,7 @@ from kosmic.scrna.qc.decontx import (
     run_decontx,
 )
 from kosmic.scrna.load.h5ad_meta import save_h5ad
+from kosmic.gui.shared import tokens as T
 
 # Workflow step index for the Decontaminate tab (after Marker Check=5).
 _STEP_INDEX = 6
@@ -86,7 +87,7 @@ class DecontXTab(SimplePage):
     """Supervised ambient-RNA decontamination on the full annotated dataset."""
 
     help_id = "scrna/decontx"
-    CONTENT_MARGINS = (16, 16, 16, 16)
+    CONTENT_MARGINS = (T.SPACE_LG,) * 4
     CONTENT_SPACING = 12
 
     log_message = pyqtSignal(str)
