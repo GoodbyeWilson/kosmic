@@ -2459,6 +2459,12 @@ class GeneMAPage(SidebarTabbedPage):
             'run_stem':    (self._saved_run_stem() if self._meta_df is not None
                             else None),
             'method_keys': self._get_method_keys(),
+            # The methods the shown run pooled with, and each one's table:
+            # the Enrichment step offers each one's z as a ranking.
+            'run_method_keys': (list(self._method_keys)
+                                if self._meta_df is not None and self._method_keys
+                                else None),
+            'method_dfs':  self._method_dfs if self._meta_df is not None else None,
             'mode':        self._mode,
             'params':      self._last_consensus_params,
             'de_dfs':      self._last_consensus_de_dfs,

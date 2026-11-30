@@ -1154,8 +1154,10 @@ class MetaAnalysisWorkspace(QWidget):
         # Enrichment and Validation are downstream steps now, so they
         # are told the run finished rather than reading this page.
         context = self._gene_ma_page.get_run_context()
-        self._enrichment_page.set_meta_results(context.get('meta_df'),
-                                               run_stem=context.get('run_stem'))
+        self._enrichment_page.set_meta_results(
+            context.get('meta_df'), run_stem=context.get('run_stem'),
+            method_dfs=context.get('method_dfs'),
+            method_keys=context.get('run_method_keys'))
         self._validation_page.set_run_context(context)
 
     def _on_loo_complete(self, result):

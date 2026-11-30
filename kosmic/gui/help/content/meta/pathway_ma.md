@@ -16,7 +16,7 @@ Only tables made with the current Pathway DE are pooled: their score and test ar
 
 REML (restricted maximum likelihood) random effects, the same code as the gene meta-analysis. **Min studies** sets how many studies must have a pathway for it to be pooled.
 
-Across studies, the pathway question can also be asked of the pooled gene results: the meta-analysis **Enrichment** step runs preranked GSEA on the genes ranked by their pooled z-statistic.
+Across studies, the pathway question can also be asked of the pooled gene results: the meta-analysis **Enrichment** step runs preranked GSEA on the pooled genes, ranked by the z-statistic of the pooling method chosen there.
 
 ## Output columns
 
