@@ -7,6 +7,7 @@ from kosmic.gui.shared.widgets.image_preview import ImagePreviewWidget
 from kosmic.gui.shared.widgets.results_table import Column, ResultsTable
 from kosmic.gui.shared.widgets.results_table_view import ResultsTableView
 from kosmic.gui.shared.widgets.overview import IconTile, InfoPanel, StatBlock, StatusChip
+from kosmic.gui.shared.widgets.page_frame import STEP_STATUS, PageActionBar, PageHeader
 from kosmic.gui.shared.widgets.settings_group import SettingsGroup
 from kosmic.gui.shared.widgets.sidebar_page import SidebarPage
 from kosmic.gui.shared.widgets.sidebar_tabbed_page import SidebarTabbedPage
@@ -44,6 +45,9 @@ __all__ = [
     "StageSummaryCard",
     "StatBlock",
     "StatusChip",
+    "STEP_STATUS",
+    "PageActionBar",
+    "PageHeader",
     "DatasetOverview",
     "show_methods_report",
     "SidebarPage",

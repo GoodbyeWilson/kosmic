@@ -961,6 +961,23 @@ def get_stylesheet() -> str:
         background-color: {c['error']};
     }}
 
+    /* Dataset context at the top of the workflow sidebar. */
+    QWidget[role="dataset_context"] {{
+        background-color: {c['bg_secondary']};
+        border-bottom: 1px solid {c['border']};
+    }}
+    QLabel[role="context_title"] {{
+        font-size: 15px;
+        font-weight: 600;
+        color: {c['fg_primary']};
+        background: transparent;
+    }}
+    QLabel[role="context_detail"] {{
+        font-size: 11px;
+        color: {c['fg_secondary']};
+        background: transparent;
+    }}
+
     /* "Open study folder" at the foot of the workflow sidebar. */
     QPushButton[role="sidebar_link"] {{
         background-color: transparent;
@@ -1317,6 +1334,38 @@ def get_stylesheet() -> str:
         padding: 5px 14px;
         font-size: 12px;
         font-weight: 600;
+    }}
+
+    QLabel[role="chip_neutral"] {{
+        background-color: {c['bg_tertiary']};
+        color: {c['fg_secondary']};
+        border: 1px solid {c['border']};
+        border-radius: 13px;
+        padding: 5px 14px;
+        font-size: 12px;
+        font-weight: 600;
+    }}
+
+    /* === Page frame (ADR-020): header at the top of a page, action
+       bar at its foot ============================================ */
+    QWidget[role="page_header_bar"] {{
+        background-color: {c['bg_secondary']};
+        border-bottom: 1px solid {c['border']};
+    }}
+    QLabel[role="page_title"] {{
+        font-size: 16px;
+        font-weight: 600;
+        color: {c['fg_primary']};
+        background-color: transparent;
+    }}
+    QLabel[role="page_purpose"] {{
+        font-size: 12px;
+        color: {c['fg_secondary']};
+        background-color: transparent;
+    }}
+    QWidget[role="action_bar"] {{
+        background-color: {c['bg_secondary']};
+        border-top: 1px solid {c['border']};
     }}
 
     QLabel[role="chip_warning"] {{

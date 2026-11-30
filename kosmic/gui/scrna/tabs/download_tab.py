@@ -229,17 +229,12 @@ class DownloadTab(TabbedPage):
         page_layout.addLayout(center_row)
         page_layout.addStretch(3)
 
-        # Forward navigation: the next pipeline step, bottom-right.
-        nav_row = QHBoxLayout()
-        nav_row.addStretch()
-        self._continue_btn = PrimaryButton("Continue to Gene Names  →")
-        self._continue_btn.setMinimumHeight(32)
-        self._continue_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self._continue_btn.setToolTip("Go to the next step: harmonise gene symbols.")
-        self._continue_btn.clicked.connect(lambda: self.main_window.switch_tab(1))
-        self._continue_btn.hide()
-        nav_row.addWidget(self._continue_btn)
-        page_layout.addLayout(nav_row)
+        # Forward navigation: the next pipeline step, in the action bar.
+        self.action_bar.set_continue(
+            self.main_window.WORKFLOW_STEPS[1][0],
+            lambda: self.main_window.switch_tab(1),
+            "Go to the next step: harmonise gene symbols.")
+        self.action_bar.set_continue_visible(False)
 
         local_scroll.setWidget(local_page)
         self._import_tabs.addTab(local_scroll, "Dataset")
@@ -1226,7 +1221,7 @@ class DownloadTab(TabbedPage):
 
     def _update_forward_nav(self):
         """Continue button appears once a dataset is loaded."""
-        self._continue_btn.setVisible(self.main_window.current_adata is not None)
+        self.action_bar.set_continue_visible(self.main_window.current_adata is not None)
 
     def _update_hero_card(self):
         """Fill the hero card and the three overview panels from the loaded dataset."""

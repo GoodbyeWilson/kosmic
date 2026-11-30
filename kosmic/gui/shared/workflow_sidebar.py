@@ -1,6 +1,7 @@
-# The left pane of the main window: the visible workspace's workflow steps,
-# and a link that opens the study's (or project's) folder in the file
-# manager. KOSMIC manages the files; the pane does not show them.
+# The left pane of the main window: what the page works on (the dataset
+# context: a study and its size, or the project), the visible workspace's
+# workflow steps, and a link that opens the study's (or project's) folder in
+# the file manager. KOSMIC manages the files; the pane does not show them.
 from __future__ import annotations
 
 import os
@@ -9,8 +10,9 @@ import sys
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QCursor, QPainter, QColor
-from PyQt6.QtWidgets import QWidget, QVBoxLayout, QPushButton
+from PyQt6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
+from kosmic.gui.shared import tokens as T
 from kosmic.gui.shared.borderless import borderless
 from kosmic.gui.shared.icon_provider import make_icon
 from kosmic.gui.shared.theme import get_color
@@ -28,7 +30,8 @@ def open_in_file_manager(path: str) -> None:
 
 
 class WorkflowSidebar(QWidget):
-    """Workflow steps, then (at the foot) "Open study folder"."""
+    """Dataset context, workflow steps, then (at the foot) "Open study
+    folder"."""
 
     step_clicked = pyqtSignal(int)
 
@@ -38,6 +41,22 @@ class WorkflowSidebar(QWidget):
         self._folder: str | None = None
 
         layout = borderless(QVBoxLayout, self)
+
+        self._context = QWidget()
+        self._context.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self._context.setProperty("role", "dataset_context")
+        ctx = QVBoxLayout(self._context)
+        ctx.setContentsMargins(T.SPACE_MD, T.SPACE_MD, T.SPACE_MD, T.SPACE_MD)
+        ctx.setSpacing(2)
+        self._context_title = QLabel("")
+        self._context_title.setProperty("role", "context_title")
+        ctx.addWidget(self._context_title)
+        self._context_detail = QLabel("")
+        self._context_detail.setProperty("role", "context_detail")
+        ctx.addWidget(self._context_detail)
+        self._context.hide()
+        layout.addWidget(self._context)
+
         self._workflow_steps = WorkflowSteps()
         self._workflow_steps.step_clicked.connect(self.step_clicked.emit)
         layout.addWidget(self._workflow_steps)
@@ -50,6 +69,15 @@ class WorkflowSidebar(QWidget):
         self._folder_btn.clicked.connect(self._open_folder)
         self._folder_btn.hide()
         layout.addWidget(self._folder_btn)
+
+    # ---- dataset context -------------------------------------------------------
+    def set_context(self, title, detail: str = ""):
+        """What the page works on: e.g. ("Chaffin", "357,437 cells ·
+        36,492 genes"). Hidden when 'title' is empty."""
+        self._context_title.setText(title or "")
+        self._context_detail.setText(detail)
+        self._context_detail.setVisible(bool(detail))
+        self._context.setVisible(bool(title))
 
     # ---- workflow ------------------------------------------------------------
     def set_workflow_steps(self, steps, groups=None):
@@ -89,6 +117,9 @@ class WorkflowSidebar(QWidget):
 
     def refresh_theme(self):
         self._workflow_steps.refresh_theme()
+        for w in (self._context, self._context_title, self._context_detail):
+            w.style().unpolish(w)
+            w.style().polish(w)
         self._folder_btn.style().unpolish(self._folder_btn)
         self._folder_btn.style().polish(self._folder_btn)
         self._refresh_folder_icon()

@@ -34,9 +34,10 @@ from PyQt6.QtWidgets import (
 )
 
 from kosmic.gui.shared import tokens as T
+from kosmic.gui.shared.widgets.page_frame import PageSlotsMixin
 
 
-class SimplePage(QWidget):
+class SimplePage(PageSlotsMixin, QWidget):
     """Archetype-1 base: vertical body, no sidebar, no tabs."""
 
     #: Help-content path (relative to 'kosmic/gui/help/content/',
@@ -55,6 +56,7 @@ class SimplePage(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
+        self._page_outer = outer        # header / action bar slots
 
         # Body widget + layout. Subclasses add widgets to body_layout.
         self.body = QWidget()

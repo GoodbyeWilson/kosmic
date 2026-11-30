@@ -1,0 +1,196 @@
+# The page frame (ADR-020): a page header at the top of a page and an action
+# bar at its foot, offered by every page base as optional slots.
+#
+#     class DecontXTab(SimplePage):
+#         def _setup_ui(self):
+#             self.set_page_header("Decontaminate", "Remove ambient RNA ...")
+#             self.page_header.set_status('optional')
+#             bar = self.action_bar
+#             bar.add_primary(self._run_btn)
+#             bar.set_previous("Marker Check", lambda: ws.switch_tab(5))
+#             bar.set_continue("Subset", lambda: ws.switch_tab(7))
+#
+# A page that never calls 'set_page_header' or touches 'action_bar' looks as
+# it did; the slots are created on first use.
+from __future__ import annotations
+
+from typing import Callable, Optional
+
+from PyQt6.QtCore import QEvent, QSize, Qt
+from PyQt6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+
+from kosmic.gui.shared import tokens as T
+from kosmic.gui.shared.icon_provider import make_icon
+from kosmic.gui.shared.theme import get_color
+from kosmic.gui.shared.widgets.overview import StatusChip
+from kosmic.gui.shared.widgets.semantic import PrimaryButton, SecondaryButton
+
+#: The four step states (ADR-020 rule 4): (chip text, chip state).
+STEP_STATUS = {
+    'completed': ("Completed", 'success'),
+    'not_run': ("Not run", 'neutral'),
+    'optional': ("Optional", 'info'),
+    'attention': ("Needs attention", 'warning'),
+}
+
+
+class PageHeader(QWidget):
+    """The page's title (its step name), one line of purpose, and a status
+    chip at the right."""
+
+    def __init__(self, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setProperty("role", "page_header_bar")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(T.SPACE_LG, T.SPACE_MD, T.SPACE_LG, T.SPACE_MD)
+        row.setSpacing(T.SPACE_MD)
+
+        text = QVBoxLayout()
+        text.setSpacing(T.SPACE_XS)
+        self.title = QLabel("")
+        self.title.setProperty("role", "page_title")
+        text.addWidget(self.title)
+        self.purpose = QLabel("")
+        self.purpose.setProperty("role", "page_purpose")
+        self.purpose.setWordWrap(True)
+        text.addWidget(self.purpose)
+        row.addLayout(text, 1)
+
+        self.chip = StatusChip("", state='neutral')
+        self.chip.hide()
+        row.addWidget(self.chip, 0, Qt.AlignmentFlag.AlignTop)
+
+    def set_text(self, title: str, purpose: str = "") -> None:
+        self.title.setText(title)
+        self.purpose.setText(purpose)
+        self.purpose.setVisible(bool(purpose))
+
+    def set_status(self, status: Optional[str], text: Optional[str] = None) -> None:
+        """One of STEP_STATUS's keys, or None to hide the chip. 'text'
+        replaces the default wording ("Completed", ...)."""
+        if status is None:
+            self.chip.hide()
+            return
+        label, state = STEP_STATUS[status]
+        self.chip.setText(text or label)
+        self.chip.set_state(state)
+        self.chip.show()
+
+
+class PageActionBar(QWidget):
+    """The page's foot: ← previous step, secondary actions, then the primary
+    action and "Continue to <next step> →" at the right. Hidden while none
+    of its buttons is shown."""
+
+    def __init__(self, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setProperty("role", "action_bar")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(T.SPACE_LG, T.SPACE_SM, T.SPACE_LG, T.SPACE_SM)
+        row.setSpacing(T.SPACE_SM)
+
+        self.previous_btn = SecondaryButton("")
+        self.previous_btn.setIconSize(QSize(16, 16))
+        self.previous_btn.hide()
+        row.addWidget(self.previous_btn)
+        self._secondary = QHBoxLayout()
+        self._secondary.setSpacing(T.SPACE_SM)
+        row.addLayout(self._secondary)
+        row.addStretch(1)
+        self._primary = QHBoxLayout()
+        self._primary.setSpacing(T.SPACE_SM)
+        row.addLayout(self._primary)
+
+        self.continue_btn = PrimaryButton("")
+        self.continue_btn.setIconSize(QSize(16, 16))
+        # Icon after the text: the arrow points on to the next step.
+        self.continue_btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.continue_btn.hide()
+        row.addWidget(self.continue_btn)
+        self._previous_cb: Optional[Callable] = None
+        self._continue_cb: Optional[Callable] = None
+        self.previous_btn.clicked.connect(lambda: self._previous_cb and self._previous_cb())
+        self.continue_btn.clicked.connect(lambda: self._continue_cb and self._continue_cb())
+        self._watched: list[QWidget] = []
+        for btn in (self.previous_btn, self.continue_btn):
+            self._watch(btn)
+        self._refresh_icons()
+        self._update_visibility()
+
+    # ---- navigation ------------------------------------------------------
+    def set_previous(self, step_name: str, callback: Callable) -> None:
+        self.previous_btn.setText(step_name)
+        self.previous_btn.setToolTip(f"Back to {step_name}")
+        self._previous_cb = callback
+        self.previous_btn.show()
+
+    def set_continue(self, step_name: str, callback: Callable,
+                     tooltip: str = "") -> None:
+        self.continue_btn.setText(f"Continue to {step_name}")
+        self.continue_btn.setToolTip(tooltip or f"Go to the next step: {step_name}.")
+        self._continue_cb = callback
+        self.continue_btn.show()
+
+    def set_continue_visible(self, visible: bool) -> None:
+        self.continue_btn.setVisible(visible and self._continue_cb is not None)
+
+    # ---- actions ---------------------------------------------------------
+    def add_secondary(self, widget: QWidget) -> None:
+        self._secondary.addWidget(widget)
+        self._watch(widget)
+
+    def add_primary(self, widget: QWidget) -> None:
+        self._primary.addWidget(widget)
+        self._watch(widget)
+
+    # ---- visibility ------------------------------------------------------
+    def _watch(self, widget: QWidget) -> None:
+        self._watched.append(widget)
+        widget.installEventFilter(self)
+        self._update_visibility()
+
+    def eventFilter(self, obj, event):
+        if event.type() in (QEvent.Type.ShowToParent, QEvent.Type.HideToParent):
+            self._update_visibility()
+        return False
+
+    def _update_visibility(self) -> None:
+        self.setVisible(any(not w.isHidden() for w in self._watched))
+
+    # ---- theme -----------------------------------------------------------
+    def _refresh_icons(self) -> None:
+        self.previous_btn.setIcon(make_icon("arrow-left", get_color('fg_primary'), 16))
+        self.continue_btn.setIcon(make_icon("arrow-right", get_color('fg_inverse'), 16))
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._refresh_icons()               # the theme may have changed
+
+
+class PageSlotsMixin:
+    """The optional header and action bar of a page base. The base sets
+    ``self._page_outer``, its outermost QVBoxLayout."""
+
+    _page_outer: QVBoxLayout
+    _page_header: Optional[PageHeader] = None
+    _action_bar: Optional[PageActionBar] = None
+
+    def set_page_header(self, title: str, purpose: str = "") -> PageHeader:
+        if self._page_header is None:
+            self._page_header = PageHeader()
+            self._page_outer.insertWidget(0, self._page_header)
+        self._page_header.set_text(title, purpose)
+        return self._page_header
+
+    @property
+    def page_header(self) -> Optional[PageHeader]:
+        return self._page_header
+
+    @property
+    def action_bar(self) -> PageActionBar:
+        if self._action_bar is None:
+            self._action_bar = PageActionBar()
+            self._page_outer.addWidget(self._action_bar)
+        return self._action_bar

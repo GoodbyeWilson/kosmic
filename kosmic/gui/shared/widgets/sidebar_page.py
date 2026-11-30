@@ -66,9 +66,10 @@ from PyQt6.QtWidgets import (
 )
 
 from kosmic.gui.shared import tokens as T
+from kosmic.gui.shared.widgets.page_frame import PageSlotsMixin
 
 
-class SidebarPage(QWidget):
+class SidebarPage(PageSlotsMixin, QWidget):
     """Archetype-3 base: left sidebar + right content body."""
 
     #: Help-content path (relative to 'kosmic/gui/help/content/',
@@ -100,6 +101,7 @@ class SidebarPage(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
+        self._page_outer = outer        # header / action bar slots
 
         self._splitter = QSplitter(Qt.Orientation.Horizontal)
         self._splitter.setChildrenCollapsible(False)

@@ -16,10 +16,12 @@ from kosmic.gui.shared.widgets.semantic import CaptionLabel
 class StatusChip(QLabel):
     """Rounded pill for page-level state (e.g. 'Ready to continue').
 
-    Use 'set_state' with one of 'success', 'info', 'warning'.
+    Use 'set_state' with one of 'success', 'info', 'warning', 'neutral'.
+    The step states (Completed, Not run, ...) map onto these in
+    page_frame.STEP_STATUS.
     """
 
-    _STATES = ('success', 'info', 'warning')
+    _STATES = ('success', 'info', 'warning', 'neutral')
 
     def __init__(self, text: str = "", parent=None, state: str = 'success'):
         super().__init__(text, parent)

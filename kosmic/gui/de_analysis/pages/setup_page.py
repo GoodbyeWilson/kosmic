@@ -14,8 +14,7 @@ from PyQt6.QtCore import Qt
 
 from kosmic.gui.shared.theme import NoScrollComboBox
 from kosmic.gui.shared.widgets import (
-    SimplePage, CaptionLabel, DatasetOverview, InfoPanel, PrimaryButton,
-    SecondaryButton,
+    SimplePage, CaptionLabel, DatasetOverview, InfoPanel, SecondaryButton,
 )
 from kosmic.paths import list_studies, processed_data_dir, study_status
 from kosmic.gui.shared.widgets import BaseWorker
@@ -275,15 +274,10 @@ class SetupPage(SimplePage):
         body.addLayout(center_row)
         body.addStretch(3)
 
-        nav_row = QHBoxLayout()
-        nav_row.addStretch()
-        self._continue_btn = PrimaryButton("Continue to Gene DE  →")
-        self._continue_btn.setMinimumHeight(32)
-        self._continue_btn.setToolTip("Go to the next step: gene differential expression.")
-        self._continue_btn.clicked.connect(lambda: self.ws.switch_tab(1))
-        self._continue_btn.hide()
-        nav_row.addWidget(self._continue_btn)
-        body.addLayout(nav_row)
+        self.action_bar.set_continue(
+            "Gene DE", lambda: self.ws.switch_tab(self.ws.STEP_GENE_DE),
+            "Go to the next step: gene differential expression.")
+        self.action_bar.set_continue_visible(False)
 
     # ------------------------------------------------------------------
     # Activation
@@ -323,13 +317,13 @@ class SetupPage(SimplePage):
         self._refresh_study_card()
         self._set_study_status(label, 'success', tooltip=detail)
         self._overview.set_ready(True)
-        self._continue_btn.show()
+        self.action_bar.set_continue_visible(True)
 
     def hide_loaded_state(self) -> None:
         """Clear the loaded status (called when adata is cleared)."""
         self._not_ready_frame.hide()
         self._overview.set_ready(False)
-        self._continue_btn.hide()
+        self.action_bar.set_continue_visible(False)
         self._refresh_study_card()
 
     def show_not_ready_state(self, reason: str) -> None:
@@ -339,7 +333,7 @@ class SetupPage(SimplePage):
         self._panels_inner.hide()
         self._no_dataset_frame.hide()
         self._overview.set_ready(False)
-        self._continue_btn.hide()
+        self.action_bar.set_continue_visible(False)
         self._not_ready_caption.setText(reason)
         self._not_ready_frame.show()
 
