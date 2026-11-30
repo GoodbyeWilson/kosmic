@@ -73,19 +73,23 @@ def test_a_run_record_round_trips_and_names_the_count_source(study):
     assert len(saved.list_gene_de_runs(study)) == 4
 
 
-def test_pathway_outputs_read_back_at_both_levels(study):
-    assert saved.pathway_levels(study) == ['', 'parent_']
-    assert list(saved.read_pathway_de(study)['names']) == ['Glycolysis', 'OXPHOS']
-    assert list(saved.read_pathway_de(study, 'parent_')['names']) == ['Glycolysis']
-    scores = saved.read_per_donor_scores(study)
-    assert scores['names'] == ['Glycolysis', 'OXPHOS']
-    assert saved.read_per_donor_scores(study, 'parent_') is None
-    assert list(saved.read_fgsea(study)['names']) == ['HALLMARK_A', 'HALLMARK_B']
-    assert list(saved.read_gsea_library(study)['nes']) == [1.8, -1.2]
+def test_pathway_outputs_are_found_in_the_runs_folder(study):
+    from kosmic.de.fgsea import (
+        FGSEA_RESULTS_FILE, GSEA_LIBRARY_RESULTS_FILE, load_fgsea_results,
+    )
+    from kosmic.de.pathway_scoring import PER_DONOR_SCORES_FILE, load_per_donor_scores
+    d = saved.downstream_dir(study)
+    assert list(pd.read_csv(d / 'pathway_de_results.csv')['names']) == ['Glycolysis', 'OXPHOS']
+    assert list(pd.read_csv(d / 'parent_pathway_de_results.csv')['names']) == ['Glycolysis']
+    assert load_per_donor_scores(d / PER_DONOR_SCORES_FILE)['names'] == ['Glycolysis', 'OXPHOS']
+    assert not (d / f'parent_{PER_DONOR_SCORES_FILE}').exists()
+    assert list(load_fgsea_results(d / FGSEA_RESULTS_FILE)['names']) == ['HALLMARK_A', 'HALLMARK_B']
+    assert list(load_fgsea_results(d / GSEA_LIBRARY_RESULTS_FILE)['nes']) == [1.8, -1.2]
 
 
 def test_gsea_details_round_trip(study):
-    path = saved.gsea_library_path(study)
+    from kosmic.de.fgsea import GSEA_LIBRARY_RESULTS_FILE
+    path = saved.downstream_dir(study) / GSEA_LIBRARY_RESULTS_FILE
     assert saved.read_gsea_details(path) == (None, '')  # a run saved before
     details = {'HALLMARK_A': {'RES': np.linspace(0, 0.5, 60), 'hits': [3, 7, 40],
                               'es': 0.5, 'nes': 1.8},
@@ -164,6 +168,7 @@ def _enrichment_page(study):
 
 
 def test_the_enrichment_page_saves_gsea_curves(app, study):
+    from kosmic.de.fgsea import GSEA_LIBRARY_RESULTS_FILE
     page, ws = _enrichment_page(study)
     ws.gsea_library_name = 'MSigDB Hallmark'
     ws.gsea_library_details = {'HALLMARK_A': {'RES': np.linspace(0, 1, 5), 'hits': [1],
@@ -171,5 +176,5 @@ def test_the_enrichment_page_saves_gsea_curves(app, study):
     page._show_gsea_results(pd.DataFrame({
         'names': ['HALLMARK_A'], 'nes': [2.0], 'es': [0.9], 'pvals': [0.001],
         'pvals_adj': [0.01], 'leading_edge': ['PKM']}))
-    details, library = saved.read_gsea_details(saved.gsea_library_path(study))
+    details, library = saved.read_gsea_details(saved.downstream_dir(study) / GSEA_LIBRARY_RESULTS_FILE)
     assert library == 'MSigDB Hallmark' and list(details) == ['HALLMARK_A']

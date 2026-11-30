@@ -18,7 +18,7 @@ from scipy.sparse import csr_matrix
 
 from kosmic.scrna.load.matrices import (
     DEPTH_BELOW, DEPTH_MATCHES, DEPTH_RESCALED, RAW_COUNTS, UNCLEAR,
-    best_counts_slot, compare_with_recorded_totals, describe_count_matrices,
+    compare_with_recorded_totals, describe_count_matrices,
     describe_depth,
 )
 
@@ -121,7 +121,6 @@ def test_rescaled_integer_x_is_not_reported_as_raw_counts():
     assert described[0]["is_integer"] is True
     assert described[0]["verdict"] == UNCLEAR
     assert described[0]["depth"]["verdict"] == DEPTH_RESCALED
-    assert best_counts_slot(a) is None
 
 
 def test_raw_counts_elsewhere_are_still_found():
@@ -133,7 +132,6 @@ def test_raw_counts_elsewhere_are_still_found():
     assert by_slot["X"]["verdict"] == UNCLEAR
     assert by_slot["layers:counts"]["verdict"] == RAW_COUNTS
     assert by_slot["layers:counts"]["depth"]["verdict"] == DEPTH_MATCHES
-    assert best_counts_slot(a) == "layers:counts"
 
 
 def test_without_recorded_totals_integer_still_counts_as_raw():

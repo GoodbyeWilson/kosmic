@@ -29,7 +29,6 @@ class ExplorerPane(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setMinimumWidth(220)
-        self._root_path = ""
         self._root_set = False
 
         layout = borderless(QVBoxLayout, self)
@@ -115,7 +114,6 @@ class ExplorerPane(QWidget):
 
     # ---- root / navigation -----------------------------------------------
     def set_root(self, path: str):
-        self._root_path = path
         idx = self._model.setRootPath(path)
         self._tree.setRootIndex(idx)
         self._root_set = True

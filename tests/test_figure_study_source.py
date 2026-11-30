@@ -222,8 +222,7 @@ def test_the_de_workspaces_run_is_used_when_it_is_on_the_study(app, study):
 
 def test_availability_reads_no_table(app, study, monkeypatch):
     reads = []
-    for name in ('read_gene_de', 'read_pathway_de', 'read_per_donor_scores', 'read_fgsea',
-                 'read_gsea_library', 'read_gsea_details'):
+    for name in ('read_gene_de', 'read_gsea_details'):
         monkeypatch.setattr(saved, name, lambda *a, n=name, **k: reads.append(n))
     src = _source()
     src.set_study(study)

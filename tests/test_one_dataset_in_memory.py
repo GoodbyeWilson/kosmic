@@ -59,7 +59,7 @@ def app():
 
 def test_release_dataset_frees_the_study_from_every_tab(app, tmp_path):
     from kosmic.gui.scrna.workspace import ScRNAWorkspace
-    ws = ScRNAWorkspace(embedded=True)
+    ws = ScRNAWorkspace()
     _study(tmp_path / 's.h5ad')
     a = ad.read_h5ad(tmp_path / 's.h5ad')
     ref = weakref.ref(a)
@@ -129,7 +129,7 @@ def test_scrna_auto_load_waits_until_the_workspace_is_on_screen(app, tmp_path, m
     study = tmp_path / 'study'
     processed_data_dir(study).mkdir(parents=True)
     _study(processed_data_dir(study) / 's.h5ad')
-    ws = ScRNAWorkspace(embedded=True)
+    ws = ScRNAWorkspace()
     loads = []
     monkeypatch.setattr(ws.download_tab, '_load_and_set_adata', lambda p: loads.append(p))
 
@@ -162,7 +162,7 @@ def test_scrna_auto_load_opens_the_manifests_file_not_a_newer_backup(app, tmp_pa
     later = (processed / 's.h5ad').stat().st_mtime + 60
     os.utime(processed / 's_backup.h5ad', (later, later))
     write_manifest(study, dataset={'file': 's.h5ad'})
-    ws = ScRNAWorkspace(embedded=True)
+    ws = ScRNAWorkspace()
     loads = []
     monkeypatch.setattr(ws.download_tab, '_load_and_set_adata', lambda p: loads.append(p))
     ws.show()
@@ -220,7 +220,7 @@ def test_scrna_discards_a_load_that_finishes_after_the_study_changed(app, tmp_pa
     for name in ('a', 'b'):
         processed_data_dir(tmp_path / name).mkdir(parents=True)
         _study(processed_data_dir(tmp_path / name) / f'{name}.h5ad')
-    ws = ScRNAWorkspace(embedded=True)
+    ws = ScRNAWorkspace()
     ws.show()
     started = []
     monkeypatch.setattr(dt, 'run_worker', lambda w, **kw: _fake_start(started, w))

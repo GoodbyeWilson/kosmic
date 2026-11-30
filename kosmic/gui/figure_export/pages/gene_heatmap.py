@@ -13,7 +13,7 @@ import threading
 from pathlib import Path
 from typing import Optional
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QComboBox, QHBoxLayout, QPushButton, QSizePolicy, QSpinBox,
 )
@@ -27,8 +27,6 @@ from kosmic.gui.shared.widgets import SecondaryLabel
 
 
 class _HeatmapControls(FigureControls):
-    pathway_changed = pyqtSignal()
-
     def __init__(self, default_w: int = 10, default_h: int = 8):
         super().__init__(default_w, default_h)
 

@@ -196,7 +196,6 @@ class FilterTab(SidebarPage):
 
         # ── Cell Types group ──
         cell_group = SettingsGroup("Cell Types", collapsible=True)
-        self._cell_group = cell_group
 
         self.column_combo = NoScrollComboBox()
         self.column_combo.setToolTip("Select column with cell type labels.\n★ marks auto-detected columns.")
@@ -233,7 +232,6 @@ class FilterTab(SidebarPage):
 
         # ── Quick Select group ──
         quick_group = SettingsGroup("Quick Select", collapsible=True)
-        self._quick_group = quick_group
 
         self.pattern_edit = QLineEdit()
         self.pattern_edit.setPlaceholderText("e.g. Endothel*, *_EC")
@@ -258,7 +256,6 @@ class FilterTab(SidebarPage):
         # short descriptor; the new study name = current accession +
         # underscore + descriptor.
         new_study_group = SettingsGroup("New Study", collapsible=True)
-        self._new_study_group = new_study_group
 
         self.auto_name_check = QCheckBox("Auto-suggest descriptor")
         self.auto_name_check.setChecked(True)

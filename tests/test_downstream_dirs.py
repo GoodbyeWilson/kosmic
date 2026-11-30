@@ -36,6 +36,17 @@ def _read_gsea(folder):
     return load_fgsea_results(folder / GSEA_LIBRARY_RESULTS_FILE)
 
 
+def _pathway_de(study, counts=None, cell_type=None):
+    """The run's pathway DE table, found as Figure Export finds it, or None."""
+    path = saved.downstream_dir(study, counts, cell_type) / 'pathway_de_results.csv'
+    return pd.read_csv(path) if path.is_file() else None
+
+
+def _fgsea(study, counts=None, cell_type=None):
+    from kosmic.de.fgsea import FGSEA_RESULTS_FILE, load_fgsea_results
+    return load_fgsea_results(saved.downstream_dir(study, counts, cell_type) / FGSEA_RESULTS_FILE)
+
+
 def _new_layout(study, counts='decontX_counts', cell_types=('Endothelial', 'CD8 T Cell')):
     """Gene DE runs and their downstream outputs in the ADR-015/016 folders:
     a whole-study run and one run per cell type, each with its own
@@ -80,11 +91,11 @@ def test_two_cell_types_are_read_separately(tmp_path):
     for ct in ('Endothelial', 'CD8 T Cell'):
         folder = saved.downstream_dir(study, 'decontX_counts', ct)
         assert list(_read_gsea(folder)['names']) == [ct]
-        assert list(saved.read_pathway_de(study, counts='decontX_counts',
-                                          cell_type=ct)['names']) == [f'{ct} pathway']
+        assert list(_pathway_de(study, 'decontX_counts', ct)['names']) == [f'{ct} pathway']
     whole = saved.downstream_dir(study, 'decontX_counts')
     assert list(_read_gsea(whole)['names']) == ['whole study']
-    assert saved.pathway_levels(study, 'decontX_counts', 'Endothelial') == ['']
+    folder = saved.downstream_dir(study, 'decontX_counts', 'Endothelial')
+    assert not (folder / 'parent_pathway_de_results.csv').exists()
 
 
 def test_a_run_whose_counts_are_not_known_is_found_in_any_counts_folder(tmp_path):
@@ -96,8 +107,7 @@ def test_a_run_whose_counts_are_not_known_is_found_in_any_counts_folder(tmp_path
 
 def test_other_counts_are_not_read_for_a_run(tmp_path):
     study = _new_layout(make_study_folder(tmp_path, form='counts'))
-    assert saved.read_pathway_de(study, counts='original_counts',
-                                 cell_type='Endothelial') is None
+    assert _pathway_de(study, 'original_counts', 'Endothelial') is None
     assert _read_gsea(saved.downstream_dir(study, 'raw', 'Endothelial')) is None
 
 
@@ -106,12 +116,11 @@ def test_the_flat_folder_is_read_for_a_whole_study_run_only(tmp_path):
     flat = de_pathway_scoring_dir(study)
     assert saved.downstream_dir(study) == flat
     assert saved.downstream_dir(study, 'original_counts') == flat
-    assert list(saved.read_pathway_de(study, counts='decontX_counts')['names']) == [
-        'Glycolysis', 'OXPHOS']
+    assert list(_pathway_de(study, 'decontX_counts')['names']) == ['Glycolysis', 'OXPHOS']
     # A cell type's outputs are never taken from the flat folder: which
     # cell type they were made on was not recorded.
-    assert saved.read_pathway_de(study, cell_type='Endothelial') is None
-    assert saved.read_fgsea(study, 'original_counts', 'Endothelial') is None
+    assert _pathway_de(study, cell_type='Endothelial') is None
+    assert _fgsea(study, 'original_counts', 'Endothelial') is None
 
 
 def test_a_whole_study_runs_own_folder_is_preferred_to_the_flat_one(tmp_path):

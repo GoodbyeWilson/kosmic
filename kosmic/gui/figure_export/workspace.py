@@ -391,9 +391,6 @@ class FigureExportWorkspace(QWidget):
             self._section = key
             self._rebuild_list()
 
-    def current_section(self) -> str:
-        return self._section
-
     def _show_study(self) -> None:
         """Name the study the scRNA and DE figures show."""
         study = self.source.study()

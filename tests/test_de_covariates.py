@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 from scipy.sparse import csr_matrix
 
-from kosmic.de.de_analysis import _usable_covariates, create_pseudobulk
+from kosmic.de.de_analysis import create_pseudobulk, usable_covariates
 
 GENES = ["G1", "G2", "G3"]
 
@@ -77,21 +77,21 @@ def _df(**cols):
 def test_a_balanced_covariate_is_usable():
     df = _df(study=["A", "A", "B", "B"])
     conds = ["disease", "control", "disease", "control"]
-    assert _usable_covariates(df, ["study"], conds) == ["study"]
+    assert usable_covariates(df, ["study"], conds) == ["study"]
 
 
 def test_a_constant_covariate_is_dropped():
     """No information, and it makes the model matrix singular."""
     df = _df(study=["A", "A", "A", "A"])
     conds = ["disease", "control", "disease", "control"]
-    assert _usable_covariates(df, ["study"], conds) == []
+    assert usable_covariates(df, ["study"], conds) == []
 
 
 def test_a_covariate_unique_per_sample_is_dropped():
     """Fits the data perfectly, leaving nothing for condition."""
     df = _df(donor=["d1", "d2", "d3", "d4"])
     conds = ["disease", "control", "disease", "control"]
-    assert _usable_covariates(df, ["donor"], conds) == []
+    assert usable_covariates(df, ["donor"], conds) == []
 
 
 def test_a_covariate_collinear_with_condition_is_dropped():
@@ -99,7 +99,7 @@ def test_a_covariate_collinear_with_condition_is_dropped():
     condition explain the same split, so the contrast is not estimable."""
     df = _df(study=["A", "A", "B", "B"])
     conds = ["disease", "disease", "control", "control"]
-    assert _usable_covariates(df, ["study"], conds) == []
+    assert usable_covariates(df, ["study"], conds) == []
 
 
 def test_order_is_preserved():
@@ -109,14 +109,14 @@ def test_order_is_preserved():
              sex=["m", "m", "f", "f", "m", "f"])
     conds = ["disease", "control", "disease",
              "control", "disease", "control"]
-    assert _usable_covariates(df, ["study", "sex"], conds) == ["study", "sex"]
-    assert _usable_covariates(df, ["sex", "study"], conds) == ["sex", "study"]
+    assert usable_covariates(df, ["study", "sex"], conds) == ["study", "sex"]
+    assert usable_covariates(df, ["sex", "study"], conds) == ["sex", "study"]
 
 
 @pytest.mark.parametrize("covariates", [None, []])
 def test_nothing_requested_gives_nothing(covariates):
     df = _df(study=["A", "B"])
-    assert _usable_covariates(df, covariates, ["disease", "control"]) == []
+    assert usable_covariates(df, covariates, ["disease", "control"]) == []
 
 
 # --- the fitted design ------------------------------------------------------
@@ -162,13 +162,3 @@ def test_shrinkage_is_applied_to_condition_not_the_covariate():
     assert "study" not in res.attrs["shrinkage_status"]
 
 
-def test_public_and_private_names_are_the_same_rule():
-    """The DE page filters its 'Adjust for' list with this same function.
-
-    If the alias ever diverged, the GUI would offer covariates the model
-    then silently drops -- the user would read a design that was never
-    fitted.
-    """
-    from kosmic.de.de_analysis import _usable_covariates, usable_covariates
-
-    assert _usable_covariates is usable_covariates

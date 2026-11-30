@@ -666,7 +666,6 @@ class _UMAPWidget(QWidget):
     the selection.
     """
 
-    color_by_changed = pyqtSignal(str)  # emitted when user changes selection
     tsne_computed = pyqtSignal(object)  # emitted when background t-SNE finishes
     selection_changed = pyqtSignal()    # groups clicked on the embedding
 
@@ -2352,7 +2351,6 @@ class ClusterTab(SidebarPage):
             'harmony_key': '',
         }
 
-        self._last_clustering_params = params
         self.run_cluster_btn.setEnabled(False)
         self._reset_progress()
 

@@ -12,26 +12,6 @@ import urllib.request
 
 BASE_URL = "https://maayanlab.cloud/Enrichr"
 
-# Curated list of the most useful pathway libraries for researchers.
-# Users can also fetch the full catalogue via list_libraries().
-RECOMMENDED_LIBRARIES = [
-    "KEGG_2026",
-    "Reactome_Pathways_2024",
-    "WikiPathways_2024_Human",
-    "GO_Biological_Process_2025",
-    "GO_Cellular_Component_2025",
-    "GO_Molecular_Function_2025",
-    "MSigDB_Hallmark_2020",
-    "BioPlanet_2019",
-    "Reactome_2022",
-    "KEGG_2019_Human",
-    "Panther_2016",
-    "WikiPathway_2023_Human",
-    "TRRUST_Transcription_Factors_2019",
-    "ChEA_2022",
-]
-
-
 def fetch_library(library_name, timeout=60):
     """Download a complete gene set library from Enrichr.
 

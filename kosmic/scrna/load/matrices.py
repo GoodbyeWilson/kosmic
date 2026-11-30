@@ -227,22 +227,6 @@ def describe_count_matrices(adata, n_sample: int = 2000) -> list[dict]:
     return out
 
 
-def best_counts_slot(adata, n_sample: int = 2000) -> Optional[str]:
-    """Return the slot token most likely to hold raw counts, or ``None``.
-
-    Prefers ``X`` when it already holds counts so the common case is a no-op.
-    Otherwise returns the first other candidate classified as raw counts.
-    """
-    described = describe_count_matrices(adata, n_sample=n_sample)
-    by_slot = {d["slot"]: d for d in described}
-    if by_slot.get("X", {}).get("verdict") == RAW_COUNTS:
-        return "X"
-    for d in described:
-        if d["verdict"] == RAW_COUNTS:
-            return d["slot"]
-    return None
-
-
 def describe_count_matrices_path(path, n_sample: int = 2000,
                                  n_cells: int = 2000) -> list[dict]:
     """Describe an h5ad's candidate matrices without loading any of them.

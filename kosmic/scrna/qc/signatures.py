@@ -39,18 +39,6 @@ def _counts_source(adata, use_raw=True):
     return adata.X, list(map(str, adata.var_names))
 
 
-def flag_signature_genes(adata, genes, key):
-    """Add a boolean `adata.var[key]` flagging panel genes present in `X`.
-
-    Mirrors `detect_mitochondrial_genes`; usable as a `qc_vars` entry for
-    `sc.pp.calculate_qc_metrics`. Returns the list of matched gene names.
-    """
-    formatted = set(_format_panel(adata, genes))
-    matched = [g for g in adata.var_names if g in formatted]
-    adata.var[key] = adata.var_names.isin(matched)
-    return matched
-
-
 def compute_signature_pct(adata, genes, key=None, use_raw=True, store=True):
     """Per-cell percent of counts from a contamination panel.
 

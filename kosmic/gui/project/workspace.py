@@ -153,7 +153,6 @@ class ProjectWorkspace(QWidget):
         self._row_kinds: dict[str, tuple[str, str | None]] = {}
         self._progress = ProjectProgress()
         self._current_step = STEP_PROJECT
-        self._recent_paths: list[str] = []
         self._build_ui()
 
     # ------------------------------------------------------------------
@@ -723,7 +722,6 @@ class ProjectWorkspace(QWidget):
     def set_recent_projects(self, paths) -> None:
         """Render the recent-projects lists (welcome pane + Project step)."""
         valid = [str(p) for p in paths if p and Path(p).is_dir()]
-        self._recent_paths = valid
         for header, layout in ((self._recents_header, self._recents_layout),
                                (self._side_recents_header,
                                 self._side_recents_layout)):

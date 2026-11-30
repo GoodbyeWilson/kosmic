@@ -71,7 +71,6 @@ class TutorialController(QObject):
         self._steps: list = []
         self._current_step = 0
         self._tutorial_active = False
-        self._temp_dir: Optional[str] = None
         self._waiting_signal = None
         self._waiting_connection = None
 

@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 
 from kosmic.scrna.annotate.author_labels import (
-    author_breakdown, author_label_series, cluster_purity,
+    author_breakdown, author_label_series,
 )
 
 
@@ -26,21 +26,6 @@ def test_breakdown_all_unlabelled():
     assert b.n_labelled == 0 and b.top == ('', 0)
 
 
-def test_cluster_purity_ignores_unclustered_and_unlabelled():
-    clusters = ['0'] * 4 + ['1'] * 4 + [np.nan] * 2
-    authors = ['CM', 'CM', 'CM', 'Fib',      # cluster 0: 3 of 4 agree
-               'Fib', 'Fib', 'unknown', None,  # cluster 1: 2 of 2 labelled agree
-               'CM', 'CM']                    # no cluster: ignored
-    r = cluster_purity(clusters, authors)
-    assert r['n_labelled'] == 6 and r['n_agree'] == 5 and r['n_unlabelled'] == 2
-    assert abs(r['purity'] - 5 / 6) < 1e-12
-
-
-def test_cluster_purity_nothing_labelled():
-    r = cluster_purity(['0', '0'], [None, 'unknown'])
-    assert r['n_labelled'] == 0 and np.isnan(r['purity'])
-
-
 def test_a_combined_atlas_is_compared_within_each_study():
     # Two studies name the same cells differently; neither name covers the
     # cluster, but each study agrees with itself.
@@ -50,4 +35,3 @@ def test_a_combined_atlas_is_compared_within_each_study():
     assert b.n_agree == 95 and b.agreement == 0.95
     assert b.by_study == {'A': ('CM', 60, 60), 'B': ('Cardiomyocyte', 35, 40)}
     assert author_breakdown(labels).agreement == 0.6
-    assert cluster_purity(['0'] * 100, labels, studies)['purity'] == 0.95

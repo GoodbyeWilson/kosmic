@@ -87,7 +87,6 @@ class DownloadTab(TabbedPage):
         self._loaded_frame = ov
         self._hero_name = ov.name
         self._hero_stats = ov.stats
-        self._ready_chip = ov.ready_chip
         ov.set_subtitle("AnnData  •  h5ad format")
         ov.badge.show()
         ov.set_ready(True)
@@ -541,27 +540,6 @@ class DownloadTab(TabbedPage):
                 self._log(f"No converter for '{detected['format_name']}'")
         finally:
             self._skip_confirm = False
-
-    def _on_extract_only_done(self, payload):
-        """Callback after extract-only TAR extraction."""
-        files, message = payload
-        self._log(message)
-        self._refresh_local()
-        n_files = len(files) if files else 0
-        self._log(
-            f"Extracted {n_files} files. Review the samples in raw_data/, "
-            "delete any you don't want, then re-import to auto-convert."
-        )
-        dialogs.info(
-            self, "Extraction Complete",
-            f"Extracted {n_files} files to raw_data/.\n\n"
-            "Review the extracted samples and delete any unwanted ones, "
-            "then re-import to auto-convert the remaining samples."
-        )
-
-    def _on_extract_only_failed(self, message: str):
-        self._log(message)
-        dialogs.warning(self, "Extraction Failed", message)
 
     def _convert_to_h5ad(self):
         raw_dir = raw_data_dir(self.project_dir)

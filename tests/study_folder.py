@@ -193,7 +193,8 @@ def complete_de_outputs(study, *, counts_source='raw', details=True):
         'disease_label': 'Disease', 'control_label': 'Control', 'min_cells': 3,
         'pathway_gene_sets': GENE_SETS, 'geneset_label': '2 gene sets'})
     if details:
-        saved.save_gsea_details(saved.gsea_library_path(study), {
+        from kosmic.de.fgsea import GSEA_LIBRARY_RESULTS_FILE
+        saved.save_gsea_details(saved.downstream_dir(study) / GSEA_LIBRARY_RESULTS_FILE, {
             t: {'es': e, 'nes': n, 'RES': np.linspace(0, e, 50).tolist(), 'hits': [3, 10, 20]}
             for t, e, n in (('HALLMARK_A', 0.5, 1.8), ('HALLMARK_B', -0.3, -1.2))},
             'Hallmark')

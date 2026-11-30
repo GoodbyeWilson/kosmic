@@ -157,8 +157,3 @@ def project_species(datasets: dict) -> str:
     return "human"
 
 
-def project_gene_overlap(project_dir, accessions: Optional[Iterable[str]] = None,
-                         **kwargs) -> dict:
-    """Run :func:`gene_overlap` over a project's studies
-    (:func:`project_datasets`)."""
-    return gene_overlap(project_datasets(project_dir, accessions), **kwargs)

@@ -62,7 +62,6 @@ class ProjectProgress:
     project_open: bool = False
     n_studies: int = 0            # real datasets only (kind == 'study')
     n_rows: int = 0               # every folder in the table
-    n_with_data: int = 0          # studies with a processed dataset
     missing_data: list[str] = field(default_factory=list)
     has_atlas: bool = False
     n_ready: int = 0              # rows with DE results + pseudobulk
@@ -120,7 +119,6 @@ def project_progress(rows: dict[str, dict] | None,
         project_open=True,
         n_studies=n_studies,
         n_rows=len(rows),
-        n_with_data=n_studies - len(missing),
         missing_data=missing,
         has_atlas=has_atlas,
         n_ready=ready,

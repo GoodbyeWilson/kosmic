@@ -885,7 +885,6 @@ class SetupPage(SimplePage):
                 canonical_col = adata.uns.get('role_condition_col')
 
         has_role_source = canonical_col is not None
-        self._role_locked = has_role_source
         current_col = self.condition_col_combo.currentText()
         roles_locked_here = has_role_source and current_col == canonical_col
 

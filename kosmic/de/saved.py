@@ -36,9 +36,6 @@ import pandas as pd
 
 from kosmic.paths import de_pathway_scoring_dir, de_stats_dir
 
-#: Pathway scoring levels and their file-name prefixes.
-PATHWAY_LEVELS = {'': 'Pathways', 'parent_': 'Pathway groups'}
-
 
 # -- Gene DE runs ------------------------------------------------------------------
 
@@ -401,63 +398,6 @@ def downstream_dir(study_dir, counts: Optional[str] = None,
     if sub is None and not _has_files(folder) and _has_files(root):
         return root
     return folder
-
-
-def pathway_levels(study_dir, counts: Optional[str] = None,
-                   cell_type: Optional[str] = None) -> list[str]:
-    """The pathway levels with a saved pathway DE table: '' (pathways)
-    and 'parent_' (pathway groups), in that order."""
-    d = downstream_dir(study_dir, counts, cell_type)
-    return [lv for lv in PATHWAY_LEVELS if (d / f'{lv}pathway_de_results.csv').is_file()]
-
-
-def pathway_de_path(study_dir, level: str = '', counts: Optional[str] = None,
-                    cell_type: Optional[str] = None) -> Path:
-    return downstream_dir(study_dir, counts, cell_type) / f'{level}pathway_de_results.csv'
-
-
-def read_pathway_de(study_dir, level: str = '', counts: Optional[str] = None,
-                    cell_type: Optional[str] = None) -> Optional[pd.DataFrame]:
-    try:
-        return pd.read_csv(pathway_de_path(study_dir, level, counts, cell_type))
-    except (OSError, ValueError):
-        return None
-
-
-def per_donor_scores_path(study_dir, level: str = '', counts: Optional[str] = None,
-                          cell_type: Optional[str] = None) -> Path:
-    from kosmic.de.pathway_scoring import PER_DONOR_SCORES_FILE
-    return downstream_dir(study_dir, counts, cell_type) / f'{level}{PER_DONOR_SCORES_FILE}'
-
-
-def read_per_donor_scores(study_dir, level: str = '', counts: Optional[str] = None,
-                          cell_type: Optional[str] = None) -> Optional[dict]:
-    from kosmic.de.pathway_scoring import load_per_donor_scores
-    return load_per_donor_scores(per_donor_scores_path(study_dir, level, counts, cell_type))
-
-
-def fgsea_path(study_dir, counts: Optional[str] = None,
-               cell_type: Optional[str] = None) -> Path:
-    from kosmic.de.fgsea import FGSEA_RESULTS_FILE
-    return downstream_dir(study_dir, counts, cell_type) / FGSEA_RESULTS_FILE
-
-
-def read_fgsea(study_dir, counts: Optional[str] = None,
-               cell_type: Optional[str] = None) -> Optional[pd.DataFrame]:
-    from kosmic.de.fgsea import load_fgsea_results
-    return load_fgsea_results(fgsea_path(study_dir, counts, cell_type))
-
-
-def gsea_library_path(study_dir, counts: Optional[str] = None,
-                      cell_type: Optional[str] = None) -> Path:
-    from kosmic.de.fgsea import GSEA_LIBRARY_RESULTS_FILE
-    return downstream_dir(study_dir, counts, cell_type) / GSEA_LIBRARY_RESULTS_FILE
-
-
-def read_gsea_library(study_dir, counts: Optional[str] = None,
-                      cell_type: Optional[str] = None) -> Optional[pd.DataFrame]:
-    from kosmic.de.fgsea import load_fgsea_results
-    return load_fgsea_results(gsea_library_path(study_dir, counts, cell_type))
 
 
 # -- Library GSEA running-enrichment curves --------------------------------------

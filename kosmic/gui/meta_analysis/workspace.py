@@ -65,7 +65,6 @@ class MetaAnalysisWorkspace(QWidget):
 
         # Pathway-level state (loaded from pathway_de_results.csv)
         self.pathway_datasets = []
-        self.pathway_dataset_labels = []
 
         # Project folder (set by AppWindow.project_changed)
         self._project_folder = ""
@@ -913,7 +912,6 @@ class MetaAnalysisWorkspace(QWidget):
         self.dataset_labels = [d['name'] for d in self.datasets]
         self.pathway_datasets = [d for d in self._all_pathway_datasets
                                  if d['name'] not in excluded]
-        self.pathway_dataset_labels = [d['name'] for d in self.pathway_datasets]
 
         if hasattr(self, '_pw_ma_page') and self._pw_ma_page is not None:
             self._pw_ma_page.set_datasets(

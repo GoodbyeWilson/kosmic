@@ -13,7 +13,7 @@ from scipy.sparse import csr_matrix
 
 from kosmic.scrna.load.gene_overlap import (
     gene_overlap,
-    project_gene_overlap,
+    project_datasets,
     read_var_names,
 )
 
@@ -81,7 +81,7 @@ def test_project_walk_uses_the_newest_processed_file(tmp_path):
         proc = tmp_path / accession / "processed_data"
         proc.mkdir(parents=True)
         _write(proc / f"{accession}.h5ad", genes)
-    res = project_gene_overlap(tmp_path)
+    res = gene_overlap(project_datasets(tmp_path))
     assert set(res["studies"]) == {"S1", "S2"}
     assert res["shared"] == 3
 
@@ -91,7 +91,7 @@ def test_project_skips_studies_with_nothing_processed(tmp_path):
     proc.mkdir(parents=True)
     _write(proc / "S1.h5ad", CORE)
     (tmp_path / "S2" / "raw_data").mkdir(parents=True)
-    res = project_gene_overlap(tmp_path)
+    res = gene_overlap(project_datasets(tmp_path))
     assert set(res["studies"]) == {"S1"}
 
 
@@ -101,7 +101,7 @@ def test_project_honours_an_explicit_study_list(tmp_path, accessions):
         proc = tmp_path / accession / "processed_data"
         proc.mkdir(parents=True)
         _write(proc / f"{accession}.h5ad", CORE)
-    res = project_gene_overlap(tmp_path, accessions=accessions)
+    res = gene_overlap(project_datasets(tmp_path, accessions))
     assert set(res["studies"]) == set(accessions)
 
 

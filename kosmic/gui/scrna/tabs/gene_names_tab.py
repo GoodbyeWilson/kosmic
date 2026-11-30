@@ -193,7 +193,6 @@ class GeneNamesTab(SidebarPage):
         self.progress_bar = None  # wired to sidebar progress bar by AppWindow
         self._worker = None
         self._apply_worker = None
-        self._pending_adata = None
         self._report = None
         self._lookup_data = None
         self._locus_groups = None
@@ -213,7 +212,6 @@ class GeneNamesTab(SidebarPage):
                 w.wait(2000)
         self._worker = None
         self._apply_worker = None
-        self._pending_adata = None
         self._report = None
         self._lookup_data = None
         self._locus_groups = None
@@ -581,7 +579,6 @@ class GeneNamesTab(SidebarPage):
             return
         self._harmonised = False
         self._report = None
-        self._pending_adata = None
         self._last_adata_id = None
         self._table.setRowCount(0)
         self._set_status("")
@@ -806,7 +803,6 @@ class GeneNamesTab(SidebarPage):
                 entries = [e for e in entries
                            if e['reason'] == self._chip_filter]
 
-        self._all_entries = entries
         df = pd.DataFrame({
             'old': [e['old'] for e in entries],
             'new': [e['new'] for e in entries],

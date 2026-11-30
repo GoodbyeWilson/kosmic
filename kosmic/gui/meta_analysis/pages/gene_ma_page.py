@@ -2509,7 +2509,7 @@ class GeneMAPage(SidebarTabbedPage):
                 "Select at least one pooling method.")
             return
         de_method_key = self._current_de_method_key()
-        n_loaded, n_total_found, missing = (
+        n_loaded, _, missing = (
             self._reload_datasets_for_de_method(de_method_key))
         self.log_message.emit(
             f"Hypothesis: DE method = {de_method_key}; reloaded "

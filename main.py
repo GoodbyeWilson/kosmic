@@ -112,20 +112,12 @@ class AppWindow(QMainWindow):
         self._splash_status_cb = splash_status_cb
         self.settings = QSettings("KOSMIC", "KOSMIC")
         self._is_dark = get_current_mode() == ThemeMode.DARK
-        self._scrna_loaded = False
-        self._de_loaded = False
-        self._figures_loaded = False
-        self._meta_loaded = False
-        self._comparison_loaded = False
-        self._project_loaded = False
-        self._home_loaded = False
         self._scrna_workspace = None
         self._de_workspace = None
         self._figures_workspace = None
         self._meta_workspace = None
         self._comparison_workspace = None
         self._project_workspace = None
-        self._home_workspace = None
 
         self.current_project_dir: Path | None = None
         self.current_accession: str | None = None
@@ -260,7 +252,7 @@ class AppWindow(QMainWindow):
         # Build every workspace eagerly during startup. Each nav-rail
         # click is then just a stack-page swap (no per-click build hang).
         # The splash's set_status callback (if any) shows progress.
-        for mode_key, (_, label, _, loader, _) in self._MODE_DISPATCH.items():
+        for mode_key, (_, label, loader, _) in self._MODE_DISPATCH.items():
             self._splash_status(f"Building {label}...")
             getattr(self, loader)()
 
@@ -468,22 +460,22 @@ class AppWindow(QMainWindow):
         self._plot_settings_dlg.raise_()
         self._plot_settings_dlg.activateWindow()
 
-    # Mode registry: stack page index, log label, "is this workspace
-    # built yet" attr name, loader method name, activator method name.
+    # Mode registry: stack page index, log label, loader method name,
+    # activator method name.
     _MODE_DISPATCH: ClassVar[dict[str, tuple]] = {
-        "home":    (PAGE_HOME,    "Home", "_home_loaded",
+        "home":    (PAGE_HOME,    "Home",
                     "_load_home_mode", "_activate_home"),
-        "project": (PAGE_PROJECT, "Project", "_project_loaded",
+        "project": (PAGE_PROJECT, "Project",
                     "_load_project_mode", "_activate_project"),
-        "scrna":   (PAGE_SCRNA,   "sc/snRNA-seq Analysis", "_scrna_loaded",
+        "scrna":   (PAGE_SCRNA,   "sc/snRNA-seq Analysis",
                     "_load_scrna_mode", "_activate_scrna"),
-        "de":      (PAGE_DE,      "Differential Expression", "_de_loaded",
+        "de":      (PAGE_DE,      "Differential Expression",
                     "_load_de_mode", "_activate_de"),
-        "figures": (PAGE_FIGURES, "Figure Export", "_figures_loaded",
+        "figures": (PAGE_FIGURES, "Figure Export",
                     "_load_figures_mode", "_activate_figures"),
-        "meta":    (PAGE_META,    "Meta-Analysis", "_meta_loaded",
+        "meta":    (PAGE_META,    "Meta-Analysis",
                     "_load_meta_mode", "_activate_meta"),
-        "compare": (PAGE_COMPARISON, "Methods Comparison", "_comparison_loaded",
+        "compare": (PAGE_COMPARISON, "Methods Comparison",
                     "_load_comparison_mode", "_activate_comparison"),
     }
 
@@ -528,7 +520,7 @@ class AppWindow(QMainWindow):
                 self._on_mode_selected("project")
                 return
 
-        page_index, label, loaded_attr, loader, activator = spec
+        page_index, label, _loader, activator = spec
 
         self._nav_rail.set_active(mode)
         with contextlib.suppress(TypeError):
@@ -836,7 +828,7 @@ class AppWindow(QMainWindow):
     def _load_scrna_mode(self):
         from kosmic.gui.scrna.workspace import ScRNAWorkspace
 
-        workspace = ScRNAWorkspace(embedded=True)
+        workspace = ScRNAWorkspace()
         self._scrna_workspace = workspace
         self._connect_workspace_signals(workspace, wire_log_message=False)
         workspace.step_completed.connect(self._refresh_sidebar_status)
@@ -856,7 +848,6 @@ class AppWindow(QMainWindow):
         workspace.inspect_tab.log_message.connect(self._output_panel.log)
 
         self._swap_placeholder_into_stack("scrna", workspace)
-        self._scrna_loaded = True
 
         # Project workspace already loaded and may have auto-reopened a
         # project; catch this workspace up to the active study.
@@ -896,7 +887,6 @@ class AppWindow(QMainWindow):
                 f"Differential Expression module could not be loaded:\n{e}")
 
         self._swap_placeholder_into_stack("de", workspace)
-        self._de_loaded = True
 
     def _load_figures_mode(self):
         try:
@@ -916,7 +906,6 @@ class AppWindow(QMainWindow):
                 f"Figure Export module could not be loaded:\n{e}")
 
         self._swap_placeholder_into_stack("figures", workspace)
-        self._figures_loaded = True
 
     def _open_combine_dialog(self) -> None:
         """Open the Combine modal from the Project workspace."""
@@ -1050,7 +1039,6 @@ class AppWindow(QMainWindow):
                 f"Meta-Analysis module could not be loaded:\n{e}")
 
         self._swap_placeholder_into_stack("meta", page)
-        self._meta_loaded = True
 
     def _load_comparison_mode(self):
         try:
@@ -1069,7 +1057,6 @@ class AppWindow(QMainWindow):
                 f"Methods Comparison module could not be loaded:\n{e}")
 
         self._swap_placeholder_into_stack("compare", page)
-        self._comparison_loaded = True
 
     def _sync_comparison_to_active_project(self, project_path):
         """Retarget the Methods Comparison workspace when the project changes."""
@@ -1089,12 +1076,10 @@ class AppWindow(QMainWindow):
             workspace = HomeWorkspace()
             workspace.tutorial_clicked.connect(self._start_tutorial)
             workspace.help_clicked.connect(self._open_help)
-            self._home_workspace = workspace
         except Exception as e:
             workspace = self._build_error_page(
                 f"Home workspace could not be loaded:\n{e}")
         self._swap_placeholder_into_stack("home", workspace)
-        self._home_loaded = True
 
     def _activate_home(self):
         self._stack.setCurrentIndex(PAGE_HOME)
@@ -1144,7 +1129,6 @@ class AppWindow(QMainWindow):
                 f"Project workspace could not be loaded:\n{e}")
 
         self._swap_placeholder_into_stack("project", workspace)
-        self._project_loaded = True
 
     def _activate_project(self):
         ws = self._project_workspace
@@ -1576,8 +1560,6 @@ class AppWindow(QMainWindow):
         super().keyPressEvent(event)
 
     def _start_tutorial(self):
-        if not self._scrna_loaded:
-            self._on_mode_selected("scrna")
         if self._scrna_workspace is not None:
             self._stack.setCurrentIndex(PAGE_SCRNA)
             self._scrna_workspace.start_tutorial()

@@ -141,7 +141,6 @@ class PathwayExplorer(SimplePage):
         super().__init__(parent)
         self._workspace = workspace
         self._context = context   # 'de' or 'meta'
-        self._current_name = ""
         self._current_pathways = {}
         self._var_names = None
         self._species = 'human'   # detected when set_var_names is called
@@ -254,7 +253,6 @@ class PathwayExplorer(SimplePage):
         # Harmonise gene names to current HGNC symbols
         pathways, n_renamed = self._harmonise_gene_set(pathways)
 
-        self._current_name = name
         self._current_pathways = dict(pathways)
 
         # Update header

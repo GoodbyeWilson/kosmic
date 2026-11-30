@@ -164,8 +164,6 @@ def style_pg_plot(plot_widget, title: str = '', left_label: str = '',
     # Title colour and size for future setTitle calls
     plot_widget.getPlotItem().titleLabel.opts['color'] = fg
     plot_widget.getPlotItem().titleLabel.opts['size'] = title_size
-    # Store label size for future setLabel calls
-    plot_widget._kosmic_label_size = label_size
 
 
 def style_mpl_plot(fig, ax, title: str = '', left_label: str = '',
