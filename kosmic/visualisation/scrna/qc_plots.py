@@ -18,9 +18,10 @@ import pandas as pd
 def _apply_theme(fig, axes, dark_mode: bool):
     """Apply dark/light theme colors to figure and axes."""
     if dark_mode:
-        bg = "#1e1e1e"
-        fg = "#cccccc"
-        grid = "#333333"
+        # The app's dark plot_bg / plot_fg / divider (gui.shared.theme).
+        bg = "#1b1e23"
+        fg = "#d3d7dd"
+        grid = "#2a2f36"
     else:
         bg = "#ffffff"
         fg = "#333333"

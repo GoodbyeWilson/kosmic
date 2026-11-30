@@ -19,22 +19,21 @@ class ThemeMode(Enum):
 # Color palettes
 
 DARK_COLORS = {
-    # Backgrounds
-    'bg_primary': '#1e1e1e',
-    'bg_secondary': '#252526',
-    'bg_tertiary': '#2d2d30',
-    'bg_hover': '#2a2d2e',
-    'bg_active': '#37373d',
-    # Recessed, not raised: at #3c3c3c inputs read as grey slabs
-    # against the #252526 chrome, 20% lighter than every other dark
-    # surface. Sitting at bg_primary lets the border do the work.
-    'bg_input': '#1e1e1e',
-    'bg_card': '#2d2d30',
+    # Backgrounds: slate, a little blue in the greys (ADR-020 section 4).
+    'bg_primary': '#1b1e23',
+    'bg_secondary': '#22262c',
+    'bg_tertiary': '#2a2f36',
+    'bg_hover': '#2c3139',
+    'bg_active': '#353b44',
+    # Recessed, not raised: inputs sit at bg_primary against the
+    # bg_secondary chrome, so the border does the work.
+    'bg_input': '#1b1e23',
+    'bg_card': '#2a2f36',
 
     # Foregrounds
-    'fg_primary': '#cccccc',
-    'fg_secondary': '#858585',
-    'fg_tertiary': '#6a6a6a',
+    'fg_primary': '#d3d7dd',
+    'fg_secondary': '#8b929b',
+    'fg_tertiary': '#6b727b',
     'fg_inverse': '#ffffff',
 
     # Accents
@@ -48,10 +47,10 @@ DARK_COLORS = {
     'error': '#f48771',
     'info': '#4fc1ff',
 
-    # Borders
-    'border': '#3e3e42',
+    # Borders: quieter than the old #3e3e42 on #252526.
+    'border': '#353b44',
     'border_focus': '#007acc',
-    'divider': '#2b2b2b',
+    'divider': '#2a2f36',
 
     # Plot colors (semantic, used across all charts)
     'plot_upregulated': '#e05252',
@@ -59,8 +58,8 @@ DARK_COLORS = {
     'plot_insignificant': '#666666',
     'plot_control': '#4A9BD9',
     'plot_disease': '#D95A5A',
-    'plot_bg': '#1e1e1e',
-    'plot_fg': '#cccccc',
+    'plot_bg': '#1b1e23',
+    'plot_fg': '#d3d7dd',
     'plot_dot': 'rgba(255, 255, 255, 180)',
 }
 
