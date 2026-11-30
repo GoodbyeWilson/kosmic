@@ -4,35 +4,12 @@ Benchmarking scripts for KOSMIC's meta-analysis pooling methods.
 
 ## Scripts
 
-### `compare_gene_methods.py`
-Full benchmark of all 13 pooling methods (slow methods included).
-Uses simulated scRNA-seq data with known ground truth.
-
-```bash
-conda activate kirk
-python scripts/compare_gene_methods.py
-```
-
-### `compare_top_methods.py`
-Reduced benchmark of 4 top methods using the original (non-vectorized) code.
-Useful for validating that fast versions produce the same results.
-
-```bash
-python scripts/compare_top_methods.py
-```
-
-### `compare_top_methods_fast.py`
-Fast benchmark using vectorized numpy + parallel permutations.
-Runs 8 methods in seconds. Optionally runs case-control permutation
-(gold standard, takes hours).
-
-```bash
-# Fast methods only (seconds/minutes)
-python scripts/compare_top_methods_fast.py
-
-# Include case-control permutation (hours)
-python scripts/compare_top_methods_fast.py --cc
-```
+The gene-method benchmarks (`compare_gene_methods.py`,
+`compare_top_methods*.py`, `compare_de_methods.py`, `sweep_k_tau.py` and
+their `simulation_benchmark.py` harness) were removed on 2026-11-30: they
+compared pooling methods KOSMIC no longer has (DL, Fisher, gwOP and
+others). The methods are compared on real data in the Methods Comparison
+workspace.
 
 ## Documentation
 
