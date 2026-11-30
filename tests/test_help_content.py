@@ -96,6 +96,7 @@ def test_project_help_is_the_project_overview():
     assert ws.help_id == "project/index"
     seen = []
     ws.help_requested.connect(seen.append)
-    ws._stages.stage_clicked.emit(2)              # each stage links to its page
-    assert seen == [STAGES[2][1]] == ["project/atlas"]
+    ws._show_step(3)                              # each step links to its page
+    ws._step_help_btn.click()
+    assert seen == [STAGES[3][1]] == ["project/atlas"]
     ws.deleteLater()

@@ -26,22 +26,23 @@ def _row(kind="study", raw=False, processed=False, de=False, pb=False,
 # Stage rules
 # ---------------------------------------------------------------------------
 
-def test_five_stages_declared_the_atlas_optional():
+def test_six_steps_declared_the_atlas_optional():
     assert [name for name, _ in STAGES] == [
-        "Add studies", "Import data", "Shared atlas", "Study analysis", "Review"]
+        "Project", "Studies", "Data", "Shared atlas", "Study analysis", "Review"]
     assert OPTIONAL_STAGES == {STAGE_ATLAS}
 
 
 def test_no_project_completes_nothing():
     p = project_progress(None)
-    assert p.complete == (False,) * 5
+    assert p.complete == (False,) * 6
     assert p.status[1] == "warning"
     assert next_action(p) is None
 
 
-def test_open_empty_project_completes_nothing_and_asks_for_studies():
+def test_open_empty_project_completes_only_the_project_step():
     p = project_progress({})
-    assert p.complete == (False,) * 5
+    assert p.complete == (True,) + (False,) * 5
+    assert p.current_stage == STAGE_STUDIES
     assert "add at least 2" in p.status[0]
     assert next_action(p).key == "add_study"
 
@@ -114,7 +115,8 @@ def test_every_study_analysed_completes_the_analysis_stage():
     rows = {"A": _row(processed=True, de=True, pb=True),
             "B": _row(processed=True, de=True, pb=True)}
     p = project_progress(rows)
-    assert p.complete == (True, True, False, True, True)
+    assert p.complete == (True, True, True, False, True, True)
+    assert p.current_stage is None                   # the atlas is optional
 
 
 # ---------------------------------------------------------------------------
@@ -224,31 +226,58 @@ def test_workspace_without_a_project_is_the_welcome_page(qapp):
     assert ws.WORKFLOW_STEPS == () and ws.help_id == "project/index"
     assert ws.compute_sidebar_status()[1] == "warning"
     assert ws._content_stack.currentIndex() == ws._CONTENT_WELCOME
-    assert ws._page.page_header.isHidden() and ws._stages.isHidden()
+    assert ws._page.page_header.isHidden() and ws._stage_wrap.isHidden()
     assert ws._page.action_bar.isHidden()
     ws.deleteLater()
 
 
-def test_one_page_shows_the_project(qapp, project):
+def _card_states(ws):
+    return [c.state for c in ws._stages._cards]
+
+
+def test_one_page_shows_the_project_on_its_first_step_not_done(qapp, project):
     from kosmic.gui.project.workspace import ProjectWorkspace
     ws = ProjectWorkspace()
     ws.show_project(project, None)
     assert ws._content_stack.currentIndex() == ws._CONTENT_STUDIES
-    assert not ws._page.page_header.isHidden()
     assert ws._page.page_header.title.text() == "Project setup"
-    # Two studies, neither processed: studies done, data not.
-    assert ws._stages._done == [True, False, False, False, False]
+    # Two studies, neither processed: project and studies done, data next.
+    assert _card_states(ws) == ["done", "done", "current", "todo", "todo", "todo"]
+    assert ws._stages.selected() == STAGE_DATA
+    assert ws._step_kicker.text() == "STEP 3 OF 6" and ws._step_title.text() == "Data"
+    assert ws._step_status[STAGE_DATA].text() == "Without data: GSE1, GSE2."
     # The atlas is not a row; the subset follows its study.
     assert _rows(ws) == ["GSE1", "GSE2", "GSE2_ECs"]
     assert "subset of GSE2" in ws._study_table.item(2, 0).text()
-    assert ws._studies_count.text() == "2 independent studies"
-    # The next action names the first study without data.
+    assert ws._studies_title.text() == "Studies (3)"
+    # The foot names the next action.
     assert ws._next_btn.text() == "Add data to GSE1" and not ws._next_btn.isHidden()
     assert ws._page.action_bar.continue_btn.isHidden()   # nothing ready yet
     ws.deleteLater()
 
 
-def test_the_context_panel_follows_the_selected_study(qapp, project):
+def test_each_step_shows_its_guidance_and_actions(qapp, project):
+    from kosmic.gui.project.workspace import ProjectWorkspace
+    ws = ProjectWorkspace()
+    ws.show_project(project, None)
+    for i, (name, _help) in enumerate(STAGES):
+        ws._stages._cards[i].clicked.emit()
+        assert ws._stages.selected() == i
+        assert ws._step_pages.currentIndex() == i
+        assert ws._step_title.text().startswith(name)
+    assert ws._step_title.text() == "Review"
+    assert not ws._step_meta_btn.isEnabled()         # nothing ready
+    helped = []
+    ws.help_requested.connect(helped.append)
+    ws._step_help_btn.click()
+    assert helped == ["project/review"]
+    # A refresh of the same project keeps the step the user chose.
+    ws.show_project(project, None)
+    assert ws._stages.selected() == STAGE_REVIEW
+    ws.deleteLater()
+
+
+def test_the_study_card_follows_the_selected_study(qapp, project):
     from kosmic.gui.project.workspace import ProjectWorkspace
     ws = ProjectWorkspace()
     ws.show_project(project, None)
@@ -258,10 +287,12 @@ def test_the_context_panel_follows_the_selected_study(qapp, project):
     ws.open_in_requested.connect(lambda a, m: opened.append((a, m)))
     ws._select_study_row("GSE2_ECs")
     assert ws._details_kind.text() == "Subset of GSE2"
+    assert ws._step_import_btn.text() == "Import data into GSE2_ECs"
     ws._emit_import("h5ad")
     ws._samples_btn.click()
     assert got == [("GSE2_ECs", "h5ad")]
     assert opened == [("GSE2_ECs", "inspect")]
+    assert ws._study_steps._rows["data"][1].property("done") is False   # no data yet
     ws.deleteLater()
 
 
@@ -283,7 +314,7 @@ def test_show_empty_returns_to_welcome(qapp, project):
     ws.show_project(project, None)
     ws.show_empty()
     assert ws._content_stack.currentIndex() == ws._CONTENT_WELCOME
-    assert ws._stages.isHidden() and ws._page.action_bar.isHidden()
+    assert ws._stage_wrap.isHidden() and ws._page.action_bar.isHidden()
     ws.deleteLater()
 
 

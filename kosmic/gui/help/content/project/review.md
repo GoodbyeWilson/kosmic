@@ -26,18 +26,18 @@ The chips above the table — *All*, *Without data*, *Not analysed*,
 *Ready* — show one group at a time, with counts. They only narrow the
 table: *Ready (5)* means five rows.
 
-## The Next step box
+## What each study needs
 
-Select a row and the study panel's **Next step** box says what it needs,
-in order:
+Select a row and the **Status** on the study card's Overview says what it
+needs, in order:
 
 | Status | Do next |
 |---|---|
-| No data | Add data |
-| Raw only | Open in scRNA → Load Data, to convert |
-| Not configured | Samples and conditions: set sample, condition and roles |
-| Processed | Open in DE and run differential expression |
-| Ready for meta-analysis | Include in Meta-Analysis |
+| No data | Add data (Data step) |
+| Raw only: convert in scRNA Load Data | Open it in single-cell analysis, Load Data |
+| Samples and conditions not set | *Samples and conditions*: set sample, condition and roles |
+| Needs DE and pseudobulk | Open it in differential expression and run Gene DE |
+| Ready for meta-analysis | Nothing: it is offered in Meta-analysis |
 
 The shared atlas is never "ready": it exists to be annotated, not
 pooled, so it is not a row of the table.
@@ -54,9 +54,10 @@ The parent studies can sit at Processed indefinitely; that is normal.
 
 ## Continue to Meta-analysis
 
-Shown in the action bar once two or more rows are ready. It opens the
+In the Review step and at the foot of the page, once two or more rows
+are ready. It opens the
 Meta-Analysis workspace on this project; Select Studies there offers
 every study with DE results, and you choose which to pool.
 
-The header's chip and the status line at the bottom left say the same
-thing in one line — `4 of 9 ready for meta-analysis`.
+The workflow's summary at the right of the steps and the status line at
+the bottom left say the same thing in one line — `4 of 9 ready for meta-analysis`.

@@ -85,6 +85,7 @@ nav:
       - Add studies: project/studies.md
       - Import data: project/data.md
       - Shared atlas: project/atlas.md
+      - Study analysis: project/analysis.md
       - Review: project/review.md
   - scRNA Analysis:
       - scrna/index.md

@@ -24,15 +24,18 @@ from pathlib import Path
 from kosmic import provenance
 from kosmic.paths import MASTER_ACCESSION, processed_data_dir
 
-STAGE_STUDIES, STAGE_DATA, STAGE_ATLAS, STAGE_ANALYSIS, STAGE_REVIEW = range(5)
+(STAGE_PROJECT, STAGE_STUDIES, STAGE_DATA, STAGE_ATLAS, STAGE_ANALYSIS,
+ STAGE_REVIEW) = range(6)
 
-# (name, help page) for the stage indicator, in order. The atlas is
-# optional, so it never holds up the stages after it.
+# (name, help page) for the Project page's workflow, in order. Each step
+# has its own guidance and actions on the page. The atlas is optional, so it
+# never holds up the steps after it.
 STAGES = (
-    ("Add studies", "project/studies"),
-    ("Import data", "project/data"),
+    ("Project", "project/project"),
+    ("Studies", "project/studies"),
+    ("Data", "project/data"),
     ("Shared atlas", "project/atlas"),
-    ("Study analysis", "project/review"),
+    ("Study analysis", "project/analysis"),
     ("Review", "project/review"),
 )
 OPTIONAL_STAGES = frozenset({STAGE_ATLAS})
@@ -83,7 +86,14 @@ class ProjectProgress:
     has_atlas: bool = False
     atlas: AtlasFacts = field(default_factory=AtlasFacts)
     n_ready: int = 0              # rows with DE results + pseudobulk
-    complete: tuple[bool, bool, bool, bool, bool] = (False,) * 5
+    complete: tuple[bool, ...] = (False,) * 6
+
+    @property
+    def current_stage(self) -> int | None:
+        """The first stage not done, skipping the optional atlas; None
+        when every required stage is done."""
+        return next((i for i, done in enumerate(self.complete)
+                     if not done and i not in OPTIONAL_STAGES), None)
 
     @property
     def status(self) -> tuple[str, str]:
@@ -137,11 +147,12 @@ def project_progress(rows: dict[str, dict] | None,
     n_studies = len(studies)
     has_data = n_studies >= 1 and not missing
     complete = (
+        True,                             # a project is open
         n_studies >= MIN_STUDIES,
-        has_data,
+        has_data,                         # every study has a processed dataset
         has_atlas,
-        has_data and not not_analysed,
-        ready >= MIN_STUDIES,
+        has_data and not not_analysed,    # every study has DE + pseudobulk
+        ready >= MIN_STUDIES,             # enough to pool
     )
     return ProjectProgress(
         project_open=True,

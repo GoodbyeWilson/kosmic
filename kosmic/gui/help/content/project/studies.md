@@ -5,7 +5,7 @@ data comes next.
 
 ## Adding studies
 
-**Add study**, above the studies table, asks for accession IDs — paste several at once, one per
+**Add study**, in the Studies step, asks for accession IDs — paste several at once, one per
 line or separated by commas. Each becomes a folder with the standard
 layout (`raw_data/`, `processed_data/`, `results/`) and appears as a
 row in the table with nothing ticked.
@@ -20,14 +20,15 @@ Adding a study fetches nothing. It is a promise that data will follow.
 
 ## Two is the floor
 
-A meta-analysis pools studies, so the stage is ticked at two. In
+A meta-analysis pools studies, so the step is ticked at two. In
 practice more is better: with two studies the random-effects model
 cannot estimate heterogeneity well, and every pooling method behaves
 the same. Five or more is where the method choice starts to matter.
 
 ## Removing a study
 
-**Remove…** in the study panel deletes the selected study's folder and
+**Remove selected study…** in the Studies step (or *More › Remove study*
+in the study card) deletes the selected study's folder and
 everything in it — data, results, figures. A confirmation is requested first; there is no undo. If
 you might want it back, move the folder out of the project instead.
 

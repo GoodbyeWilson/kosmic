@@ -1,65 +1,154 @@
-# A compact horizontal row of stages, each ticked when done (ADR-020
-# section 5): the Project page's guide through setting up a project, in
-# place of five pages that showed the same table.
+# The steps of a multi-step job as a row of cards (ADR-020 section 5): the
+# Project page's workflow. Each card has a numbered badge (a tick once done,
+# blue for the next step to do) and the step's name. Clicking a step
+# selects it, outlined, and the page shows that step's guidance and
+# actions. A summary at the right says where the job stands.
 from __future__ import annotations
 
 from typing import Optional, Sequence
 
-from PyQt6.QtCore import QSize, Qt, pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QCursor
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QWidget
+from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from kosmic.gui.shared import tokens as T
 from kosmic.gui.shared.icon_provider import make_icon
 from kosmic.gui.shared.theme import get_color
 
+_BADGE = 32
 
-class StageIndicator(QWidget):
-    """Stages in a row: a tick or an open circle, the name, and
-    "(optional)" where it applies. Clicking a stage emits its index."""
+
+def _repolish(widget: QWidget) -> None:
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
+
+
+class _StageCard(QFrame):
+    clicked = pyqtSignal()
+
+    def __init__(self, number: int, title: str):
+        super().__init__()
+        self.setProperty("role", "stage_card")
+        self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.number = number
+        row = QHBoxLayout(self)
+        row.setContentsMargins(T.SPACE_MD, T.SPACE_SM, T.SPACE_LG, T.SPACE_SM)
+        row.setSpacing(T.SPACE_MD)
+        self.badge = QLabel(str(number))
+        self.badge.setProperty("role", "stage_badge")
+        self.badge.setFixedSize(_BADGE, _BADGE)
+        self.badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        row.addWidget(self.badge)
+        self.title = QLabel(title)
+        self.title.setProperty("role", "stage_title")
+        row.addWidget(self.title)
+        self.state = ""
+        self.setProperty("selected", False)
+
+    def set_state(self, state: str) -> None:
+        """'done', 'current' or 'todo'."""
+        self.state = state
+        for w in (self, self.badge, self.title):
+            w.setProperty("state", state)
+            _repolish(w)
+        if state == "done":
+            self.badge.setPixmap(make_icon("check", get_color('fg_inverse'), 18).pixmap(18, 18))
+        else:
+            self.badge.clear()
+            self.badge.setText(str(self.number))
+        self.setToolTip(("Done. " if state == "done" else "")
+                        + "Show this step's guidance and actions.")
+
+    def set_selected(self, selected: bool) -> None:
+        self.setProperty("selected", selected)
+        _repolish(self)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(event)
+
+
+class StageIndicator(QFrame):
+    """Step cards in a row, arrows between them, a summary at the right.
+    Clicking a step selects it and emits its index."""
 
     stage_clicked = pyqtSignal(int)
 
-    def __init__(self, stages: Sequence[str], optional=(), parent: Optional[QWidget] = None):
+    def __init__(self, stages: Sequence[str], parent: Optional[QWidget] = None):
         super().__init__(parent)
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setProperty("role", "stage_indicator")
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         row = QHBoxLayout(self)
-        row.setContentsMargins(T.SPACE_LG, T.SPACE_SM, T.SPACE_LG, T.SPACE_SM)
-        row.setSpacing(T.SPACE_XS)
-        self._buttons: list[QPushButton] = []
-        self._done: list[bool] = [False] * len(stages)
-        for i, name in enumerate(stages):
+        row.setContentsMargins(T.SPACE_SM, T.SPACE_SM, T.SPACE_LG, T.SPACE_SM)
+        row.setSpacing(T.SPACE_SM)
+        self._cards: list[_StageCard] = []
+        self._arrows: list[QLabel] = []
+        for i, title in enumerate(stages):
             if i:
-                line = QLabel()
-                line.setProperty("role", "stage_link")
-                line.setFixedSize(T.SPACE_XL, 1)
-                row.addWidget(line, 0, Qt.AlignmentFlag.AlignVCenter)
-            text = f"{name} (optional)" if i in optional else name
-            btn = QPushButton(text)
-            btn.setProperty("role", "stage_step")
-            btn.setFlat(True)
-            btn.setIconSize(QSize(16, 16))
-            btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-            btn.clicked.connect(lambda _c=False, k=i: self.stage_clicked.emit(k))
-            row.addWidget(btn)
-            self._buttons.append(btn)
+                arrow = QLabel()
+                arrow.setFixedWidth(28)
+                arrow.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                row.addWidget(arrow)
+                self._arrows.append(arrow)
+            card = _StageCard(i + 1, title)
+            card.clicked.connect(lambda k=i: self._on_clicked(k))
+            row.addWidget(card)
+            self._cards.append(card)
         row.addStretch(1)
-        self._refresh()
 
-    def set_done(self, done: Sequence[bool]) -> None:
-        self._done = list(done)[:len(self._buttons)]
-        self._refresh()
+        divider = QFrame()
+        divider.setProperty("role", "stage_divider")
+        divider.setFixedWidth(1)
+        row.addWidget(divider)
+        row.addSpacing(T.SPACE_SM)
+        self._summary_icon = QLabel()
+        self._summary_icon.setFixedSize(36, 36)
+        row.addWidget(self._summary_icon)
+        summary = QVBoxLayout()
+        summary.setSpacing(0)
+        self._summary_title = QLabel("")
+        self._summary_title.setProperty("role", "stage_summary_title")
+        summary.addWidget(self._summary_title)
+        self._summary_detail = QLabel("")
+        self._summary_detail.setProperty("role", "stage_detail")
+        summary.addWidget(self._summary_detail)
+        row.addLayout(summary)
+        self._ok = False
+        self.set_state([False] * len(self._cards), 0)
+        self.refresh_theme()
 
-    def _refresh(self) -> None:
-        for btn, done in zip(self._buttons, self._done):
-            btn.setIcon(make_icon("circle-check" if done else "circle",
-                                  get_color('success' if done else 'fg_tertiary'), 16))
-            btn.setProperty("done", done)
-            btn.style().unpolish(btn)
-            btn.style().polish(btn)
-            btn.setToolTip(("Done. " if done else "") + "Open the help for this stage.")
+    def set_state(self, done: Sequence[bool], current: Optional[int]) -> None:
+        """Ticks for the done steps; 'current' is the next one to do."""
+        for i, card in enumerate(self._cards):
+            card.set_state("done" if done[i] else "current" if i == current else "todo")
+
+    def select(self, index: int) -> None:
+        for i, card in enumerate(self._cards):
+            card.set_selected(i == index)
+
+    def selected(self) -> int:
+        return next((i for i, c in enumerate(self._cards) if c.property("selected")), 0)
+
+    def _on_clicked(self, index: int) -> None:
+        self.select(index)
+        self.stage_clicked.emit(index)
+
+    def set_summary(self, title: str, detail: str, ok: bool) -> None:
+        self._ok = ok
+        self._summary_title.setText(title)
+        self._summary_title.setProperty("state", "ok" if ok else "todo")
+        _repolish(self._summary_title)
+        self._summary_detail.setText(detail)
+        self._refresh_summary_icon()
+
+    def _refresh_summary_icon(self) -> None:
+        name, colour = (("circle-check", 'success') if self._ok else ("info", 'accent_primary'))
+        self._summary_icon.setPixmap(make_icon(name, get_color(colour), 36).pixmap(36, 36))
 
     def refresh_theme(self) -> None:
-        self._refresh()
+        for arrow in self._arrows:
+            arrow.setPixmap(make_icon("arrow-right", get_color('fg_tertiary'), 18).pixmap(18, 18))
+        for card in self._cards:
+            card.set_state(card.state or "todo")
+        self._refresh_summary_icon()

@@ -95,7 +95,7 @@ def test_the_project_page_offers_open_in_figures(qapp):
     asked = []
     ws.open_in_requested.connect(lambda acc, mode: asked.append((acc, mode)))
     ws._details_accession = 'Chaffin'
-    button = next(b for b in ws.findChildren(SecondaryButton) if b.text() == "Open in Figures")
+    button = next(b for b in ws.findChildren(SecondaryButton) if b.text() == "Results and figures")
     button.click()
     assert asked == [('Chaffin', 'figures')]
     ws.deleteLater()

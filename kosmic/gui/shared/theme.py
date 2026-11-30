@@ -29,6 +29,11 @@ DARK_COLORS = {
     # bg_secondary chrome, so the border does the work.
     'bg_input': '#1b1e23',
     'bg_card': '#2a2f36',
+    # Buttons: their own fill and a visible border, so a button on a
+    # card (bg_card) still reads as a button.
+    'button_bg': '#363d47',
+    'button_hover': '#414955',
+    'button_border': '#4f5764',
 
     # Foregrounds
     'fg_primary': '#d3d7dd',
@@ -72,6 +77,9 @@ LIGHT_COLORS = {
     'bg_active': '#d4d4d4',
     'bg_input': '#ffffff',
     'bg_card': '#ffffff',
+    'button_bg': '#f3f4f6',
+    'button_hover': '#e6e8ec',
+    'button_border': '#aeb4bd',
 
     # Foregrounds
     'fg_primary': '#333333',
@@ -118,6 +126,14 @@ def get_color(key: str) -> str:
     """Return a single colour value for the current theme."""
     colors = DARK_COLORS if _current_mode == ThemeMode.DARK else LIGHT_COLORS
     return colors.get(key, '#000000')
+
+
+def tint(hex_colour: str, alpha: float) -> str:
+    """``rgba(...)`` of a '#rrggbb' colour at ``alpha``: a chip or highlight
+    that takes its hue from the palette."""
+    h = hex_colour.lstrip('#')
+    r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+    return f"rgba({r}, {g}, {b}, {round(alpha * 255)})"
 
 
 def get_colors() -> dict:
@@ -364,9 +380,9 @@ def get_stylesheet() -> str:
     /* === Buttons ========================================== */
 
     QPushButton {{
-        background-color: {c['bg_tertiary']};
+        background-color: {c['button_bg']};
         color: {c['fg_primary']};
-        border: 1px solid {c['border']};
+        border: 1px solid {c['button_border']};
         border-radius: {T.RADIUS_MD}px;
         padding: 0px {T.SPACE_MD}px;
         font-weight: 500;
@@ -389,7 +405,7 @@ def get_stylesheet() -> str:
     }}
 
     QPushButton:hover {{
-        background-color: {c['bg_active']};
+        background-color: {c['button_hover']};
         border-color: {c['accent_primary']};
     }}
 
@@ -854,17 +870,17 @@ def get_stylesheet() -> str:
     /* === Secondary / danger / tab buttons ========================== */
 
     QPushButton#secondary_button {{
-        background-color: {c['bg_tertiary']};
+        background-color: {c['button_bg']};
         color: {c['fg_primary']};
-        border: 1px solid {c['border']};
-        border-radius: {T.RADIUS_SM}px;
-        padding: 4px 20px;
-        font-size: 12px;
+        border: 1px solid {c['button_border']};
+        border-radius: {T.RADIUS_MD}px;
+        padding: 0px {T.SPACE_MD}px;
+        font-size: 13px;
     }}
 
     QPushButton#secondary_button:hover {{
-        background-color: {c['bg_active']};
-        border-color: {c['fg_tertiary']};
+        background-color: {c['button_hover']};
+        border-color: {c['accent_primary']};
     }}
 
     QPushButton#danger_button {{
@@ -1363,28 +1379,169 @@ def get_stylesheet() -> str:
         color: {c['fg_secondary']};
         background-color: transparent;
     }}
-    /* Project's stage indicator, under the page header. */
-    QWidget[role="stage_indicator"] {{
-        background-color: {c['bg_secondary']};
-        border-bottom: 1px solid {c['border']};
+    /* === Project page (ADR-020 section 5) ======================== */
+
+    /* Stage cards: numbered badge, title, one line; the current stage
+       outlined, done stages ticked. */
+    QFrame[role="stage_indicator"] {{
+        background-color: {c['bg_card']};
+        border: 1px solid {c['border']};
+        border-radius: {T.RADIUS_LG}px;
     }}
-    QLabel[role="stage_link"] {{
-        background-color: {c['border']};
-    }}
-    QPushButton[role="stage_step"] {{
+    QFrame[role="stage_indicator"] QLabel {{
         background: transparent;
-        border: none;
-        color: {c['fg_secondary']};
-        padding: {T.SPACE_XS}px {T.SPACE_SM}px;
-        text-align: left;
     }}
-    QPushButton[role="stage_step"][done="true"] {{
-        color: {c['fg_primary']};
+    QFrame[role="stage_card"] {{
+        background: transparent;
+        border: 1px solid transparent;
+        border-radius: {T.RADIUS_LG}px;
     }}
-    QPushButton[role="stage_step"]:hover {{
-        color: {c['fg_primary']};
+    QFrame[role="stage_card"]:hover {{
         background-color: {c['bg_hover']};
-        border-radius: {T.RADIUS_SM}px;
+    }}
+    QFrame[role="stage_card"][selected="true"] {{
+        border: 1px solid {c['accent_primary']};
+        background-color: {tint(c['accent_primary'], 0.12)};
+    }}
+    QFrame[role="stage_indicator"] QLabel[role="stage_badge"] {{
+        background-color: {c['bg_active']};
+        color: {c['fg_secondary']};
+        border-radius: 16px;
+        font-size: 14px;
+        font-weight: 700;
+    }}
+    QFrame[role="stage_indicator"] QLabel[role="stage_badge"][state="current"] {{
+        background-color: {c['accent_primary']};
+        color: {c['fg_inverse']};
+    }}
+    QFrame[role="stage_indicator"] QLabel[role="stage_badge"][state="done"] {{
+        background-color: {c['success']};
+    }}
+    QLabel[role="stage_title"] {{
+        font-size: 14px;
+        font-weight: 600;
+        color: {c['fg_secondary']};
+        background: transparent;
+    }}
+    QLabel[role="stage_title"][state="current"],
+    QLabel[role="stage_title"][state="done"] {{
+        color: {c['fg_primary']};
+    }}
+    QLabel[role="stage_detail"] {{
+        font-size: 12px;
+        color: {c['fg_secondary']};
+        background: transparent;
+    }}
+    QFrame[role="stage_divider"] {{
+        background-color: {c['border']};
+        border: none;
+    }}
+    QLabel[role="stage_summary_title"] {{
+        font-size: 15px;
+        font-weight: 700;
+        color: {c['accent_primary']};
+        background: transparent;
+    }}
+    QLabel[role="stage_summary_title"][state="ok"] {{
+        color: {c['success']};
+    }}
+
+    /* Cards: a title row, then their content. */
+    QLabel[role="card_title"] {{
+        font-size: 16px;
+        font-weight: 600;
+        color: {c['fg_primary']};
+        background: transparent;
+    }}
+    QLabel[role="card_heading"] {{
+        font-size: 21px;
+        font-weight: 600;
+        color: {c['fg_primary']};
+        background: transparent;
+    }}
+    QLabel[role="card_subtitle"] {{
+        font-size: 13px;
+        font-weight: 600;
+        color: {c['fg_primary']};
+        background: transparent;
+    }}
+    QLabel[role="section_heading"] {{
+        font-size: 21px;
+        font-weight: 600;
+        color: {c['fg_primary']};
+        background: transparent;
+    }}
+    QLabel[role="checklist_item"] {{
+        font-size: 13px;
+        color: {c['fg_secondary']};
+        background: transparent;
+    }}
+    QLabel[role="checklist_item"][done="true"] {{
+        color: {c['fg_primary']};
+    }}
+    QLabel[role="foot_title"] {{
+        font-size: 15px;
+        font-weight: 600;
+        color: {c['fg_primary']};
+        background: transparent;
+    }}
+
+    /* The selected workflow step's guidance. */
+    QLabel[role="step_kicker"] {{
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 1px;
+        color: {c['accent_primary']};
+        background: transparent;
+    }}
+    QLabel[role="step_status"] {{
+        font-size: 13px;
+        font-weight: 600;
+        color: {c['warning']};
+        background: transparent;
+    }}
+    QLabel[role="step_status"][done="true"] {{
+        color: {c['success']};
+    }}
+
+    /* Small filled status chips (the Status column, card badges). */
+    QLabel[role="cell_chip"],
+    QFrame#info_panel QLabel[role="cell_chip"] {{
+        border-radius: 10px;
+        padding: 2px 10px;
+        font-size: 12px;
+        font-weight: 600;
+        background-color: {c['bg_active']};
+        color: {c['fg_secondary']};
+    }}
+    QLabel[role="cell_chip"][state="active"],
+    QFrame#info_panel QLabel[role="cell_chip"][state="active"] {{
+        background-color: {c['accent_primary']};
+        color: {c['fg_inverse']};
+    }}
+    QLabel[role="cell_chip"][state="ready"],
+    QFrame#info_panel QLabel[role="cell_chip"][state="ready"] {{
+        background-color: {tint(c['success'], 0.22)};
+        color: {c['success']};
+    }}
+    QLabel[role="cell_chip"][state="attention"],
+    QFrame#info_panel QLabel[role="cell_chip"][state="attention"] {{
+        background-color: {tint(c['warning'], 0.22)};
+        color: {c['warning']};
+    }}
+
+    /* A card's actions: left-aligned, icon first; '...' buttons icon only. */
+    QPushButton#secondary_button[action_row="true"] {{
+        text-align: left;
+        padding-left: {T.SPACE_MD}px;
+    }}
+    QPushButton#secondary_button[action_row="true"]::menu-indicator,
+    QPushButton#secondary_button[icon_only="true"]::menu-indicator {{
+        image: none;
+        width: 0px;
+    }}
+    QPushButton#secondary_button[icon_only="true"] {{
+        padding: 0px;
     }}
 
     QWidget[role="action_bar"] {{
