@@ -257,7 +257,9 @@ Each stage is its own pull request. No analysis code changes. Tests pass at
 each stage, and each page is checked in the running app.
 
 0. **Tokens and theme clean-up.** `tokens.py`; remove the unused roles; add
-   the two missing ones; one table style; flat tabs.
+   the two missing ones; one table style; flat tabs; the slate palette.
+   Done in #128, except the named type roles: font sizes are still the
+   ladder in `theme.py`, written per rule.
 1. **Components.** `PageHeader`, `PageActionBar`, the four step states on
    `StatusChip`, the dataset context in the workflow sidebar; the header /
    action bar slots in the page bases. Each lands with a user, so none is
