@@ -608,7 +608,7 @@ class AppWindow(QMainWindow):
 
     def _activate_meta(self):
         ws = self._meta_workspace
-        steps = ws.steps_for_mode(ws.consensus_mode) if ws else []
+        steps = ws.STEPS if ws else []
         if not self._activate_workspace_common(
                 PAGE_META, ws, steps,
                 on_step_clicked=self._on_meta_step_clicked):
@@ -741,20 +741,6 @@ class AppWindow(QMainWindow):
         if self._meta_workspace is not None:
             self._meta_workspace.switch_page(index)
             self._explorer.set_active_step(index)
-
-    def _on_meta_mode_changed(self, mode: str):
-        ws = self._meta_workspace
-        if ws is None:
-            return
-        self._explorer.set_workflow_steps(ws.steps_for_mode(mode))
-        # Re-mark completed steps so ticks survive the rebuild.
-        for i, done in ws.iter_completed_steps():
-            if done:
-                self._explorer.set_step_complete(i)
-        # Mode selection always lands on sidebar index 3 (the first
-        # post-mode step). The workspace's switch_page(3) fires after
-        # this signal, so we can't reverse-lookup yet.
-        self._explorer.set_active_step(3)
 
     def _connect_workspace_signals(
         self,
@@ -1025,7 +1011,6 @@ class AppWindow(QMainWindow):
             self._connect_workspace_signals(
                 workspace, progress_bar=self._explorer.progress_panel.progress_bar)
             workspace.data_status.connect(self._explorer.update_data_status)
-            workspace.mode_changed.connect(self._on_meta_mode_changed)
             workspace.tab_changed.connect(self._explorer.set_active_step)
             self._meta_workspace = workspace
             self.project_changed.connect(self._sync_meta_to_active_project)
