@@ -218,10 +218,10 @@ def test_figure_export_reads_each_runs_own_gsea(tmp_path):
     pd.DataFrame({'names': ['SET_OLD'], 'nes': [1.0], 'pvals_adj': [0.01]}).to_csv(
         folder / 'gsea_library_results_MSigDB_Hallmark_2026.2_Hs.csv', index=False)
     for k in ('reml', 'stouffer'):
-        fi = figure_inputs(MetaRun(tmp_path, 'decontX_counts/Cardiomyocyte', runs[k], None))
+        fi = figure_inputs(MetaRun(tmp_path, 'decontX_counts/Cardiomyocyte', runs[k]))
         assert list(fi['gsea_library_results']['names']) == [f'SET_{k.upper()}']
     # A run with no GSEA of its own falls back to the older-style file.
     other = folder / 'consensus_sumrank_analytical.csv'
     other.write_text('names\nA\n')
-    fi = figure_inputs(MetaRun(tmp_path, 'decontX_counts/Cardiomyocyte', other, None))
+    fi = figure_inputs(MetaRun(tmp_path, 'decontX_counts/Cardiomyocyte', other))
     assert list(fi['gsea_library_results']['names']) == ['SET_OLD']

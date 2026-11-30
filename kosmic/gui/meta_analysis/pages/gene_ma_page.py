@@ -102,7 +102,7 @@ _AXIS_W = 50
 
 
 class GeneMAPage(SidebarTabbedPage):
-    """Discovery meta-analysis: genome-wide pooling, tabbed results.
+    """Gene meta-analysis: genome-wide pooling, tabbed results.
 
     One method or several. Pooling several and taking their overlap is
     the 'consensus' option within this page -- it is not what the page
@@ -139,9 +139,6 @@ class GeneMAPage(SidebarTabbedPage):
         self._scatter_data = None
         self._highlight_scatter = None
         self._forest_xlim = None
-        self._mode = 'exploratory'
-        self._pathway_ma_results = None
-        self._pathway_gene_sets = {}
         self._method_cache = {}
         # LOO worker reuses these so the user doesn't have to re-pick methods.
         self._last_consensus_params = None
@@ -150,30 +147,16 @@ class GeneMAPage(SidebarTabbedPage):
         self._loo_result = None
         self._loo_worker = None
         self._last_selected_gene = None
-        # Per-mode result cache: switching modes preserves prior work.
-        # Stores raw data; widgets re-render on restore.
-        # (Reproducibility cache lives on the ReproducibilityTab.)
-        self._results_by_mode = {
-            'exploratory': None, 'hypothesis': None,
-        }
         self.progress_bar = None
         self._setup_ui()
 
     def set_datasets(self, datasets, labels, project_folder,
-                     pathway_ma_results=None, pathway_gene_sets=None,
                      output_selection=None):
         """
         Called when page becomes visible.
 
         Parameters
         ----------
-        pathway_ma_results : DataFrame, optional
-            Results from the Pathway-Level MA page (used in hypothesis mode
-            to identify significant pathways).
-        pathway_gene_sets : dict, optional
-            {pathway_name: [gene_list]} -- the gene sets that were tested
-            at the pathway level.  Used to map significant pathways back
-            to their constituent genes.
         output_selection : str, optional
             Folder under meta_analysis/ for this selection's results and
             methods record (ADR-007).
@@ -181,12 +164,11 @@ class GeneMAPage(SidebarTabbedPage):
         if (list(labels or []) != list(self._labels)
                 or project_folder != self._project_folder):
             # Another selection: results pooled from the previous one (and
-            # the per-method and per-mode caches of them) no longer describe
-            # it, and would otherwise stay on screen under the new cell type.
+            # the per-method cache of them) no longer describe it, and
+            # would otherwise stay on screen under the new cell type.
             if self._meta_df is not None:
                 self._clear_results()
             self._method_cache = {}
-            self._results_by_mode = dict.fromkeys(self._results_by_mode)
             self._run_output_selection = None
         self._output_selection = output_selection
         self._datasets = datasets or []
@@ -194,8 +176,6 @@ class GeneMAPage(SidebarTabbedPage):
         self._project_folder = project_folder
         self._sync_min_studies()
         self._refresh_ma_cards()
-        self._pathway_ma_results = pathway_ma_results
-        self._pathway_gene_sets = pathway_gene_sets or {}
         n = len(self._datasets)
         self._info_label.setText(
             f"{n} studies loaded" if n > 0 else "No studies loaded yet.")
@@ -235,7 +215,6 @@ class GeneMAPage(SidebarTabbedPage):
             self._card_pages[key] = (page, page_lay)
 
         self._info_label = SecondaryLabel("No studies loaded yet.")
-        self._mode_label = SecondaryLabel("Mode: Exploratory")
 
         # --- Methods: one checkbox per method; several ticked = consensus ---
         method_grid = QGridLayout()
@@ -493,10 +472,6 @@ class GeneMAPage(SidebarTabbedPage):
         self._gene_info_label.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse)
 
-        # Hypothesis mode: pathways are picked on the PathwayExplorer page
-        # and passed in via set_hypothesis_pathways().
-        self._hyp_pathways = {}  # {pathway: [genes]}
-
         # --- the cards, in the order a run is set up ---
         self._dataset_card = StageSummaryCard("Studies", icon="dataset")
         self._dataset_card.set_read_only(True)
@@ -634,12 +609,6 @@ class GeneMAPage(SidebarTabbedPage):
 
         self._tabs.addTab(plots_widget, "Plots")
 
-        # -- Tab 1b: Pathway Forest (one panel per sub-pathway) --
-        from kosmic.gui.meta_analysis.pages.gene_ma.pathway_forest import (
-            PathwayForestTab)
-        self._pathway_forest_tab = PathwayForestTab()
-        self._tabs.addTab(self._pathway_forest_tab, "Pathway Forest")
-
         # -- Tab 1: Results --
         from kosmic.gui.meta_analysis.pages.gene_ma.results import ResultsTab
         self._results_tab = ResultsTab()
@@ -662,67 +631,6 @@ class GeneMAPage(SidebarTabbedPage):
             lab = getattr(self, attr, None)
             if lab is not None:
                 lab.setTextInteractionFlags(flags)
-
-    # --- Mode switching ---
-    def set_mode(self, mode):
-        """
-        Set 'hypothesis' or 'exploratory' (Discovery) mode.
-
-        Called by the workspace based on the user's mode-chooser selection.
-        """
-        previous = self._mode
-
-        # Snapshot the current display under the previous mode before swapping.
-        if self._meta_df is not None:
-            if previous not in self._results_by_mode:
-                self._results_by_mode[previous] = {}
-            self._results_by_mode[previous] = {
-                'meta_df': self._meta_df,
-                'method_dfs': self._method_dfs,
-                'method_keys': self._method_keys,
-            }
-
-        self._mode = mode
-
-        if mode == 'hypothesis':
-            self._mode_label.setText("Mode: Hypothesis")
-            self._run_btn.setText("Run Focused Analysis")
-            for i in range(self._tabs.count()):
-                label = self._tabs.tabText(i)
-                if label in ('Venn', 'Enrichment', 'Validation',
-                             'Cross-Dataset Reproducibility'):
-                    self._tabs.setTabVisible(i, False)
-                elif label == 'Pathway Forest':
-                    self._tabs.setTabVisible(i, True)
-        else:
-            self._mode_label.setText("Mode: Discovery")
-            self._run_btn.setText("Run Discovery Analysis")
-            for i in range(self._tabs.count()):
-                label = self._tabs.tabText(i)
-                if label == 'Pathway Forest':
-                    self._tabs.setTabVisible(i, False)
-                else:
-                    self._tabs.setTabVisible(i, True)
-
-        if previous is None or previous == mode:
-            return
-
-        self._clear_results()
-
-        cached = self._results_by_mode.get(mode)
-        if cached is not None:
-            self._meta_df = cached['meta_df']
-            self._method_dfs = cached['method_dfs']
-            self._method_keys = cached['method_keys']
-            self._apply_translational_annotation()
-            self._populate_volcano()
-            self._populate_result_tabs()
-            self._venn_tab.populate(self._meta_df, self._method_keys)
-            self._update_panel_summary_label()
-            self._update_gene_completer()
-            cached_loo = cached.get('loo_result') if isinstance(cached, dict) else None
-            if cached_loo is not None:
-                self._loo_result = cached_loo
 
     def _populate_result_tabs(self):
         """Fill the Results table from the current run."""
@@ -777,9 +685,6 @@ class GeneMAPage(SidebarTabbedPage):
         self._set_gene_legend("")
 
         self._venn_tab.clear()
-
-        if hasattr(self, '_pathway_forest_tab'):
-            self._pathway_forest_tab.clear()
 
         self._loo_result = None
 
@@ -1067,14 +972,8 @@ class GeneMAPage(SidebarTabbedPage):
                 "Stopping after the permutations in progress; the finished "
                 "ones are kept.")
             return
-        self.log_message.emit(f"Run clicked (mode={getattr(self, '_mode', '?')})")
-        # Dispatch based on mode
-        if getattr(self, '_mode', 'exploratory') == 'hypothesis':
-            self._run_hypothesis()
-            return
-
         method_keys = self._get_method_keys()
-        self.log_message.emit(f"Exploratory: method_keys = {method_keys}")
+        self.log_message.emit(f"Run: method_keys = {method_keys}")
         if len(method_keys) < 1:
             self.log_message.emit("Aborting -- no methods selected")
             dialogs.warning(
@@ -1087,7 +986,7 @@ class GeneMAPage(SidebarTabbedPage):
         n_loaded, n_total, missing = self._reload_datasets_for_de_method(
             de_method_key)
         self.log_message.emit(
-            f"Exploratory: DE method = {de_method_key}; pooling "
+            f"Run: DE method = {de_method_key}; pooling "
             f"{n_loaded} of {n_total} discovered results: "
             f"{', '.join(self._labels)}")
 
@@ -1119,7 +1018,7 @@ class GeneMAPage(SidebarTabbedPage):
                 return
 
         cal_key = self._calibration_key()
-        self.log_message.emit(f"Exploratory: calibration = {cal_key}")
+        self.log_message.emit(f"Run: calibration = {cal_key}")
 
         pb_paths = []
         if cal_key == 'cc_perm':
@@ -1127,7 +1026,7 @@ class GeneMAPage(SidebarTabbedPage):
                 self._datasets, self._project_folder,
                 log_cb=self.log_message.emit)
             self.log_message.emit(
-                f"Exploratory: found {len(pb_paths)}/{len(self._datasets)} pseudobulk files")
+                f"Run: found {len(pb_paths)}/{len(self._datasets)} pseudobulk files")
             if not pb_paths:
                 self.log_message.emit("Aborting -- no pseudobulk")
                 dialogs.warning(
@@ -1418,17 +1317,9 @@ class GeneMAPage(SidebarTabbedPage):
         self._method_keys = data['method_keys']
         self._tested_genes = data.get('tested_genes')
 
-        # Annotate with Olink panel membership + (hypothesis mode)
-        # the parent pathway each consensus gene came from, before
-        # anything downstream consumes the DataFrame.
+        # Annotate with Olink panel membership before anything downstream
+        # consumes the DataFrame.
         self._apply_translational_annotation()
-        self._annotate_pathway_membership()
-
-        self._results_by_mode[self._mode] = {
-            'meta_df': self._meta_df,
-            'method_dfs': self._method_dfs,
-            'method_keys': self._method_keys,
-        }
 
         self._populate_volcano()
         self._populate_result_tabs()
@@ -1437,17 +1328,8 @@ class GeneMAPage(SidebarTabbedPage):
         self._auto_save()
         self._record_meta_provenance('meta_gene')
 
-        # Skip mode-hidden tabs so we don't compute layouts the user
-        # can't see (see 'set_mode' for hiding rules).
-        if self._mode == 'hypothesis':
-            self._pathway_forest_tab.draw(
-                self._meta_df,
-                getattr(self, '_hyp_pathways', {}),
-                getattr(self, '_pathway_ma_results', None),
-            )
-        else:
-            self._venn_tab.populate(self._meta_df, self._method_keys)
-            self._update_panel_summary_label()
+        self._venn_tab.populate(self._meta_df, self._method_keys)
+        self._update_panel_summary_label()
         last = self._last_selected_gene
         if last and self._meta_df is not None:
             if last in self._meta_df['names'].values:
@@ -1490,33 +1372,6 @@ class GeneMAPage(SidebarTabbedPage):
         except Exception as exc:
             self.log_message.emit(
                 f"Translational panel annotation skipped: {exc}")
-
-    def _annotate_pathway_membership(self):
-        """Add a 'pathways' column to self._meta_df from self._hyp_pathways.
-
-        Hypothesis-mode only -- builds a gene -> pathway-list reverse map
-        from the user's selected pathways and joins it onto the
-        consensus DataFrame so the Results tab can show which pathway
-        each gene came from. No-op outside hypothesis mode or when no
-        pathways are selected.
-        """
-        if self._meta_df is None or 'names' not in self._meta_df.columns:
-            return
-        pathways = getattr(self, '_hyp_pathways', None) or {}
-        if not pathways:
-            return
-
-        gene_to_pathways: dict[str, list[str]] = {}
-        for pw_name, genes in pathways.items():
-            for gene in genes:
-                key = str(gene).upper()
-                gene_to_pathways.setdefault(key, []).append(pw_name)
-
-        def _lookup(name):
-            hits = gene_to_pathways.get(str(name).upper())
-            return '; '.join(hits) if hits else ''
-
-        self._meta_df['pathways'] = self._meta_df['names'].map(_lookup)
 
     def _update_panel_summary_label(self):
         """Refresh the Olink panel coverage line at the bottom of the Results tab."""
@@ -2276,7 +2131,6 @@ class GeneMAPage(SidebarTabbedPage):
                                        if self._calibration_key() == 'cc_perm'
                                        else None),
                 'cc_permutation': self._cc_permutation_record(),
-                'mode': getattr(self, '_mode', None),
                 'min_studies': self._min_studies_spin.value(),
                 'independent_filter': if_active,
                 'gene_set': getattr(self, '_last_gene_set_record', None),
@@ -2381,12 +2235,9 @@ class GeneMAPage(SidebarTabbedPage):
                           if if_active and hasattr(self, '_if_pct_spin') else None),
             'stat':      META_IF_FILTER_STAT if if_active else None,
         }
-        params['mode'] = getattr(self, '_mode', None)
         params['n_studies_input'] = len(self._run_study_names())
         params['study_names'] = self._run_study_names()
         params['counts'] = self._run_counts()
-        if hasattr(self, '_pathway_gene_sets') and self._pathway_gene_sets:
-            params['n_pathways_in_geneset'] = len(self._pathway_gene_sets)
 
         n_sig = (
             int((self._meta_df['fdr'] < DEFAULT_FDR).sum())
@@ -2407,7 +2258,7 @@ class GeneMAPage(SidebarTabbedPage):
             },
         )
 
-    # --- Enrichment (exploratory mode) ---
+    # --- Enrichment ---
     def _run_study_names(self):
         """Studies of the last run, as launched; the selection may since
         have changed (ADR-007)."""
@@ -2430,15 +2281,8 @@ class GeneMAPage(SidebarTabbedPage):
         return self._run_output_selection
 
     def cache_loo_result(self, result):
-        """Store a LOO result produced by the Validation step.
-
-        The per-mode result cache lives here because this page is what
-        restores state when the user switches between discovery and
-        hypothesis mode.
-        """
+        """Store a LOO result produced by the Validation step."""
         self._loo_result = result
-        if self._results_by_mode.get(self._mode) is not None:
-            self._results_by_mode[self._mode]['loo_result'] = result
 
     def get_run_context(self):
         """Everything the Validation step needs from the last pooling run.
@@ -2460,189 +2304,7 @@ class GeneMAPage(SidebarTabbedPage):
                                 if self._meta_df is not None and self._method_keys
                                 else None),
             'method_dfs':  self._method_dfs if self._meta_df is not None else None,
-            'mode':        self._mode,
             'params':      self._last_consensus_params,
             'de_dfs':      self._last_consensus_de_dfs,
             'labels':      self._last_consensus_labels,
         }
-
-    def set_hypothesis_pathways(self, pathways_dict):
-        """Receive selected pathways from the PathwayExplorer page."""
-        self._hyp_pathways = dict(pathways_dict)
-        n_pw = len(pathways_dict)
-        n_genes = len({g for genes in pathways_dict.values()
-                       for g in genes})
-        self.log_message.emit(
-            f"Hypothesis: {n_pw} pathways, {n_genes} unique genes")
-
-    def _hyp_selected_genes(self):
-        """Union of genes across the selected pathway set."""
-        gene_union = set()
-        for genes in self._hyp_pathways.values():
-            for g in genes:
-                gene_union.add(g.upper())
-        return gene_union
-
-    def _run_hypothesis(self):
-        """Run meta-analysis restricted to genes in the selected pathways."""
-        gene_set = self._hyp_selected_genes()
-        n_pathways = len(self._hyp_pathways)
-        self.log_message.emit(
-            f"Hypothesis: {n_pathways} pathways, "
-            f"{len(gene_set)} genes")
-
-        if not gene_set:
-            dialogs.warning(
-                self, "No Genes",
-                "No genes found in the selected pathways.\n\n"
-                "Go to the 'Select Pathways' step and choose a "
-                "gene set first.")
-            return
-
-        method_keys = self._get_method_keys()
-        self.log_message.emit(
-            f"Hypothesis: method_keys = {method_keys}")
-        if len(method_keys) < 1:
-            self.log_message.emit("Hypothesis: aborting -- no methods selected")
-            dialogs.warning(
-                self, "No Methods Selected",
-                "Select at least one pooling method.")
-            return
-        de_method_key = self._current_de_method_key()
-        n_loaded, _, missing = (
-            self._reload_datasets_for_de_method(de_method_key))
-        self.log_message.emit(
-            f"Hypothesis: DE method = {de_method_key}; reloaded "
-            f"{n_loaded} studies.")
-
-        if not self._datasets:
-            self.log_message.emit("Hypothesis: aborting -- no datasets")
-            dialogs.warning(
-                self, "No Data",
-                f"No DE result files matching DE method "
-                f"'{de_method_key}' found. Check that DE has been "
-                f"run and saved for each study, or pick a different "
-                f"DE method.")
-            return
-
-        if missing:
-            self.log_message.emit(
-                f"  studies with no DESeq2 result, not pooled: "
-                f"{', '.join(missing)}")
-            msg = (
-                f"{len(missing)} selected studies have no DESeq2 result "
-                f"and will not be pooled:\n     "
-                + "\n     ".join(missing) + "\n\n"
-                f"To include them, run DESeq2 for them in the DE "
-                f"workspace.\n\nContinue with the other {n_loaded} studies?")
-            if not dialogs.confirm(self, "Studies without DESeq2 results", msg):
-                self._status_label.setText(
-                    f"Aborted: {len(missing)} studies have no DESeq2 result.")
-                return
-        self.log_message.emit(
-            f"Hypothesis: {len(self._datasets)} datasets loaded")
-
-        filtered_dfs = []
-        for d in self._datasets:
-            df = d['df']
-            name_col = 'names' if 'names' in df.columns else df.columns[0]
-            mask = df[name_col].str.upper().isin(gene_set)
-            self.log_message.emit(
-                f"  {d.get('name', '?')}: {mask.sum()}/{len(df)} pathway genes matched")
-            if mask.sum() > 0:
-                fd = d.copy()
-                fd['df'] = df[mask].copy()
-                filtered_dfs.append(fd)
-
-        if not filtered_dfs:
-            self.log_message.emit("Hypothesis: aborting -- no gene overlap")
-            dialogs.warning(
-                self, "No Overlap",
-                "None of the pathway genes were found in the DE results.")
-            return
-
-        # Gene-set rules on the pathway-restricted universe before pooling.
-        # FDR is recomputed on the survivors.
-        filtered_dfs = self._apply_gene_set_rules(filtered_dfs)
-        if filtered_dfs is None:
-            return
-
-        cal_key = self._calibration_key()
-        self.log_message.emit(f"Hypothesis: calibration = {cal_key}")
-
-        # CC perm needs pseudobulk paths (same lookup as exploratory mode).
-        pb_paths = []
-        if cal_key == 'cc_perm':
-            pb_paths = find_pseudobulk_paths(
-                self._datasets, self._project_folder,
-                log_cb=self.log_message.emit)
-            self.log_message.emit(
-                f"Hypothesis: found {len(pb_paths)}/{len(self._datasets)} "
-                "pseudobulk files")
-            if not pb_paths:
-                self.log_message.emit(
-                    "Hypothesis: aborting -- not all datasets have pseudobulk")
-                dialogs.warning(
-                    self, "No Pseudobulk",
-                    "CC permutation requires pseudobulk CSV files alongside "
-                    "the DE results for ALL datasets.")
-                self._run_btn.setEnabled(True)
-                return
-
-        # Worker computes BH on whatever it receives, so the filtered
-        # subset gets its own FDR universe automatically.
-        n_pathways = len(self._hyp_pathways)
-
-        self._run_btn.setEnabled(False)
-        msg = (f"Hypothesis: pooling {len(gene_set)} genes from "
-               f"{n_pathways} pathways using "
-               f"{', '.join(method_keys)} ({cal_key})")
-        self._status_label.setText(msg)
-        self.log_message.emit(msg)
-        if self.progress_bar:
-            self.progress_bar.setRange(0, 0)  # indeterminate spinner
-
-        de_dfs = [d['df'] for d in filtered_dfs]
-        labels = [d['name'] for d in filtered_dfs]
-
-        cc_de_method, cc_resume_dir = self._cc_engine_settings(
-            cal_key, de_method_key)
-        if cc_de_method is None:          # the fast engine was refused
-            if self.progress_bar:
-                self.progress_bar.setRange(0, 100)
-                self.progress_bar.setValue(0)
-            return
-
-        params = {
-            'method_keys': method_keys,
-            'calibration': cal_key,
-            'min_studies': self._min_studies_spin.value(),
-            # The exact engine costs about 3 minutes a permutation per
-            # core, so it defaults to 200 (a null of millions of values);
-            # the fast engine to 1000.
-            'cc_n_perms': 200 if cc_de_method == 'deseq2_exact' else 1000,
-            'pseudobulk_paths': pb_paths,
-            'de_method':   cc_de_method,
-            'cc_resume_dir': cc_resume_dir,
-            **self._cc_gene_set_params(cal_key, cc_de_method),
-            **self._vote_params(method_keys),
-        }
-
-        # LOO worker re-uses these so the user doesn't have to re-pick methods.
-        self._last_consensus_params = params
-        self._last_consensus_de_dfs = de_dfs
-        self._last_consensus_labels = labels
-
-        self._warn_unadjusted(de_dfs)
-        # The folder is fixed when the run starts: the selection may
-        # change while it runs (ADR-007).
-        self._pending_output_selection = self._output_selection
-        self._worker = GeneMAWorker(de_dfs, labels, params)
-        run_worker(
-            self._worker,
-            on_finished=self._on_finished,
-            on_failed=self._on_failed,
-            on_progress=self._on_progress,
-        )
-        self._after_worker_start(params)
-

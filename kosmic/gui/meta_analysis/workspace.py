@@ -1,4 +1,4 @@
-# Meta-analysis workspace: 8-page workflow embedded in AppWindow's stack.
+# Meta-analysis workspace: 5-step workflow embedded in AppWindow's stack.
 
 from pathlib import Path
 from kosmic import DEFAULT_FDR, MIN_STUDIES
@@ -46,7 +46,6 @@ class MetaAnalysisWorkspace(QWidget):
     log_message = pyqtSignal(str)  # routed to OutputPanel
     step_completed = pyqtSignal(int)
     data_status = pyqtSignal(str, str)  # (text, color) for sidebar status panel
-    mode_changed = pyqtSignal(str)  # consensus mode: "exploratory" or "hypothesis"
     tab_changed = pyqtSignal(int)   # sidebar index of the newly active sub-page
     project_directory_changed = pyqtSignal(str)  # syncs sidebar file tree
 
@@ -63,9 +62,6 @@ class MetaAnalysisWorkspace(QWidget):
         self.datasets = []
         self.dataset_labels = []
 
-        # Pathway-level state (loaded from pathway_de_results.csv)
-        self.pathway_datasets = []
-
         # Project folder (set by AppWindow.project_changed)
         self._project_folder = ""
 
@@ -81,47 +77,29 @@ class MetaAnalysisWorkspace(QWidget):
     _AUTOSELECT_LIMIT = 4
 
     PAGE_SELECT           = 0
-    PAGE_CHOOSE_MODE      = 1
-    PAGE_PATHWAY_EXPLORER = 2
-    PAGE_PATHWAY_MA       = 3
-    PAGE_GENE_MA          = 4
-    PAGE_ENRICHMENT       = 5
-    PAGE_VALIDATION       = 6
-    PAGE_METHODS          = 7
+    PAGE_GENE_MA          = 1
+    PAGE_ENRICHMENT       = 2
+    PAGE_VALIDATION       = 3
+    PAGE_METHODS          = 4
 
-    # Sidebar step -> stack page maps. Each list[i] == stack page that
-    # the ith sidebar workflow step maps to in this mode.
-    _INITIAL_MAP     = (PAGE_SELECT, PAGE_CHOOSE_MODE)
-    _EXPLORATORY_MAP = (PAGE_SELECT, PAGE_CHOOSE_MODE, PAGE_GENE_MA,
-                        PAGE_ENRICHMENT, PAGE_VALIDATION, PAGE_METHODS)
-    _HYPOTHESIS_MAP  = (PAGE_SELECT, PAGE_CHOOSE_MODE,
-                        PAGE_PATHWAY_EXPLORER, PAGE_PATHWAY_MA,
-                        PAGE_GENE_MA, PAGE_METHODS)
+    # Sidebar step -> stack page: step i shows stack page _PAGE_MAP[i].
+    _PAGE_MAP = (PAGE_SELECT, PAGE_GENE_MA, PAGE_ENRICHMENT, PAGE_VALIDATION,
+                 PAGE_METHODS)
 
-    # Sidebar step list per consensus mode.
-    STEPS_INITIAL = (
+    # The sidebar steps.
+    STEPS = (
         ("Select Studies", "Review and confirm loaded DE results."),
-        ("Choose Mode", "Hypothesis-driven or Exploratory."),
-    )
-    STEPS_EXPLORATORY = STEPS_INITIAL + (
-        ("Discovery Meta-Analysis", "Pool gene effects across all studies."),
+        ("Gene Meta-Analysis", "Pool gene effects across all studies."),
         ("Enrichment", "Pathway enrichment of the pooled gene list."),
         ("Validation", "Stability of the result, and outside evidence for it."),
-        ("Methods", "Auto-generated record of what actually ran; copy-pasteable."),
-    )
-    STEPS_HYPOTHESIS = STEPS_INITIAL + (
-        ("Select Pathways", "Choose which pathways to investigate."),
-        ("Pathway Meta-Analysis", "Pathway-level pooling across studies."),
-        ("Focused Meta-Analysis", "Gene-level drill-down within significant pathways."),
         ("Methods", "Auto-generated record of what actually ran; copy-pasteable."),
     )
 
     def figure_inputs(self) -> dict:
         """The results the Figures workspace draws from (ADR-010).
 
-        Keys: 'gene_results' and 'pathway_results' (the pooled tables of the
-        latest gene- and pathway-level runs, or None), 'gene_studies' and
-        'pathway_studies' (lists of (study name, DE table) for the current
+        Keys: 'gene_results' (the pooled table of the latest run, or None),
+        'gene_studies' (a list of (study name, DE table) for the current
         selection, as loaded from each study's DE file), 'selection' (the
         selection's folder name, e.g. the cell type) and 'project_folder'.
 
@@ -131,7 +109,6 @@ class MetaAnalysisWorkspace(QWidget):
         'enrichment_ranking' (the pooled table the genes were taken from).
         """
         gene_page = getattr(self, '_gene_ma_page', None)
-        pw_page = getattr(self, '_pw_ma_page', None)
         enr_page = getattr(self, '_enrichment_page', None)
         ctx = enr_page.context if enr_page is not None else None
         return {
@@ -140,22 +117,11 @@ class MetaAnalysisWorkspace(QWidget):
             'gsea_library_name': getattr(ctx, 'gsea_library_name', None),
             'enrichment_ranking': getattr(ctx, 'de_results', None),
             'gene_results': getattr(gene_page, '_meta_df', None),
-            'pathway_results': getattr(pw_page, '_meta_df', None),
             'gene_studies': [(d['name'], d['df']) for d in self.datasets],
-            'pathway_studies': [(d['name'], d['df']) for d in self.pathway_datasets],
             'selection': getattr(gene_page, '_run_output_selection', None)
             or getattr(gene_page, '_output_selection', None),
             'project_folder': self._project_folder or None,
         }
-
-    @classmethod
-    def steps_for_mode(cls, mode):
-        """Return the sidebar step list for the given mode."""
-        if mode == 'exploratory':
-            return cls.STEPS_EXPLORATORY
-        if mode == 'hypothesis':
-            return cls.STEPS_HYPOTHESIS
-        return cls.STEPS_INITIAL
 
     def _setup_ui(self):
         """Setup the user interface. See PAGE_* constants for stack indices."""
@@ -168,86 +134,19 @@ class MetaAnalysisWorkspace(QWidget):
         # Page 0: Import Studies
         self._master_stack.addWidget(self._build_import_studies_page())
 
-        # Page 1: Choose Mode.
-        # The "exploratory" key for Discovery is preserved for backward
-        # compatibility with saved projects.
-        from kosmic.gui.shared.theme import get_color
-        from kosmic.gui.shared.widgets import ModeChooserPage, ModeOption
-        self._choose_mode_page = ModeChooserPage(
-            title="Choose your analysis approach",
-            subtitle=("Two routes through the same pooled studies. "
-                      "You can switch modes at any time."),
-            options=[
-                ModeOption(
-                    key="hypothesis", icon_name="flask-conical",
-                    title="Hypothesis-driven",
-                    subtitle=("Test specific pathways. Pool methods within "
-                              "each pathway and drill down to genes. "
-                              "Pathway-subset FDR for more power."),
-                    steps=["Select pathways of interest",
-                           "Pathway-level consensus MA",
-                           "Drill into genes within significant pathways",
-                           "Per-pathway gene volcano + forest plots"],
-                    accent_color=get_color('accent_primary'),
-                ),
-                ModeOption(
-                    key="exploratory", icon_name="microscope",
-                    title="Discovery",
-                    subtitle=("Find DE genes genome-wide. Single method or "
-                              "consensus across methods. Volcano, "
-                              "enrichment, external validation."),
-                    steps=["Genome-wide pooling (single method or consensus)",
-                           "Volcano + Venn + Results table",
-                           "Pathway enrichment on result",
-                           "Validation (proteomics / Olink / GWAS)"],
-                    accent_color=get_color('error'),
-                ),
-            ],
-        )
-        self._choose_mode_page.mode_selected.connect(
-            self._on_consensus_mode_selected)
-        self._master_stack.addWidget(self._choose_mode_page)
-
-        # Page 2: PathwayExplorer (hypothesis mode pathway selection,
-        # shared widget; the DE workspace uses the same one).
-        from kosmic.gui.shared.pathway_explorer import PathwayExplorer
-        self._pathway_explorer = PathwayExplorer(
-            parent=self, context='meta')
-        self._pathway_explorer.pathways_changed.connect(
-            self._on_pathway_explorer_changed)
-        self._pathway_explorer.confirmed.connect(
-            self._on_pathway_confirmed)
-        self._master_stack.addWidget(self._pathway_explorer)
-
-        # Page 3: Pathway MA
-        from kosmic.gui.meta_analysis.pages.pathway_ma_page import (
-            PathwayMAPage)
-        self._pw_ma_page = PathwayMAPage()
-        self._pw_ma_page.log_message.connect(self._log)
-        self._pw_ma_page.analysis_complete.connect(
-            self._on_pathway_ma_analysis_complete)
-        self._master_stack.addWidget(self._pw_ma_page)
-
-        # Page 4: Gene MA (Discovery, and Hypothesis's focused step)
+        # Page 1: Gene Meta-Analysis
         from kosmic.gui.meta_analysis.pages.gene_ma_page import GeneMAPage
         self._gene_ma_page = GeneMAPage()
         self._gene_ma_page.log_message.connect(self._log)
         # Live progress -> sidebar status panel during long runs.
-        # On completion analysis_complete fires _update_data_status(5),
-        # which restores the data-driven "Done: N/M significant" text.
+        # On completion analysis_complete fires _update_data_status, which
+        # restores the data-driven "Done: N/M significant" text.
         self._gene_ma_page.sidebar_status.connect(self.data_status.emit)
         self._gene_ma_page.analysis_complete.connect(
             self._on_gene_ma_analysis_complete)
         self._master_stack.addWidget(self._gene_ma_page)
 
-        # Forward PathwayExplorer's default gene set (loaded during
-        # its __init__ before the signal was connected). Must happen
-        # after _gene_ma_page is created.
-        initial_pathways = self._pathway_explorer.get_flat_pathways()
-        if initial_pathways:
-            self._gene_ma_page.set_hypothesis_pathways(initial_pathways)
-
-        # Page 5: Enrichment (Discovery step 4). Hosts the DE
+        # Page 2: Enrichment. Hosts the DE
         # workspace's EnrichmentPage so both arms run the same code.
         from kosmic.gui.meta_analysis.pages.enrichment_step import (
             MetaEnrichmentPage)
@@ -255,7 +154,7 @@ class MetaAnalysisWorkspace(QWidget):
         self._enrichment_page.log_message.connect(self._log)
         self._master_stack.addWidget(self._enrichment_page)
 
-        # Page 6: Validation (Discovery step 5).
+        # Page 3: Validation.
         from kosmic.gui.meta_analysis.pages.validation_page import (
             ValidationPage)
         self._validation_page = ValidationPage()
@@ -264,14 +163,12 @@ class MetaAnalysisWorkspace(QWidget):
             self._on_loo_complete)
         self._master_stack.addWidget(self._validation_page)
 
-        # Page 7: Methods (last step, as in the DE workspace). Renders
+        # Page 4: Methods (last step, as in the DE workspace). Renders
         # the provenance every stage writes as it runs.
         from kosmic.gui.meta_analysis.pages.methods_page import (
             MetaMethodsPage)
         self._methods_page = MetaMethodsPage()
         self._master_stack.addWidget(self._methods_page)
-
-        self._consensus_mode = None  # set by choose page
 
         # Initial status
         self.status_message.emit("Ready — set a project directory to begin")
@@ -286,7 +183,6 @@ class MetaAnalysisWorkspace(QWidget):
         ADR-001: studies with DE results are discovered from the project
         and all selected by default; external CSVs are the escape hatch."""
         self._all_gene_datasets = []
-        self._all_pathway_datasets = []
         self._excluded_studies = set()
         #: Above this many discovered entries, nothing is pre-selected.
         self._selection_touched = False
@@ -436,7 +332,7 @@ class MetaAnalysisWorkspace(QWidget):
         def _confirm_and_continue():
             if self.datasets:
                 self.mark_step_complete(0)  # Select Studies
-            self.switch_page(1)  # advance to Choose Mode
+            self.switch_page(1)  # advance to Gene Meta-Analysis
         self._import_next_btn.clicked.connect(_confirm_and_continue)
         next_row.addWidget(self._import_next_btn)
         next_row.addStretch()
@@ -509,24 +405,10 @@ class MetaAnalysisWorkspace(QWidget):
                 norm = next((e for e in entries if e.get('variant') == 'Norm'), None)
                 selected.append(norm or entries[0])
 
-        # Pathway DE results, one dataset per run (a study's whole-study run
-        # or one cell type's; ADR-016), on the chosen counts. Results from
-        # before the counts were recorded are kept.
-        chosen_counts = (self._counts_combo.currentData() or None
-                         if self._counts_combo.count() else None)
-        pw_de_by_run: dict[str, list] = {}
-        for entry in discovered:
-            if entry['file_type'] != 'pathway_de':
-                continue
-            if entry.get('counts') not in (None, chosen_counts):
-                continue
-            pw_de_by_run.setdefault(entry['accession'], []).append(entry)
-
         # Rebuild the discovered pool; keep externally imported results
         externals = [d for d in getattr(self, '_all_gene_datasets', [])
                      if d.get('external')]
         self._all_gene_datasets = []
-        self._all_pathway_datasets = []
 
         for entry in selected:
             filepath = str(entry["path"])
@@ -550,33 +432,6 @@ class MetaAnalysisWorkspace(QWidget):
         for d in self._all_gene_datasets:
             d['cell_type'] = cell_types.get(d['name'])
         self._all_gene_datasets.extend(externals)
-
-        # Load pathway DE datasets separately
-        for _accession, entries in pw_de_by_run.items():
-            # Prefer this run's own folder (its counts known) over the flat
-            # folder of earlier versions, and pathway_de_results.csv over
-            # parent_.
-            entries = sorted(entries, key=lambda e: e.get('counts') is None)
-            base = [e for e in entries if 'parent_' not in e['path'].name]
-            entry = base[0] if base else entries[0]
-            filepath = str(entry["path"])
-            try:
-                pw_df = load_de_results(filepath, dataset_name=entry["accession"])
-                require_se(pw_df, filepath)
-                name = entry["accession"]
-                # How the table was made (its run record); None for a table
-                # saved by an earlier version, which may have used any of
-                # the scoring methods since removed.
-                from kosmic.de.saved import read_run_record
-                record = read_run_record(filepath) or {}
-                self._all_pathway_datasets.append({
-                    'path': filepath, 'name': name, 'df': pw_df,
-                    'scoring_method': record.get('scoring_method')})
-                if verbose:
-                    self._log(f"Loaded pathway DE: {name} "
-                              f"({len(pw_df)} pathways)")
-            except Exception as e:
-                self._log(f"Failed to load pathway DE {filepath}: {e}")
 
         # Drop exclusions for studies that no longer exist
         names = {d['name'] for d in self._all_gene_datasets}
@@ -910,13 +765,6 @@ class MetaAnalysisWorkspace(QWidget):
         self.datasets = [d for d in self._all_gene_datasets
                          if d['name'] not in excluded]
         self.dataset_labels = [d['name'] for d in self.datasets]
-        self.pathway_datasets = [d for d in self._all_pathway_datasets
-                                 if d['name'] not in excluded]
-
-        if hasattr(self, '_pw_ma_page') and self._pw_ma_page is not None:
-            self._pw_ma_page.set_datasets(
-                self.pathway_datasets,
-                project_folder=self._project_folder)
 
         n_all = len(self._all_gene_datasets)
         n_sel = len(self.datasets)
@@ -986,11 +834,6 @@ class MetaAnalysisWorkspace(QWidget):
         return sorted({d['study'] for d in self.datasets
                        if not d.get('external') and d.get('study')})
 
-    @property
-    def consensus_mode(self) -> str:
-        """Active consensus mode: 'exploratory' / 'hypothesis' / None."""
-        return self._consensus_mode
-
     def iter_completed_steps(self):
         """Yield '(step_index, done)' for every workflow step."""
         return self._step_completed.items()
@@ -1024,36 +867,6 @@ class MetaAnalysisWorkspace(QWidget):
                 self.data_status.emit(
                     "Set project directory first.", '#FF9800')
 
-        elif stack_page == self.PAGE_CHOOSE_MODE:
-            if self._consensus_mode:
-                self.data_status.emit(
-                    f"Mode: {self._consensus_mode}.", '#4CAF50')
-            else:
-                self.data_status.emit(
-                    "Choose a mode.", '#2196F3')
-
-        elif stack_page == self.PAGE_PATHWAY_EXPLORER:
-            pw = getattr(self._pathway_explorer,
-                         '_current_pathways', {})
-            if pw:
-                n_g = len({g for genes in pw.values() for g in genes})
-                self.data_status.emit(
-                    f"{len(pw)} pathways, {n_g} genes.", '#4CAF50')
-            else:
-                self.data_status.emit(
-                    "Select a gene set.", '#2196F3')
-
-        elif stack_page == self.PAGE_PATHWAY_MA:
-            pw_df = getattr(self._pw_ma_page, '_meta_df', None)
-            if pw_df is not None and len(pw_df) > 0:
-                n_sig = int((pw_df['fdr'] < DEFAULT_FDR).sum())
-                self.data_status.emit(
-                    f"Done: {n_sig}/{len(pw_df)} significant.",
-                    '#4CAF50')
-            else:
-                self.data_status.emit(
-                    "Run pathway meta-analysis.", '#2196F3')
-
         elif stack_page == self.PAGE_GENE_MA:
             meta_df = getattr(self._gene_ma_page, '_meta_df', None)
             if meta_df is not None and len(meta_df) > 0:
@@ -1069,12 +882,8 @@ class MetaAnalysisWorkspace(QWidget):
                     "Configure and run.", '#2196F3')
 
     def get_page_map(self):
-        """Return the active sidebar-step -> stack-page map."""
-        if self._consensus_mode == 'exploratory':
-            return self._EXPLORATORY_MAP
-        elif self._consensus_mode == 'hypothesis':
-            return self._HYPOTHESIS_MAP
-        return self._INITIAL_MAP
+        """Return the sidebar-step -> stack-page map."""
+        return self._PAGE_MAP
 
     def _on_gene_ma_analysis_complete(self):
         """
@@ -1097,26 +906,16 @@ class MetaAnalysisWorkspace(QWidget):
         self._validation_page.set_run_context(context)
 
     def _on_loo_complete(self, result):
-        """GeneMAPage keeps the per-mode result cache, so hand it back."""
+        """GeneMAPage keeps the run's results, so hand it back."""
         self._gene_ma_page.cache_loo_result(result)
-
-    def _on_pathway_ma_analysis_complete(self):
-        """Refresh sidebar status + tick the Pathway MA step (hypothesis mode)."""
-        self._update_data_status(self.PAGE_PATHWAY_MA)
-        page_map = self.get_page_map()
-        if self.PAGE_PATHWAY_MA in page_map:
-            self.mark_step_complete(page_map.index(self.PAGE_PATHWAY_MA))
 
     def _stack_page_name(self, stack_page: int) -> str:
         names = {
-            0: "Import Studies",
-            1: "Choose Mode",
-            2: "Select Pathways",
-            3: "Pathway-Level Meta-Analysis",
-            4: "Discovery Meta-Analysis",
-            5: "Enrichment",
-            6: "Validation",
-            7: "Methods",
+            self.PAGE_SELECT: "Import Studies",
+            self.PAGE_GENE_MA: "Gene Meta-Analysis",
+            self.PAGE_ENRICHMENT: "Enrichment",
+            self.PAGE_VALIDATION: "Validation",
+            self.PAGE_METHODS: "Methods",
         }
         return names.get(stack_page, "")
 
@@ -1124,8 +923,8 @@ class MetaAnalysisWorkspace(QWidget):
         """
         Switch to the workflow step at the given sidebar index.
 
-        The sidebar index is translated through the active mode's page
-        map to a stack page index.
+        The sidebar index is translated through the page map to a stack
+        page index.
         """
         page_map = self.get_page_map()
         if not (0 <= sidebar_index < len(page_map)):
@@ -1138,9 +937,7 @@ class MetaAnalysisWorkspace(QWidget):
         self.tab_changed.emit(sidebar_index)
 
         # Page-specific activation
-        if stack_page == self.PAGE_CHOOSE_MODE:
-            self._choose_mode_page.on_activated()
-        elif stack_page == self.PAGE_METHODS:
+        if stack_page == self.PAGE_METHODS:
             # Re-read on every visit: stages are written as they run, and
             # a study may have been reprocessed in another workspace.
             self._methods_page.set_project(
@@ -1155,76 +952,18 @@ class MetaAnalysisWorkspace(QWidget):
             self._validation_page.set_project_folder(
                 self._project_folder, selection=self._run_selection())
             self._validation_page.set_studies(self.datasets)
-        elif stack_page == self.PAGE_PATHWAY_MA:
-            pw_gene_sets = getattr(self._pathway_explorer,
-                                   '_current_pathways', {})
-            self._pw_ma_page.set_datasets(
-                self.pathway_datasets,
-                project_folder=self._project_folder,
-                pathway_gene_sets=pw_gene_sets,
-                output_selection=self.output_selection)
         elif stack_page == self.PAGE_GENE_MA:
             self._gene_ma_page.progress_bar = self.progress_bar
-            # In hypothesis mode, also pass the pathway MA results so the
-            # consensus page can pull significant pathways + their gene sets.
-            pw_results = None
-            pw_gene_sets = None
-            if self._consensus_mode == 'hypothesis':
-                pw_results = self._pw_ma_page.meta_df
-                pw_gene_sets = self._pw_ma_page.pathway_gene_sets
             self._gene_ma_page.set_datasets(
                 self.datasets, self.dataset_labels, self._project_folder,
-                pathway_ma_results=pw_results,
-                pathway_gene_sets=pw_gene_sets,
                 output_selection=self.output_selection)
-            if self._consensus_mode:
-                self._gene_ma_page.set_mode(self._consensus_mode)
 
     def _run_selection(self):
         """Output folder of the last pooling run, else the current selection."""
         return self._gene_ma_page.run_output_selection or self.output_selection
 
-    def _on_pathway_explorer_changed(self, pathways_dict):
-        """Forward selected pathways to the consensus page."""
-        self._gene_ma_page.set_hypothesis_pathways(pathways_dict)
-        n_pw = len(pathways_dict)
-        n_genes = len({g for genes in pathways_dict.values()
-                       for g in genes})
-        if n_pw > 0:
-            self.data_status.emit(
-                f"{n_pw} pathways, {n_genes} genes selected. "
-                f"Click Confirm to proceed.", '#4CAF50')
-        else:
-            self.data_status.emit(
-                "Select a pathway gene set.", '#2196F3')
-
-    def _on_pathway_confirmed(self):
-        """User confirmed pathway selection — tick step and advance."""
-        self.mark_step_complete(2)  # Select Pathways (hypothesis mode)
-        pw = self._pathway_explorer.get_flat_pathways()
-        n_pw = len(pw)
-        n_genes = len({g for genes in pw.values() for g in genes})
-        self.data_status.emit(
-            f"Pathways confirmed: {n_pw} pathways, {n_genes} genes.",
-            '#4CAF50')
-        self.switch_page(3)  # advance to Pathway MA
-
-    def _on_consensus_mode_selected(self, mode: str):
-        """Called when the user picks a mode card."""
-        self._consensus_mode = mode
-        self._gene_ma_page.set_mode(mode)
-        self.mark_step_complete(1)  # mark "Choose Mode" complete
-
-        # Tell the host to rebuild the sidebar with the new step list
-        self.mode_changed.emit(mode)
-
-        # Auto-advance to the next sidebar step (index 2) in the new map.
-        self.switch_page(2)
-
     def refresh_theme(self):
-        """Refresh widgets that don't re-style from the global stylesheet."""
-        if hasattr(self, '_pw_ma_page'):
-            self._pw_ma_page.refresh_theme()
+        """Nothing here needs restyling beyond the global stylesheet."""
 
     def _load_settings(self):
         """Load saved settings and auto-scan if a directory was saved."""

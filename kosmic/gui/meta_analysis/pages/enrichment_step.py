@@ -1,4 +1,4 @@
-# Discovery step 4: pathway enrichment of the pooled gene list.
+# Meta-Analysis Enrichment step: pathway enrichment of the pooled gene list.
 #
 # This IS the DE workspace's EnrichmentPage (preranked GSEA), subclassed
 # rather than reimplemented, so the two cannot drift apart. It ranks the
@@ -51,8 +51,7 @@ class _MetaEnrichmentContext(QObject):
             df['pvals'] = df['pvals_pooled']
         self.de_results = df
         # Pooling is genome-wide by construction, so the same table is
-        # the unbiased ranking GSEA wants -- there is no narrower
-        # hypothesis-mode subset to fall back from.
+        # the unbiased ranking GSEA wants.
         self.gene_de_genome_wide = df
 
 

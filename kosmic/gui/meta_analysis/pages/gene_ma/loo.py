@@ -3,7 +3,7 @@
 # Parent <-> tab contract:
 # * 'characterise_clicked' signal out
 # * 'populate' in
-# * 'n_methods_getter' / 'mode_getter' closures injected at construction
+# * 'n_methods_getter' closure injected at construction
 from __future__ import annotations
 
 from typing import Callable, Optional
@@ -37,12 +37,10 @@ class LOOTab(QWidget):
     def __init__(
         self,
         n_methods_getter: Callable[[], int],
-        mode_getter: Callable[[], str],
         parent: Optional[QWidget] = None,
     ):
         super().__init__(parent)
         self._n_methods_getter = n_methods_getter
-        self._mode_getter = mode_getter
         self._result: Optional[dict] = None
         self._build_ui()
 
@@ -151,7 +149,6 @@ class LOOTab(QWidget):
 
         mode_label = REPLICATION_LABELS.get(
             result['replication_mode'], result['replication_mode'])
-        is_hypothesis = self._mode_getter() == 'hypothesis'
 
         # -- Meta-discovered vs obvious partition.
         part_obvious = result.get('partition_obvious', {})
@@ -164,8 +161,7 @@ class LOOTab(QWidget):
             dir_meta = part_meta.get('mean_replication_pct_direction_only', 0.0)
             strict_obv = part_obvious.get('mean_replication_pct_strict', 0.0)
             strict_meta = part_meta.get('mean_replication_pct_strict', 0.0)
-            meta_label = ("Pooling-only" if is_hypothesis
-                          else "Meta-discovered")
+            meta_label = "Meta-discovered"
             part_line = (
                 f"\n{meta_label} ({n_meta:.0f} genes, FDR-sig in 0 "
                 f"contributing studies): direction {dir_meta:.1f}%, "

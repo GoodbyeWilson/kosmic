@@ -52,47 +52,38 @@ def meta_df():
 
 # -- the advertised flow ----------------------------------------------
 
-def test_discovery_has_the_advertised_steps(app):
-    steps = [t for t, _ in MetaAnalysisWorkspace.steps_for_mode("exploratory")]
-    assert steps == ["Select Studies", "Choose Mode",
-                     "Discovery Meta-Analysis", "Enrichment", "Validation",
-                     "Methods"]
-
-
-def test_step_map_matches_step_list(app):
-    steps = MetaAnalysisWorkspace.steps_for_mode("exploratory")
-    assert len(steps) == len(MetaAnalysisWorkspace._EXPLORATORY_MAP)
+def test_the_workspace_has_one_flow(app):
+    steps = [t for t, _ in MetaAnalysisWorkspace.STEPS]
+    assert steps == ["Select Studies", "Gene Meta-Analysis", "Enrichment",
+                     "Validation", "Methods"]
+    assert len(MetaAnalysisWorkspace.STEPS) == len(MetaAnalysisWorkspace._PAGE_MAP)
+    # No mode to choose: no mode chooser, no Hypothesis or pathway pages.
+    for gone in ('steps_for_mode', 'PAGE_CHOOSE_MODE', 'PAGE_PATHWAY_MA',
+                 'PAGE_PATHWAY_EXPLORER', 'mode_changed'):
+        assert not hasattr(MetaAnalysisWorkspace, gone), gone
 
 
 def test_page_name_matches_the_nav_label(app):
-    """The nav said Discovery Meta-Analysis; the log said Consensus."""
     ws = MetaAnalysisWorkspace()
-    assert ws._stack_page_name(ws.PAGE_GENE_MA) == "Discovery Meta-Analysis"
+    assert ws._stack_page_name(ws.PAGE_GENE_MA) == "Gene Meta-Analysis"
     assert ws._stack_page_name(ws.PAGE_ENRICHMENT) == "Enrichment"
     assert ws._stack_page_name(ws.PAGE_VALIDATION) == "Validation"
 
 
 def test_each_page_constant_indexes_its_page(app):
     """The PAGE_* constants are stack indices (nothing saves them); each
-    must point at its page, and Consensus Overview's pages are gone."""
+    must point at its page, and the sidebar steps map onto them in order."""
     ws = MetaAnalysisWorkspace()
     stack = ws._master_stack
-    assert stack.count() == 8
-    assert stack.widget(ws.PAGE_PATHWAY_MA) is ws._pw_ma_page
+    assert stack.count() == 5
     assert stack.widget(ws.PAGE_GENE_MA) is ws._gene_ma_page
     assert stack.widget(ws.PAGE_ENRICHMENT) is ws._enrichment_page
     assert stack.widget(ws.PAGE_VALIDATION) is ws._validation_page
     assert stack.widget(ws.PAGE_METHODS) is ws._methods_page
-    assert not hasattr(ws, '_methods_comparison_page')
-    assert not hasattr(MetaAnalysisWorkspace, '_COMPARISON_MAP')
-
-
-def test_the_mode_chooser_offers_two_modes(app):
-    ws = MetaAnalysisWorkspace()
-    assert [o.key for o in ws._choose_mode_page._options] == ['hypothesis', 'exploratory']
-    # An unknown mode, such as the removed 'comparison', gets the first steps only.
-    assert (MetaAnalysisWorkspace.steps_for_mode('comparison')
-            == MetaAnalysisWorkspace.STEPS_INITIAL)
+    for step, page in enumerate(ws.get_page_map()):
+        ws.switch_page(step)
+        assert ws._master_stack.currentIndex() == page
+    assert not hasattr(ws, '_pw_ma_page') and not hasattr(ws, '_choose_mode_page')
 
 
 # -- enrichment is the DE page, not a copy ----------------------------
@@ -515,7 +506,6 @@ def test_changing_the_selection_clears_the_previous_results(app, tmp_path):
                       output_selection="Fib")
     assert page._meta_df is None
     assert page._method_cache == {}
-    assert all(v is None for v in page._results_by_mode.values())
 
 
 def test_a_run_saves_where_it_started(app, tmp_path):

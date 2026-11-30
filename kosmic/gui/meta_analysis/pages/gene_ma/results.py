@@ -126,12 +126,6 @@ class ResultsTab(QWidget):
 
         cols = [Column('Gene', 'names', 's')]
 
-        # Hypothesis-mode parent annotates genes with their containing
-        # pathways; surface that here so users can see which pathway a
-        # consensus gene came from without leaving the Results tab.
-        if 'pathways' in df.columns:
-            cols.append(Column('Pathway', 'pathways', 's'))
-
         cols.append(Column('log2FC', 'logfoldchanges', '.3f'))
 
         # Vote counting has no confidence interval: run on its own, its CI

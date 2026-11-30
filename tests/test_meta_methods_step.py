@@ -196,23 +196,10 @@ def test_no_names_still_gives_the_project_view(project):
 
 # -- the step's place in the flow -------------------------------------
 
-def test_methods_is_the_last_step_of_both_modes(app):
+def test_methods_is_the_last_step(app):
     from kosmic.gui.meta_analysis.workspace import MetaAnalysisWorkspace
 
-    for mode in ("exploratory", "hypothesis"):
-        steps = [t for t, _ in MetaAnalysisWorkspace.steps_for_mode(mode)]
-        assert steps[-1] == "Methods", mode
-
-
-@pytest.mark.parametrize("mode,attr", [
-    ("exploratory", "_EXPLORATORY_MAP"),
-    ("hypothesis", "_HYPOTHESIS_MAP"),
-])
-def test_step_list_and_page_map_stay_in_step(app, mode, attr):
-    from kosmic.gui.meta_analysis.workspace import MetaAnalysisWorkspace
-
-    steps = MetaAnalysisWorkspace.steps_for_mode(mode)
-    assert len(steps) == len(getattr(MetaAnalysisWorkspace, attr))
+    assert MetaAnalysisWorkspace.STEPS[-1][0] == "Methods"
 
 
 def test_the_old_button_and_dialog_are_gone(app):

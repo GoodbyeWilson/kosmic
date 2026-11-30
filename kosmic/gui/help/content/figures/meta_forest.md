@@ -1,7 +1,6 @@
 # Meta-analysis forest plot
 
-One gene (**Gene Forest Plot**) or pathway (**Pathway Forest Plot**)
-across the studies of the latest meta-analysis.
+One gene across the studies of the latest gene meta-analysis.
 
 - Each study's row shows its log2 fold change (diamond) and 95%
   confidence interval (grey line), from that study's own DE results.
@@ -13,7 +12,7 @@ across the studies of the latest meta-analysis.
 - The dashed line marks zero. **X limit** fixes a symmetric axis range;
   *Auto* fits it to the data.
 
-The **Gene / pathway** list starts with the most significant. Exporting
+The **Gene** list starts with the most significant. Exporting
 also writes a text file next to the figure with the pooled estimate, FDR,
 heterogeneity (I² and tau²) and each study's log2 fold change, SE, 95%
 confidence interval and weight.

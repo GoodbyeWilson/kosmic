@@ -108,10 +108,7 @@ nav:
   - Meta-Analysis:
       - meta/index.md
       - Select Studies: meta/select_studies.md
-      - Choose Mode: meta/choose_mode.md
-      - Discovery Meta-Analysis: meta/gene_ma.md
-      - Pathway meta-analysis: meta/pathway_ma.md
-      - Pathway explorer: meta/pathway_explorer.md
+      - Gene Meta-Analysis: meta/gene_ma.md
       - Statistical approach: meta/statistics.md
   - Methods Comparison:
       - comparison/index.md

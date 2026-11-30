@@ -95,5 +95,5 @@ for it in the DE workspace to include it.
 ## Skipping a problematic study
 
 Untick its row after choosing the cell type. The other studies of that
-cell type stay selected, and the Discovery step pools only the ticked
+cell type stay selected, and the Gene Meta-Analysis step pools only the ticked
 rows.

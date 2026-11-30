@@ -209,33 +209,10 @@ On the same cells:
 Leave-one-study-out validation repeats the pooling once per study and
 uses each method's analytical p-value; it does not run a permutation.
 
-## Pathway-level testing
+## Pathway enrichment
 
-Hypothesis mode tests pathways you choose *a priori*. For each pathway,
-KOSMIC computes a per-donor pathway score — the mean log2 normalised
-expression of the pathway's genes in that donor's pseudobulk — and
-tests disease against control across donors with Welch's t-test, giving
-a per-study pathway effect that is pooled across studies exactly as a
-gene would be. Collapsing to one value per donor absorbs the
-correlation between genes in the set, so no inter-gene correlation
-correction is needed, and the test is powered by donors rather than by
-genes.
-
-Two things follow, and they are the reason hypothesis mode can find
-what genome-wide discovery misses:
-
-- **Multiple testing is over the pathways you chose**, not over the
-  transcriptome. Testing ten pathways carries a ten-fold correction;
-  testing 20,000 genes carries a 20,000-fold one.
-- **A pathway score accumulates small, consistent shifts.** Genes that
-  individually fall short of significance can move a pathway's score
-  together; this is what a coordinated biological programme looks like
-  and what per-gene testing is least able to see.
-
-Over-representation and gene-set enrichment on discovery results use
-Fisher's exact test against the tested-gene background and preranked
-GSEA respectively, against the chosen library (the Gene Ontology
-libraries among them).
+Pathway enrichment of the pooled genes uses preranked GSEA against the
+chosen library (see the Enrichment step).
 
 ## Gene identity across studies
 

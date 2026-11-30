@@ -59,14 +59,13 @@ def _write_run(folder, stem, table, params):
 
 def make_project(root, *, gsea_details=True):
     """Three studies with DE outputs and the meta-analysis runs a session
-    saves: two gene-level runs and a pathway run of one selection, the
+    saves: two gene-level runs of one selection, the
     Enrichment step's library GSEA, and an older run of 'mixed'."""
     project = root / 'Project'
     for name in STUDIES:
         complete_de_outputs(write_de_outputs(make_study_folder(project, name=name)))
     found = discover_de_results(project)
     gene_names = [f'{s}_Endothelial' for s in STUDIES]
-    pathway_names = sorted({e['accession'] for e in found if e['file_type'] == 'pathway_de'})
     genes = list(pd.read_csv(found[0]['path'])['names'])
     sel = meta_output_dir(project, SELECTION)
     _write_run(meta_output_dir(project, 'mixed'), 'consensus_reml_analytical',
@@ -77,8 +76,6 @@ def make_project(root, *, gsea_details=True):
     time.sleep(0.02)
     _write_run(sel, 'consensus_reml_stouffer_vote_count_analytical', _pooled(genes),
                {'de_method': 'deseq2', 'study_names': gene_names})
-    _write_run(sel, 'pathway_ma_reml', _pooled(['Glycolysis', 'OXPHOS'], seed=3),
-               {'study_names': pathway_names})
     gsea = sel / 'gsea_library_results_Hallmark.csv'
     pd.DataFrame({'names': ['HALLMARK_A', 'HALLMARK_B'], 'nes': [1.8, -1.2], 'es': [0.5, -0.3],
                   'pvals': [0.001, 0.04], 'pvals_adj': [0.01, 0.2],
@@ -103,8 +100,6 @@ def test_runs_are_listed_by_selection_newest_first(project):
         (SELECTION, 'consensus_reml_stouffer_vote_count_analytical.csv'),
         (SELECTION, 'consensus_reml_cc.csv'),
         ('mixed', 'consensus_reml_analytical.csv')]
-    assert runs[0].pathway_path.name == 'pathway_ma_reml.csv'
-    assert runs[2].pathway_path is None
     assert runs[0].label == 'Endothelial: reml + stouffer + vote count (analytical)'
     assert runs[1].label == 'Endothelial: reml (calibrated)'
 
@@ -118,7 +113,8 @@ def test_a_saved_run_gives_the_figure_inputs_keys(project, app):
     pd.testing.assert_frame_equal(inputs['gene_results'], pd.read_csv(run.gene_path))
     assert inputs['selection'] == SELECTION and inputs['project_folder'] == str(project)
     assert [n for n, _ in inputs['gene_studies']] == [f'{s}_Endothelial' for s in STUDIES]
-    assert len(inputs['pathway_studies']) == 3 and inputs['missing_gene_studies'] == []
+    assert inputs['missing_gene_studies'] == []
+    assert 'pathway_results' not in inputs and 'pathway_studies' not in inputs
     assert inputs['gsea_library_name'] == 'Hallmark'
     assert set(inputs['gsea_library_details']) == {'HALLMARK_A', 'HALLMARK_B'}
     assert inputs['enrichment_ranking'] is inputs['gene_results']
@@ -129,11 +125,10 @@ def test_availability_reads_no_table(project, monkeypatch):
     monkeypatch.setattr(pd, 'read_csv', lambda *a, **k: reads.append(a))
     inputs = saved.figure_inputs(saved.list_meta_runs(project)[0])
     assert all(inputs.available(k) for k in (
-        'gene_results', 'pathway_results', 'gene_studies',
+        'gene_results', 'gene_studies',
         'gsea_library_results', 'gsea_library_details'))
     assert inputs['missing_gene_studies'] == []       # from the file listing
     assert reads == []
-    assert not saved.figure_inputs(saved.list_meta_runs(project)[2]).available('pathway_results')
 
 
 def test_study_tables_are_the_meta_workspaces(project, app):

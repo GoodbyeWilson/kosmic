@@ -73,20 +73,15 @@ def qapp():
     return QApplication.instance() or QApplication([])
 
 
-@pytest.mark.parametrize('level', ['gene', 'pathway'])
-def test_pages_read_figure_inputs(qapp, level, tmp_path):
+def test_pages_read_figure_inputs(qapp, tmp_path):
     from kosmic.gui.figure_export.pages import meta_figures as mf
     results = pd.DataFrame([_pooled()]).assign(names='PKD2')
-    inputs = {'gene_results': None, 'pathway_results': None, 'gene_studies': [],
-              'pathway_studies': [], 'selection': 'Cardiomyocyte', 'project_folder': None}
-    inputs[f'{level}_results'] = results
-    inputs[f'{level}_studies'] = _studies()
+    inputs = {'gene_results': results, 'gene_studies': _studies(),
+              'selection': 'Cardiomyocyte', 'project_folder': None}
     ws = SimpleNamespace(meta_ws=SimpleNamespace(figure_inputs=lambda: inputs),
                          data_version=lambda: 0)
 
-    volcano = mf.MetaVolcanoPage if level == 'gene' else mf.PathwayMetaVolcanoPage
-    forest = mf.StudyForestPage if level == 'gene' else mf.PathwayForestPage
-    pages = [volcano(ws), forest(ws)]
+    pages = [mf.MetaVolcanoPage(ws), mf.StudyForestPage(ws)]
     assert all(p.dependencies_met() for p in pages)
     pages[1]._controls.populate_items(['PKD2'])
     for p in pages:
@@ -95,9 +90,6 @@ def test_pages_read_figure_inputs(qapp, level, tmp_path):
     assert written == [tmp_path / 'forest.txt'] and 'PKD2' in written[0].read_text()
 
     loo = mf.LeaveOneOutPage(ws)
-    # Without signals, so no background re-render runs alongside the test's.
-    loo._controls.level.blockSignals(True)
-    loo._controls.level.setCurrentText(mf.LEVEL_PATHWAY if level == 'pathway' else mf.LEVEL_GENE)
     loo._controls.populate_items(['PKD2'])
     plt.close(loo._make_render_func()())
 
@@ -117,12 +109,11 @@ def test_forest_and_loo_label_studies_without_the_cell_type(qapp, tmp_path):
     from kosmic.gui.figure_export.pages import meta_figures as mf
     studies = [(f'{s}_Ventricular_Cardiomyocyte', df) for s, df in _studies()]
     inputs = {'gene_results': pd.DataFrame([_pooled()]), 'gene_studies': studies,
-              'pathway_results': None, 'pathway_studies': [], 'project_folder': None,
+              'project_folder': None,
               'selection': 'decontX_counts/Ventricular_Cardiomyocyte'}
     ws = SimpleNamespace(meta_ws=SimpleNamespace(figure_inputs=lambda: inputs),
                          data_version=lambda: 0)
     forest, loo = mf.StudyForestPage(ws), mf.LeaveOneOutPage(ws)
-    loo._controls.level.blockSignals(True)
     for page in (forest, loo):
         page._controls.populate_items(['PKD2'])
         fig = page._make_render_func()()

@@ -1,4 +1,4 @@
-# Background workers for the Discovery Meta-Analysis page and the
+# Background workers for the Gene Meta-Analysis page and the
 # Validation step.
 #
 # 'GeneMAWorker' runs the selected pooling methods over the studies'

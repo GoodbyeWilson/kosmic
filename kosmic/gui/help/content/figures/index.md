@@ -31,7 +31,7 @@ A figure whose results are not available is greyed in the list, and its tooltip 
 | Pathway Activity | [Pathway Bubble](pathway_bubble.md), [Patient Dotplot](patient_dotplot.md) | The study's pathway DE (scoring) |
 | Enrichment | Pathway Enrichment (GSEA) | Preranked GSEA on the Pathway DE page of the DE workspace |
 | Enrichment | Library Enrichment (GSEA), Library GSEA (running enrichment), [Leading-Edge Heatmap](leading_edge.md) | A preranked GSEA run of the study against a library, from the DE workspace's Enrichment page |
-| Meta-Analysis | [Gene and Pathway Meta-Analysis Volcano](meta_volcano.md), [Gene and Pathway Forest Plot](meta_forest.md), [Leave-One-Out Sensitivity](meta_loo.md), [Study Agreement (Vote Levels)](meta_vote_levels.md) | A gene or pathway meta-analysis, in the Meta-Analysis workspace or saved in the project |
+| Meta-Analysis | [Gene Meta-Analysis Volcano](meta_volcano.md), [Gene Forest Plot](meta_forest.md), [Leave-One-Out Sensitivity](meta_loo.md), [Study Agreement (Vote Levels)](meta_vote_levels.md) | A gene meta-analysis, in the Meta-Analysis workspace or saved in the project |
 | Pooled Enrichment | Library Enrichment (GSEA), Library GSEA (running enrichment), Leading-Edge Heatmap | A preranked GSEA run of the Meta-Analysis Enrichment step on the pooled genes, in the Meta-Analysis workspace or saved in the project |
 | Methods Comparison | [Genes Called (Venn)](methods_venn.md) | A comparison of merged pseudobulk with meta-analysis, in the Methods Comparison workspace or saved in the project |
 
