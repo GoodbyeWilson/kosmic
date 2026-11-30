@@ -153,42 +153,6 @@ class LOOTab(QWidget):
             result['replication_mode'], result['replication_mode'])
         is_hypothesis = self._mode_getter() == 'hypothesis'
 
-        # -- Per-method top-N fair-comparison summary (discovery only).
-        tn_summary = result.get('top_n_per_method', {})
-        tn_size = result.get('top_n', 1000)
-        tn_lines = ""
-        if tn_summary and not is_hypothesis:
-            tn_parts = []
-            for mkey, stats in tn_summary.items():
-                tn_parts.append(
-                    f"{mkey}: {stats['mean_replication_pct']:.1f}% "
-                    f"(wd {stats['mean_wrong_dir_pct']:.1f}%)"
-                )
-            tn_lines = (
-                f"\nPer-method top-{tn_size} (fair comparison, fixed gene-set "
-                f"size):  " + "  |  ".join(tn_parts)
-            )
-
-        # -- Per-method SOLO meta-discovery counts.
-        solo_sum = result.get('solo_per_method', {})
-        solo_line = ""
-        if solo_sum and not is_hypothesis:
-            parts = []
-            for mkey, s in solo_sum.items():
-                n_meta = s.get('mean_n_meta_discovered', 0.0)
-                n_total = s.get('mean_n_total', 0.0)
-                meta_dir = s.get('mean_meta_direction_pct', 0.0)
-                if n_meta >= 0.5:
-                    parts.append(
-                        f"{mkey}: {n_meta:.0f}/{n_total:.0f} meta "
-                        f"(dir {meta_dir:.1f}%)"
-                    )
-                else:
-                    parts.append(f"{mkey}: 0/{n_total:.0f} meta")
-            solo_line = (
-                "\nPer-method SOLO meta-discoveries (FDR<0.05 standalone, "
-                "not intersection):  " + "  |  ".join(parts))
-
         # -- Meta-discovered vs obvious partition.
         part_obvious = result.get('partition_obvious', {})
         part_meta = result.get('partition_meta_discovered', {})
@@ -243,7 +207,7 @@ class LOOTab(QWidget):
             f"{result['max_replication_pct_direction']:.1f}%)\n"
             f"Drill-down (per-gene) reasons reflect the selected primary "
             f"mode: {mode_label}"
-            + solo_line + tn_lines + part_line + by_n_line)
+            + part_line + by_n_line)
 
         # -- Per-fold table.
         n_methods = self._n_methods_getter()

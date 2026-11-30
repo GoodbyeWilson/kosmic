@@ -420,7 +420,6 @@ def run_consensus_loo(datasets: List[pd.DataFrame],
                       replication_threshold: float = DEFAULT_FDR,
                       fold_progress_cb: Optional[Callable[[int, int, str], None]] = None,
                       stage_progress_cb: Optional[Callable[[str], None]] = None,
-                      top_n: int = 1000,
                       ) -> dict:
     """Held-out replication LOO across all studies.
 
@@ -595,75 +594,6 @@ def run_consensus_loo(datasets: List[pd.DataFrame],
         n_not_replicated = consensus_size - n_replicated
         replication_pct  = per_mode_pcts[replication_mode]
 
-        # Per-method standalone call sets (passing THAT method's own
-        # FDR), partitioned into obvious vs meta-discovered. Surfaces
-        # per-method meta-discoveries the intersection consensus hides.
-        solo_per_method = {}
-        for mkey in method_keys:
-            fcol = f'fdr_{mkey}'
-            if fcol not in fold_consensus_df.columns:
-                continue
-            solo = fold_consensus_df[
-                fold_consensus_df[fcol] < consensus_fdr_threshold
-            ].copy()
-            n_total = len(solo)
-            if n_total == 0:
-                solo_per_method[mkey] = {
-                    'n_total': 0,
-                    'n_obvious': 0,
-                    'n_meta_discovered': 0,
-                    'partition_obvious': _partition_stats(solo),
-                    'partition_meta_discovered': _partition_stats(solo),
-                }
-                continue
-            solo['n_contributing_sig'] = solo['names'].map(
-                lambda g, _n=n_sig_per_gene: _n.get(g, 0)).astype(int)
-            solo_obvious = solo[solo['n_contributing_sig'] >= 1]
-            solo_meta    = solo[solo['n_contributing_sig'] == 0]
-            solo_per_method[mkey] = {
-                'n_total':             n_total,
-                'n_obvious':           len(solo_obvious),
-                'n_meta_discovered':   len(solo_meta),
-                'partition_obvious':   _partition_stats(solo_obvious),
-                'partition_meta_discovered': _partition_stats(solo_meta),
-            }
-
-        # Top-N per method (fair cross-method comparison): each method's
-        # top-N genes by its own p-value, replication tested on that
-        # fixed-size slice -- removes the gene-set-size confound.
-        top_n_per_method = {}
-        for mkey in method_keys:
-            pcol = f'pvals_{mkey}'
-            if pcol not in fold_consensus_df.columns:
-                continue
-            ranked = fold_consensus_df.dropna(subset=[pcol]).sort_values(pcol)
-            topn_genes = ranked.head(top_n).copy()
-            topn_size = len(topn_genes)
-            topn_res = _replication_test(
-                topn_genes, held_out,
-                mode=replication_mode,
-                fdr_threshold=replication_threshold,
-            )
-            n_missing_m = int((topn_res['reason'] == 'missing').sum())
-            n_testable_m = max(topn_size - n_missing_m, 0)
-            n_rep_m = int(topn_res['replicated'].sum())
-            n_wrong_m = int((topn_res['reason'] == 'wrong_direction').sum())
-            n_notsig_m = int((topn_res['reason'] == 'not_significant').sum())
-            top_n_per_method[mkey] = {
-                'n':              topn_size,
-                'n_testable':     n_testable_m,
-                'n_replicated':   n_rep_m,
-                'n_wrong_dir':    n_wrong_m,
-                'n_not_sig':      n_notsig_m,
-                'n_missing':      n_missing_m,
-                'replication_pct': (100.0 * n_rep_m / n_testable_m
-                                    if n_testable_m > 0 else 0.0),
-                'wrong_dir_pct':   (100.0 * n_wrong_m / n_testable_m
-                                    if n_testable_m > 0 else 0.0),
-                'not_sig_pct':     (100.0 * n_notsig_m / n_testable_m
-                                    if n_testable_m > 0 else 0.0),
-            }
-
         fold_entry = {
             'fold_index':       j,
             'study_held_out':   held_out_label,
@@ -681,12 +611,9 @@ def run_consensus_loo(datasets: List[pd.DataFrame],
             'replication_pct_loose':     per_mode_pcts['loose'],
             'replication_pct_direction': per_mode_pcts['direction_only'],
             'per_gene_df':      per_gene_df,
-            'top_n_per_method': top_n_per_method,
-            'top_n':            top_n,
             'partition_obvious':         partition_obvious,
             'partition_meta_discovered': partition_meta,
             'partition_by_n_contributing': partition_by_n,
-            'solo_per_method':  solo_per_method,
         }
 
         folds.append(fold_entry)
@@ -705,66 +632,6 @@ def run_consensus_loo(datasets: List[pd.DataFrame],
     avg_loose,  min_loose,  max_loose  = _agg('replication_pct_loose')
     avg_dir,    min_dir,    max_dir    = _agg('replication_pct_direction')
     avg_pct,    min_pct,    max_pct    = _agg('replication_pct')
-
-    # Per-method top-N: fixed gene-set size removes the consensus-size confound.
-    top_n_summary = {}
-    for mkey in method_keys:
-        rep_vals, wrong_vals, notsig_vals, size_vals = [], [], [], []
-        for f in folds:
-            tn = f.get('top_n_per_method', {}).get(mkey)
-            if tn is None or tn.get('n_testable', 0) == 0:
-                continue
-            rep_vals.append(tn['replication_pct'])
-            wrong_vals.append(tn['wrong_dir_pct'])
-            notsig_vals.append(tn['not_sig_pct'])
-            size_vals.append(tn['n'])
-        if not rep_vals:
-            continue
-        top_n_summary[mkey] = {
-            'mean_replication_pct': float(np.mean(rep_vals)),
-            'min_replication_pct':  float(np.min(rep_vals)),
-            'max_replication_pct':  float(np.max(rep_vals)),
-            'mean_wrong_dir_pct':   float(np.mean(wrong_vals)),
-            'mean_not_sig_pct':     float(np.mean(notsig_vals)),
-            'mean_n':               float(np.mean(size_vals)),
-        }
-
-    # Per-method solo partition.
-    solo_summary = {}
-    for mkey in method_keys:
-        total_vals, obv_vals, meta_vals = [], [], []
-        meta_dir_vals, meta_strict_vals = [], []
-        obv_dir_vals, obv_strict_vals = [], []
-        for f in folds:
-            sm = f.get('solo_per_method', {}).get(mkey)
-            if sm is None:
-                continue
-            total_vals.append(sm.get('n_total', 0))
-            obv_vals.append(sm.get('n_obvious', 0))
-            meta_vals.append(sm.get('n_meta_discovered', 0))
-            obv_p = sm.get('partition_obvious', {})
-            meta_p = sm.get('partition_meta_discovered', {})
-            if obv_p.get('n_testable', 0) > 0:
-                obv_dir_vals.append(obv_p.get('replication_pct_direction_only', 0.0))
-                obv_strict_vals.append(obv_p.get('replication_pct_strict', 0.0))
-            if meta_p.get('n_testable', 0) > 0:
-                meta_dir_vals.append(meta_p.get('replication_pct_direction_only', 0.0))
-                meta_strict_vals.append(meta_p.get('replication_pct_strict', 0.0))
-        if not total_vals:
-            continue
-        solo_summary[mkey] = {
-            'mean_n_total':           float(np.mean(total_vals)),
-            'mean_n_obvious':         float(np.mean(obv_vals)),
-            'mean_n_meta_discovered': float(np.mean(meta_vals)),
-            'mean_obvious_direction_pct': (
-                float(np.mean(obv_dir_vals)) if obv_dir_vals else 0.0),
-            'mean_obvious_strict_pct': (
-                float(np.mean(obv_strict_vals)) if obv_strict_vals else 0.0),
-            'mean_meta_direction_pct': (
-                float(np.mean(meta_dir_vals)) if meta_dir_vals else 0.0),
-            'mean_meta_strict_pct': (
-                float(np.mean(meta_strict_vals)) if meta_strict_vals else 0.0),
-        }
 
     def _agg_partition(key):
         rows = [f.get(key, {}) for f in valid]
@@ -822,11 +689,6 @@ def run_consensus_loo(datasets: List[pd.DataFrame],
         'avg_replication_pct_direction': avg_dir,
         'min_replication_pct_direction': min_dir,
         'max_replication_pct_direction': max_dir,
-        'top_n':                  top_n,
-        'top_n_per_method':       top_n_summary,
-        # Honest per-method counts (each method's own FDR<0.05 call set,
-        # not biased by intersection vetoes).
-        'solo_per_method':        solo_summary,
         'partition_obvious':         partition_obvious_summary,
         'partition_meta_discovered': partition_meta_summary,
         'partition_by_n_contributing': partition_by_n_summary,
