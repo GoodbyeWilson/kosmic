@@ -220,11 +220,6 @@ _PAGE_BASE_EXCEPTIONS = {
     # AnnotateTab is structurally embedded inside ClusterTab. Documented
     # in cluster_tab.py:_setup_ui and annotate_tab.py docstring.
     "kosmic/gui/scrna/tabs/annotate_tab.py",
-    # MethodsComparisonPage hosts a SidebarPage via composition because
-    # it has a page-title row above the sidebar+content body that the
-    # SidebarPage layout doesn't accommodate. The composition is
-    # documented in methods_comparison_page._setup_ui.
-    "kosmic/gui/meta_analysis/pages/methods_comparison_page.py",
 }
 
 # Directories whose contents are page-helpers / sub-widgets, not the

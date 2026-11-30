@@ -1,6 +1,6 @@
 # Meta-Analysis
 
-Pool DE results across multiple studies. Three modes: discovery, hypothesis (pre-specified pathways), and Consensus Overview (the meta-analysis methods compared with each other).
+Pool DE results across multiple studies. Two modes: discovery and hypothesis (pre-specified pathways). Methods are compared in the [Methods Comparison](../comparison/index.md) workspace.
 
 ## Pages in this workspace
 
@@ -14,6 +14,6 @@ Pool DE results across multiple studies. Three modes: discovery, hypothesis (pre
 
 *TODO.*
 
-## Outputs (consensus, AUC, LOO)
+## Outputs (consensus, LOO)
 
 *TODO.*

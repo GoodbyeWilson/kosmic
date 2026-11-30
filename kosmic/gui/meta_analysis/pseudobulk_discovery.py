@@ -1,9 +1,8 @@
 # Pseudobulk-path discovery for the meta-analysis pages.
 #
-# Both the consensus-MA page and the methods-comparison page need to
-# locate '*_pseudobulk.csv' files alongside (or under) the user's DE
-# result CSVs. Discovery is the same algorithm in both places, so it
-# lives here as a free function rather than as a method on either page.
+# The gene meta-analysis page needs to locate '*_pseudobulk.csv' files
+# alongside (or under) the user's DE result CSVs, for the permutation
+# calibration. Discovery lives here as a free function.
 #
 # Caching: results are cached in-memory keyed on the dataset-path tuple,
 # and persisted across sessions via 'QSettings' so re-opening the app

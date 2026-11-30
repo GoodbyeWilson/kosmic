@@ -157,7 +157,7 @@ class GeneMAPage(SidebarTabbedPage):
         # Stores raw data; widgets re-render on restore.
         # (Reproducibility cache lives on the ReproducibilityTab.)
         self._results_by_mode = {
-            'exploratory': None, 'hypothesis': None, 'comparison': None,
+            'exploratory': None, 'hypothesis': None,
         }
         self.progress_bar = None
         self._setup_ui()
@@ -672,8 +672,6 @@ class GeneMAPage(SidebarTabbedPage):
         Set 'hypothesis' or 'exploratory' (Discovery) mode.
 
         Called by the workspace based on the user's mode-chooser selection.
-        Consensus Overview is a separate workflow with its own pages, not
-        a mode handled here.
         """
         previous = self._mode
 

@@ -50,186 +50,6 @@ REPLICATION_LABELS = {
 }
 
 
-# Held-out case/control AUC
-
-def _module_score_sum_of_signed_z(held_out_pb: dict,
-                                  consensus_genes: List[str],
-                                  consensus_signs: np.ndarray) -> np.ndarray:
-    """Signed z-score module score, one number per held-out sample.
-
-    For each sample s and consensus gene g: z(expr[s, g]) * sign(pooled_logFC_g),
-    with z computed per gene across samples in the held-out dataset.
-    Up-genes contribute positively, down-genes negatively.
-
-    Parameters
-    ----------
-    held_out_pb : dict
-        Pseudobulk with keys 'expression' (n_samples, n_genes),
-        'gene_names' (list), 'conditions' (n_samples,).
-    consensus_genes : list of str
-        Gene names from the K-1 consensus to use for scoring.
-    consensus_signs : ndarray of +1/-1
-        Pooled direction for each consensus gene (aligned with
-        'consensus_genes'). Genes with sign 0 are treated as +1.
-
-    Returns
-    -------
-    module_scores : ndarray (n_samples,)
-    """
-    expr = np.asarray(held_out_pb['expression'], dtype=float)
-    gene_names = list(held_out_pb['gene_names'])
-    gene_to_idx = {g: i for i, g in enumerate(gene_names)}
-
-    mask = np.array([g in gene_to_idx for g in consensus_genes])
-    idxs = np.array([gene_to_idx[g] for g in consensus_genes if g in gene_to_idx])
-    signs = consensus_signs[mask]
-    signs = np.where(signs == 0, 1.0, signs)
-
-    if idxs.size == 0:
-        return np.zeros(expr.shape[0])
-
-    sub = expr[:, idxs]
-    mu = sub.mean(axis=0, keepdims=True)
-    sd = sub.std(axis=0, ddof=0, keepdims=True)
-    z = np.where(sd > 0, (sub - mu) / sd, 0.0)
-    signed = z * signs[None, :]
-    return signed.sum(axis=1)
-
-
-def _module_score_ucell(held_out_pb: dict,
-                        consensus_genes: List[str],
-                        consensus_signs: np.ndarray) -> np.ndarray:
-    """Rank-based module score matching SumRank paper's UCell approach.
-
-    For each sample: rank all genes by expression (1 = lowest, N = highest),
-    normalise to [0, 1]. Module score = mean normalised rank of up-genes
-    minus mean normalised rank of down-genes. No absolute-expression
-    information used -- robust to normalisation differences across
-    datasets.
-
-    Returns
-    -------
-    module_scores : ndarray (n_samples,)
-    """
-    from scipy.stats import rankdata
-
-    expr = np.asarray(held_out_pb['expression'], dtype=float)
-    gene_names = list(held_out_pb['gene_names'])
-    gene_to_idx = {g: i for i, g in enumerate(gene_names)}
-
-    up_idx = [gene_to_idx[g] for g, s in zip(consensus_genes, consensus_signs)
-              if g in gene_to_idx and s > 0]
-    down_idx = [gene_to_idx[g] for g, s in zip(consensus_genes, consensus_signs)
-                if g in gene_to_idx and s < 0]
-
-    n_samples, n_genes = expr.shape
-    if n_genes == 0:
-        return np.zeros(n_samples)
-
-    scores = np.zeros(n_samples)
-    for i in range(n_samples):
-        ranks = rankdata(expr[i, :]) / n_genes  # normalise to (0, 1]
-        up_score = ranks[up_idx].mean() if up_idx else 0.5
-        down_score = ranks[down_idx].mean() if down_idx else 0.5
-        scores[i] = up_score - down_score
-    return scores
-
-
-def _resolve_pb_role_masks(held_out_pb: dict) -> tuple:
-    """Return (is_disease, is_control) boolean masks for a pseudobulk.
-
-    Roles come from the pseudobulk's 'role' column (populated by
-    'load_pseudobulk_set'). Returns (None, None) if the pseudobulk
-    has no role information.
-    """
-    role = held_out_pb.get('role')
-    if role is None:
-        return None, None
-    role = np.asarray(role)
-    return (role == 'disease'), (role == 'control')
-
-
-def _held_out_auc(held_out_pb: Optional[dict],
-                  consensus_df: pd.DataFrame) -> dict:
-    """Compute held-out case/control AUC for a consensus gene list.
-
-    Returns a dict with keys:
-        'auc_sum_of_z':   float or nan -- primary (effect-size-aware)
-        'auc_ucell':      float or nan -- SumRank-paper parity
-        'n_disease':      int
-        'n_control':      int
-        'n_genes_used':   int -- consensus genes present in held-out
-        'note':           str -- reason for nan if any
-
-    Returns nans if pseudobulk is missing, if the consensus is empty,
-    or if the held-out study has fewer than 2 samples per group.
-
-    Per-sample roles come from the pseudobulk's 'role' column
-    (populated by 'load_pseudobulk_set').
-    """
-    result = {
-        'auc_sum_of_z': np.nan,
-        'auc_ucell': np.nan,
-        'n_disease': 0,
-        'n_control': 0,
-        'n_genes_used': 0,
-        'note': '',
-    }
-
-    if held_out_pb is None:
-        result['note'] = 'no pseudobulk (analytical-only LOO)'
-        return result
-    if consensus_df is None or len(consensus_df) == 0:
-        result['note'] = 'empty consensus'
-        return result
-
-    is_disease, is_control = _resolve_pb_role_masks(held_out_pb)
-    if is_disease is None:
-        result['note'] = 'no role assignment in pseudobulk'
-        return result
-
-    n_dis = int(is_disease.sum())
-    n_ctrl = int(is_control.sum())
-    result['n_disease'] = n_dis
-    result['n_control'] = n_ctrl
-    if n_dis < 2 or n_ctrl < 2:
-        result['note'] = f'insufficient samples (dis={n_dis}, ctrl={n_ctrl})'
-        return result
-
-    consensus_genes = consensus_df['names'].tolist()
-    logfc = consensus_df['logfoldchanges'].to_numpy(dtype=float)
-    signs = np.sign(logfc)
-
-    gene_names_set = set(held_out_pb['gene_names'])
-    n_used = sum(1 for g in consensus_genes if g in gene_names_set)
-    result['n_genes_used'] = n_used
-    if n_used == 0:
-        result['note'] = 'no consensus genes measured in held-out'
-        return result
-
-    keep_mask = (is_disease | is_control)
-    keep_idx = np.where(keep_mask)[0]
-    y = is_disease[keep_idx].astype(int)
-
-    pb_slim = {
-        'expression': np.asarray(held_out_pb['expression'])[keep_idx, :],
-        'gene_names': held_out_pb['gene_names'],
-    }
-
-    try:
-        from sklearn.metrics import roc_auc_score
-        scores_z = _module_score_sum_of_signed_z(pb_slim, consensus_genes, signs)
-        if np.std(scores_z) > 0:
-            result['auc_sum_of_z'] = float(roc_auc_score(y, scores_z))
-        scores_u = _module_score_ucell(pb_slim, consensus_genes, signs)
-        if np.std(scores_u) > 0:
-            result['auc_ucell'] = float(roc_auc_score(y, scores_u))
-    except Exception as e:
-        result['note'] = f'AUC failed: {type(e).__name__}: {e}'
-
-    return result
-
-
 # Replication test
 
 def _replication_test(consensus_df: pd.DataFrame,
@@ -596,13 +416,11 @@ def run_consensus_loo(datasets: List[pd.DataFrame],
                       labels: List[str],
                       params: dict,
                       replication_mode: str = 'strict',
-                      pseudobulk_data: Optional[List[dict]] = None,
                       consensus_fdr_threshold: float = DEFAULT_FDR,
                       replication_threshold: float = DEFAULT_FDR,
                       fold_progress_cb: Optional[Callable[[int, int, str], None]] = None,
                       stage_progress_cb: Optional[Callable[[str], None]] = None,
                       top_n: int = 1000,
-                      stash_fold_details: bool = False,
                       ) -> dict:
     """Held-out replication LOO across all studies.
 
@@ -619,8 +437,6 @@ def run_consensus_loo(datasets: List[pd.DataFrame],
         GeneMAWorker-shaped: method_keys, min_studies. 'calibration',
         when given, must be 'analytical'.
     replication_mode : 'strict' | 'loose' | 'direction_only'
-    pseudobulk_data : list of dict, optional
-        Each study's pseudobulk, for the held-out case/control AUC.
     consensus_fdr_threshold : FDR for "gene in the K-1 fold consensus".
     replication_threshold   : FDR (strict) / p (loose) for held-out replication.
 
@@ -656,9 +472,6 @@ def run_consensus_loo(datasets: List[pd.DataFrame],
         raise ValueError(
             "LOO validation uses analytical p-values only; got "
             f"calibration={params.get('calibration')!r}.")
-    if pseudobulk_data is not None and len(pseudobulk_data) != K:
-        raise ValueError(
-            f"len(pseudobulk_data) ({len(pseudobulk_data)}) != K ({K})")
 
     folds = []
     for j in range(K):
@@ -851,22 +664,6 @@ def run_consensus_loo(datasets: List[pd.DataFrame],
                                     if n_testable_m > 0 else 0.0),
             }
 
-        # AUC via two module scores: sum-of-signed-z (primary) and
-        # UCell rank (SumRank-paper parity). Requires pseudobulk;
-        # silently nan for analytical-only runs.
-        held_out_pb = (pseudobulk_data[j] if pseudobulk_data is not None
-                       else None)
-        auc_consensus = _held_out_auc(held_out_pb, consensus_genes)
-
-        auc_per_method = {}
-        for mkey in method_keys:
-            pcol = f'pvals_{mkey}'
-            if pcol not in fold_consensus_df.columns:
-                continue
-            ranked = fold_consensus_df.dropna(subset=[pcol]).sort_values(pcol)
-            topn_genes = ranked.head(top_n)
-            auc_per_method[mkey] = _held_out_auc(held_out_pb, topn_genes)
-
         fold_entry = {
             'fold_index':       j,
             'study_held_out':   held_out_label,
@@ -889,39 +686,8 @@ def run_consensus_loo(datasets: List[pd.DataFrame],
             'partition_obvious':         partition_obvious,
             'partition_meta_discovered': partition_meta,
             'partition_by_n_contributing': partition_by_n,
-            'auc_consensus':    auc_consensus,
-            'auc_per_method':   auc_per_method,
             'solo_per_method':  solo_per_method,
         }
-
-        # Stash the minimal held-out data + per-method gene sets so the
-        # Consensus Evaluation page can compute direction replication
-        # for arbitrary method combinations without re-running LOO.
-        if stash_fold_details:
-            called_by_method = {}
-            for mkey in method_keys:
-                fcol = f'fdr_{mkey}'
-                if fcol not in fold_consensus_df.columns:
-                    continue
-                called_by_method[mkey] = [
-                    str(g) for g in fold_consensus_df.loc[
-                        fold_consensus_df[fcol] < consensus_fdr_threshold,
-                        'names']
-                ]
-            keep_cons_cols = ['names', 'logfoldchanges']
-            all_genes_with_lfc = fold_consensus_df[
-                [c for c in keep_cons_cols
-                 if c in fold_consensus_df.columns]].copy()
-            keep_ho_cols = ['names', 'logfoldchanges', 'pvals', 'pvals_adj']
-            held_out_min = held_out[
-                [c for c in keep_ho_cols
-                 if c in held_out.columns]].copy()
-            fold_entry['_stash'] = {
-                'called_genes_by_method': called_by_method,
-                'all_genes_with_lfc':     all_genes_with_lfc,
-                'held_out_min':           held_out_min,
-                'n_sig_per_gene':         dict(n_sig_per_gene),
-            }
 
         folds.append(fold_entry)
 
@@ -940,18 +706,6 @@ def run_consensus_loo(datasets: List[pd.DataFrame],
     avg_dir,    min_dir,    max_dir    = _agg('replication_pct_direction')
     avg_pct,    min_pct,    max_pct    = _agg('replication_pct')
 
-    def _agg_auc(key):
-        vals = [f.get('auc_consensus', {}).get(key, np.nan) for f in valid]
-        vals = [v for v in vals if np.isfinite(v)]
-        if not vals:
-            return np.nan, np.nan, np.nan
-        return (float(np.mean(vals)),
-                float(np.min(vals)),
-                float(np.max(vals)))
-
-    avg_auc_z, min_auc_z, max_auc_z = _agg_auc('auc_sum_of_z')
-    avg_auc_u, min_auc_u, max_auc_u = _agg_auc('auc_ucell')
-
     # Per-method top-N: fixed gene-set size removes the consensus-size confound.
     top_n_summary = {}
     for mkey in method_keys:
@@ -966,17 +720,6 @@ def run_consensus_loo(datasets: List[pd.DataFrame],
             size_vals.append(tn['n'])
         if not rep_vals:
             continue
-        # AUC computable only when pseudobulk is present with valid group sizes.
-        auc_z_vals, auc_u_vals = [], []
-        for f in folds:
-            am = f.get('auc_per_method', {}).get(mkey, {})
-            z = am.get('auc_sum_of_z', np.nan)
-            u = am.get('auc_ucell', np.nan)
-            if np.isfinite(z):
-                auc_z_vals.append(z)
-            if np.isfinite(u):
-                auc_u_vals.append(u)
-
         top_n_summary[mkey] = {
             'mean_replication_pct': float(np.mean(rep_vals)),
             'min_replication_pct':  float(np.min(rep_vals)),
@@ -984,13 +727,9 @@ def run_consensus_loo(datasets: List[pd.DataFrame],
             'mean_wrong_dir_pct':   float(np.mean(wrong_vals)),
             'mean_not_sig_pct':     float(np.mean(notsig_vals)),
             'mean_n':               float(np.mean(size_vals)),
-            'mean_auc_sum_of_z':    (float(np.mean(auc_z_vals))
-                                     if auc_z_vals else np.nan),
-            'mean_auc_ucell':       (float(np.mean(auc_u_vals))
-                                     if auc_u_vals else np.nan),
         }
 
-    # Per-method solo partition (Comparison-mode headline).
+    # Per-method solo partition.
     solo_summary = {}
     for mkey in method_keys:
         total_vals, obv_vals, meta_vals = [], [], []
@@ -1083,13 +822,6 @@ def run_consensus_loo(datasets: List[pd.DataFrame],
         'avg_replication_pct_direction': avg_dir,
         'min_replication_pct_direction': min_dir,
         'max_replication_pct_direction': max_dir,
-        # Held-out case/control AUC; nan if analytical-only LOO.
-        'avg_auc_sum_of_z': avg_auc_z,
-        'min_auc_sum_of_z': min_auc_z,
-        'max_auc_sum_of_z': max_auc_z,
-        'avg_auc_ucell':    avg_auc_u,
-        'min_auc_ucell':    min_auc_u,
-        'max_auc_ucell':    max_auc_u,
         'top_n':                  top_n,
         'top_n_per_method':       top_n_summary,
         # Honest per-method counts (each method's own FDR<0.05 call set,

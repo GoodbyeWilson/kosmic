@@ -86,9 +86,9 @@ studies, annotated once, and the labels transferred back to each study.
 - **Discovery mode** — genome-wide meta-analysis to find the genes that
   are consistently differentially expressed in a cell type across
   studies, followed by enrichment analysis of the pooled result.
-- **Consensus Overview** — run every pooling method on the same studies
-  and compare their behaviour and reproducibility by leave-one-study-out
-  replication.
+
+The pooling methods are compared with each other and with merged
+pseudobulk in the **Methods Comparison** workspace.
 
 The statistical reasoning behind the defaults is set out in the
 documentation's [Statistical approach](https://goodbyewilson.github.io/kosmic/meta/statistics/).

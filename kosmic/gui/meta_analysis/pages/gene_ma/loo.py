@@ -160,48 +160,14 @@ class LOOTab(QWidget):
         if tn_summary and not is_hypothesis:
             tn_parts = []
             for mkey, stats in tn_summary.items():
-                auc_z = stats.get('mean_auc_sum_of_z', float('nan'))
-                auc_u = stats.get('mean_auc_ucell', float('nan'))
-                auc_suffix = ""
-                # Only show AUC if it was computed (pseudobulk available).
-                # 'x == x' filters NaN without importing numpy.
-                if auc_z == auc_z or auc_u == auc_u:
-                    parts = []
-                    if auc_z == auc_z:
-                        parts.append(f"AUCz {auc_z:.2f}")
-                    if auc_u == auc_u:
-                        parts.append(f"AUCu {auc_u:.2f}")
-                    auc_suffix = f", {' / '.join(parts)}"
                 tn_parts.append(
                     f"{mkey}: {stats['mean_replication_pct']:.1f}% "
-                    f"(wd {stats['mean_wrong_dir_pct']:.1f}%{auc_suffix})"
+                    f"(wd {stats['mean_wrong_dir_pct']:.1f}%)"
                 )
             tn_lines = (
                 f"\nPer-method top-{tn_size} (fair comparison, fixed gene-set "
                 f"size):  " + "  |  ".join(tn_parts)
             )
-
-        # -- Consensus-level AUC line.
-        auc_line = ""
-        avg_auc_z = result.get('avg_auc_sum_of_z', float('nan'))
-        avg_auc_u = result.get('avg_auc_ucell', float('nan'))
-        if avg_auc_z == avg_auc_z or avg_auc_u == avg_auc_u:
-            parts = []
-            if avg_auc_z == avg_auc_z:
-                parts.append(
-                    f"AUC (sum-of-signed-z): {avg_auc_z:.3f} "
-                    f"(range {result['min_auc_sum_of_z']:.3f}-"
-                    f"{result['max_auc_sum_of_z']:.3f})"
-                )
-            if avg_auc_u == avg_auc_u:
-                parts.append(
-                    f"AUC (UCell-rank): {avg_auc_u:.3f} "
-                    f"(range {result['min_auc_ucell']:.3f}-"
-                    f"{result['max_auc_ucell']:.3f})"
-                )
-            auc_line = (
-                "\nHeld-out case/control prediction on the consensus gene "
-                "list:  " + "  |  ".join(parts))
 
         # -- Per-method SOLO meta-discovery counts.
         solo_sum = result.get('solo_per_method', {})
@@ -277,7 +243,7 @@ class LOOTab(QWidget):
             f"{result['max_replication_pct_direction']:.1f}%)\n"
             f"Drill-down (per-gene) reasons reflect the selected primary "
             f"mode: {mode_label}"
-            + auc_line + solo_line + tn_lines + part_line + by_n_line)
+            + solo_line + tn_lines + part_line + by_n_line)
 
         # -- Per-fold table.
         n_methods = self._n_methods_getter()
@@ -319,33 +285,6 @@ class LOOTab(QWidget):
                    "when individual studies are underpowered."),
         ]
 
-        # Append AUC columns if any fold computed them.
-        any_auc_z = any(
-            (f.get('auc_consensus') or {}).get('auc_sum_of_z', float('nan'))
-            == (f.get('auc_consensus') or {}).get('auc_sum_of_z', float('nan'))
-            for f in result['folds'])
-        any_auc_u = any(
-            (f.get('auc_consensus') or {}).get('auc_ucell', float('nan'))
-            == (f.get('auc_consensus') or {}).get('auc_ucell', float('nan'))
-            for f in result['folds'])
-        if any_auc_z:
-            cols.append(Column('AUC (z)', '_auc_z', '.3f',
-                "Held-out case/control AUC using sum-of-signed-z module "
-                "score on the consensus gene list. Higher = consensus "
-                "genes distinguish disease from control in the held-out "
-                "study. AUC < 0.5 = inverse predictor (sign-flip pathology)."))
-        if any_auc_u:
-            cols.append(Column('AUC (UCell)', '_auc_u', '.3f',
-                "Held-out case/control AUC using rank-based UCell-style "
-                "module score. Provided for direct parity with SumRank "
-                "paper's validation. Non-parametric, ignores effect "
-                "magnitude."))
-
-        # Flatten fold dicts to a DataFrame so the widget can iterate.
-        for f in result['folds']:
-            au = f.get('auc_consensus') or {}
-            f['_auc_z'] = au.get('auc_sum_of_z', float('nan'))
-            f['_auc_u'] = au.get('auc_ucell', float('nan'))
         folds_df = pd.DataFrame(result['folds'])
 
         def _decorate(item, row, col_i):
@@ -354,11 +293,6 @@ class LOOTab(QWidget):
             if col_i == 0 and 'fold_index' in row.index:
                 item.setData(Qt.ItemDataRole.UserRole + 1,
                              int(row['fold_index']))
-            # AUC cols carry '-' for missing instead of the default 'N/A'
-            # (folds without pseudobulk can't compute AUC).
-            if cols[col_i].key in ('_auc_z', '_auc_u') \
-                    and item.text() == 'N/A':
-                item.setText('-')
 
         self.fold_table.set_schema(cols)
         self.fold_table.set_data(folds_df, decorate=_decorate)
