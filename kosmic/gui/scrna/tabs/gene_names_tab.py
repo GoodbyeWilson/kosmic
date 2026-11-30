@@ -18,6 +18,7 @@ from kosmic.gui.shared.widgets import (
 )
 from kosmic.gui.shared import dialogs, run_worker
 from kosmic.scrna.load.h5ad_meta import save_h5ad
+from kosmic.gui.shared import tokens as T
 
 
 # ---------------------------------------------------------------------------
@@ -159,7 +160,7 @@ class GeneNamesTab(SidebarPage):
     """Tab for reviewing and applying gene name harmonisation."""
 
     help_id = "scrna/gene_names"
-    CONTENT_MARGINS = (16, 16, 16, 16)
+    CONTENT_MARGINS = (T.SPACE_LG,) * 4
     CONTENT_SPACING = 12
 
     log_message = pyqtSignal(str)
@@ -407,10 +408,6 @@ class GeneNamesTab(SidebarPage):
         vhdr.setFixedWidth(52)
         hdr.sortIndicatorChanged.connect(
             lambda _c, _o: self._renumber_rows())
-        # Flat rows, like the Project table. Alternating bands fight the
-        # hover and selection colours and make a long list harder to read
-        # across, not easier.
-        self._table.setAlternatingRowColors(False)
         self._table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self._table.setSortingEnabled(True)
         self._table.setSelectionBehavior(

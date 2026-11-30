@@ -421,7 +421,6 @@ class ValidationPage(SidebarTabbedPage):
 
         summary = rep['feature_summary']
         feat_table = ResultsTable()
-        feat_table.setAlternatingRowColors(True)
         feat_table.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows)
 
@@ -481,7 +480,6 @@ class ValidationPage(SidebarTabbedPage):
         t2_lay.addWidget(t2_explain)
 
         ps_table = ResultsTable()
-        ps_table.setAlternatingRowColors(True)
         ps_table.set_schema([
             Column('Held out',     'study_held_out',      's'),
             Column('Consensus',    'n_consensus',         'd'),
@@ -519,7 +517,6 @@ class ValidationPage(SidebarTabbedPage):
 
         pg_shown = per_gene.head(500) if len(per_gene) else per_gene
         pg_table = ResultsTable()
-        pg_table.setAlternatingRowColors(True)
         pg_table.set_schema([
             Column('Gene',          'gene',                 's'),
             Column('N folds',       'n_folds',              'd'),

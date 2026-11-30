@@ -91,7 +91,6 @@ class LOOTab(QWidget):
         self.fold_table.setSelectionMode(
             QAbstractItemView.SelectionMode.SingleSelection)
         self.fold_table.setSortingEnabled(True)
-        self.fold_table.setAlternatingRowColors(True)
         self.fold_table.itemSelectionChanged.connect(self._on_fold_selected)
         fold_lay.addWidget(self.fold_table)
         splitter.addWidget(fold_box)
@@ -105,7 +104,6 @@ class LOOTab(QWidget):
         self.gene_table.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows)
         self.gene_table.setSortingEnabled(True)
-        self.gene_table.setAlternatingRowColors(True)
         gene_lay.addWidget(self.gene_table)
         splitter.addWidget(gene_box)
 

@@ -179,7 +179,6 @@ class EnrichmentPage(SidebarTabbedPage):
         # -- Right content area: tabs (provided by SidebarTabbedPage) --
         self._tabs = self.tabs
         self._table = ResultsTable()
-        self._table.setAlternatingRowColors(True)
         self._table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self._table.setSortingEnabled(True)
         self._tabs.addTab(self._table, "Results Table")

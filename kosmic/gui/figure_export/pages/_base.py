@@ -25,6 +25,7 @@ from kosmic.gui.shared.widgets import (
     BaseWorker, SecondaryButton, SecondaryLabel, SidebarPage,
 )
 from kosmic.visualisation import save_figure
+from kosmic.gui.shared import tokens as T
 
 
 #: Held while a figure is built and drawn. Matplotlib is not thread-safe
@@ -131,7 +132,7 @@ class FigurePage(SidebarPage):
     # are short, so no scroll; margins slightly larger to suit the
     # title-on-top layout.
     SIDEBAR_SCROLLABLE = False
-    SIDEBAR_MARGINS = (12, 12, 12, 12)
+    SIDEBAR_MARGINS = (T.SPACE_MD,) * 4
 
     TITLE = "Figure"
     UNAVAILABLE_MESSAGE = "This figure is not available in the current state."

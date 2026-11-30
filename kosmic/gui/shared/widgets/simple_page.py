@@ -33,6 +33,8 @@ from PyQt6.QtWidgets import (
     QFrame, QScrollArea, QVBoxLayout, QWidget,
 )
 
+from kosmic.gui.shared import tokens as T
+
 
 class SimplePage(QWidget):
     """Archetype-1 base: vertical body, no sidebar, no tabs."""
@@ -42,8 +44,8 @@ class SimplePage(QWidget):
     help_id: str = "index"
 
     SCROLLABLE: bool = False
-    CONTENT_MARGINS: Tuple[int, int, int, int] = (16, 16, 16, 16)
-    CONTENT_SPACING: int = 12
+    CONTENT_MARGINS: Tuple[int, int, int, int] = (T.SPACE_LG,) * 4
+    CONTENT_SPACING: int = T.SPACE_MD
 
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)

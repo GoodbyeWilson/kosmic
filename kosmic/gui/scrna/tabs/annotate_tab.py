@@ -1022,7 +1022,6 @@ class AnnotateTab(QWidget):
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         header.setStretchLastSection(True)
         self.cluster_table.setHorizontalScrollMode(QTableWidget.ScrollMode.ScrollPerPixel)
-        self.cluster_table.setAlternatingRowColors(True)
         self.cluster_table.setToolTip("Right-click for options, double-click 'Assigned Type' to rename")
         self.cluster_table.cellDoubleClicked.connect(self._on_cluster_table_double_click)
         self.cluster_table.cellChanged.connect(self._on_cluster_table_cell_changed)
@@ -1592,7 +1591,6 @@ class AnnotateTab(QWidget):
         self._top_genes_table.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.ResizeToContents)
         self._top_genes_table.horizontalHeader().setStretchLastSection(True)
-        self._top_genes_table.setAlternatingRowColors(True)
         self._top_genes_table.setSelectionBehavior(
             QTableWidget.SelectionBehavior.SelectRows)
         parent_layout.addWidget(self._top_genes_table, 1)

@@ -11,6 +11,7 @@ from PyQt6.QtGui import QFont, QGuiApplication
 import numpy as np
 from kosmic import DEFAULT_FDR, DEFAULT_LFC_THRESHOLD
 from kosmic.gui.shared.widgets import SecondaryLabel, SimplePage
+from kosmic.gui.shared import tokens as T
 
 
 # Reference catalogue. Each entry maps a "feature" key (something the
@@ -38,7 +39,7 @@ class MethodsPage(SimplePage):
     """Values + references fact sheet."""
 
     help_id = "de/methods"
-    CONTENT_MARGINS = (8, 8, 8, 8)
+    CONTENT_MARGINS = (T.SPACE_SM,) * 4
     CONTENT_SPACING = 6
 
     def __init__(self, workspace):

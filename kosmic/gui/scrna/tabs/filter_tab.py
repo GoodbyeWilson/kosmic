@@ -22,6 +22,7 @@ from kosmic.gui.shared.theme import NoScrollComboBox
 from kosmic.gui.shared.widgets import BaseWorker, Column, HintLabel, PrimaryButton, ResultsTable, SettingsGroup, SidebarPage
 from kosmic.gui.shared import dialogs, run_worker
 from kosmic.scrna.load.h5ad_meta import save_h5ad
+from kosmic.gui.shared import tokens as T
 
 
 class FilterWorker(BaseWorker):
@@ -156,7 +157,7 @@ class FilterTab(SidebarPage):
     """Tab for filtering cells by type."""
 
     help_id = "scrna/subset"
-    CONTENT_MARGINS = (10, 10, 10, 10)
+    CONTENT_MARGINS = (T.SPACE_MD,) * 4
 
     # Signal to notify other tabs when filtered data is ready
     filtered_data_ready = pyqtSignal(str)  # path to filtered h5ad

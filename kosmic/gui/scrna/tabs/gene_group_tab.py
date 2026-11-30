@@ -203,7 +203,6 @@ class GeneGroupTab(SidebarPage):
             Column("Mean expr", "mean_expr", ".2f"),
             Column("% expressing", "pct_expressing", ".0%"),
         ])
-        self._table.setAlternatingRowColors(False)
         # Sorting off: the point of this table is that its rows line up
         # with the plot's, and sorting silently breaks that.
         self._table.setSortingEnabled(False)

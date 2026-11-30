@@ -1631,7 +1631,8 @@ class AppWindow(QMainWindow):
 
 def main():
     app = QApplication(sys.argv)
-    app.setStyle("Fusion")
+    from kosmic.gui.shared.style import KosmicStyle
+    app.setStyle(KosmicStyle())
     apply_theme(app, ThemeMode.DARK)
     app.setApplicationName("KOSMIC")
     app.setApplicationVersion("0.1.0")
