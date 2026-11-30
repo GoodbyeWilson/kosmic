@@ -369,15 +369,9 @@ class MetaAnalysisWorkspace(QWidget):
             self.status_message.emit("No DE results found")
             return
 
-        # Auto-load all DE results (prefer the 3 per-method CSVs)
+        # Every DE result on the chosen counts (ADR-015).
         de_files = [e for e in discovered if e['file_type'] == 'de_results']
-        gene_files = [e for e in discovered if e['file_type'] == 'gene']
-
-        # Results on the chosen counts only (ADR-015).
-        de_files = self._results_on_chosen_counts(de_files)
-
-        # Prefer DE results; fall back to GeneStats files
-        to_load = de_files if de_files else gene_files
+        to_load = self._results_on_chosen_counts(de_files)
 
         if not to_load:
             self._log(f"No loadable files found in {self._project_folder}")
@@ -393,17 +387,12 @@ class MetaAnalysisWorkspace(QWidget):
         # one is not listed (no other DE method's result in its place).
         selected = []
         for acc, entries in by_accession.items():
-            if entries[0]['file_type'] == 'de_results':
-                match = next((e for e in entries if e.get('de_method') == 'deseq2'), None)
-                if match:
-                    selected.append(match)
-                else:
-                    self._log(f"  {acc}: no DESeq2 result, not listed "
-                              f"(has {entries[0].get('de_method', '?')})")
+            match = next((e for e in entries if e.get('de_method') == 'deseq2'), None)
+            if match:
+                selected.append(match)
             else:
-                # GeneStats: prefer Norm
-                norm = next((e for e in entries if e.get('variant') == 'Norm'), None)
-                selected.append(norm or entries[0])
+                self._log(f"  {acc}: no DESeq2 result, not listed "
+                          f"(has {entries[0].get('de_method', '?')})")
 
         # Rebuild the discovered pool; keep externally imported results
         externals = [d for d in getattr(self, '_all_gene_datasets', [])

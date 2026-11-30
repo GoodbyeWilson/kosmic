@@ -175,3 +175,12 @@ tests/` passing.
 4. **Figure Export, Methods and documentation.** Figure Export reads the
    selected run's folder; Methods lists runs per cell type; CODEBASE.md, the
    DE help pages and their screenshots.
+
+## Amendment (2026-11-30)
+
+The DE workspace has no Choose Analysis step: its steps are Load Data,
+Gene DE, Pathway DE, Enrichment and Methods. Gene sets are chosen on the
+Gene DE page instead of by a scoring mode; with them Gene DE corrects its
+FDR over their genes and Pathway DE scores them. The Meta-Analysis
+workspace has no Hypothesis mode and no Pathway MA, and no longer
+discovers studies' pathway DE tables.

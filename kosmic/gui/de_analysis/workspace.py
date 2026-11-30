@@ -22,9 +22,10 @@ class DEWorkspace(QWidget):
     Owns a QStackedWidget with workflow step pages.
     Communicates with AppWindow via signals.
 
-    Supports two modes:
-    - "scoring": select gene sets upfront, run Gene DE, then Pathway DE
-    - "discovery": run genome-wide Gene DE, then enrichment analysis
+    Steps: Load Data, Gene Differential Expression, Pathway Differential
+    Expression, Enrichment and Methods. Gene sets are optional: chosen on
+    the Gene DE page, they restrict Gene DE's FDR to their genes and are
+    what Pathway DE scores.
     """
 
     status_message = pyqtSignal(str)
@@ -34,51 +35,24 @@ class DEWorkspace(QWidget):
     project_directory_changed = pyqtSignal(str)
     dataset_loaded = pyqtSignal(str)  # a study file was loaded here by hand (path)
     dataset_loading = pyqtSignal(str)  # about to load a study file by hand (path): release others first
-    mode_changed = pyqtSignal(str)  # "scoring" or "discovery"
+    gene_sets_changed = pyqtSignal()  # gene sets chosen or cleared on Gene DE
     study_change_requested = pyqtSignal(str)  # accession; AppWindow switches study
     run_changed = pyqtSignal()  # another gene DE run was chosen in the run bar (ADR-016)
     open_scrna_requested = pyqtSignal()  # AppWindow switches to scRNA -> Inspect
 
-    # Sidebar step list per analysis mode.
-    STEPS_INITIAL = (
+    # The sidebar steps; step i shows stack page i.
+    STEPS = (
         ("Load Data", "Load h5ad file, assign sample and condition columns."),
-        ("Choose Analysis", "Select scoring or discovery mode."),
-    )
-    STEPS_SCORING = (
-        ("Load Data", "Load h5ad file, assign sample and condition columns."),
-        ("Choose Analysis", "Select scoring or discovery mode."),
-        ("Select Gene Sets", "Choose pathways for differential expression analysis."),
-        ("Gene Differential Expression", "Pseudobulk gene-level DE -- run first; the pathway analysis builds on its results."),
-        ("Pathway Differential Expression", "Pathway-level activity scoring and testing."),
+        ("Gene Differential Expression", "Pseudobulk gene-level DE, genome-wide or over chosen gene sets."),
+        ("Pathway Differential Expression", "Per-donor pathway scores for the chosen gene sets, tested between conditions."),
+        ("Enrichment", "Preranked GSEA of the gene DE results against a gene-set library."),
         ("Methods", "Auto-generated record of the analysis pipeline; copy-pasteable."),
     )
-    STEPS_DISCOVERY = (
-        ("Load Data", "Load h5ad file, assign sample and condition columns."),
-        ("Choose Analysis", "Select scoring or discovery mode."),
-        ("Gene Differential Expression", "Genome-wide pseudobulk differential expression."),
-        ("Enrichment", "Pathway enrichment of significant genes."),
-        ("Methods", "Auto-generated record of the analysis pipeline; copy-pasteable."),
-    )
-
-    # Sidebar step index -> stack page index. Stack pages after Set
-    # Directory removal: 0=Setup, 1=Choose, 2=GeneSets, 3=GeneDE,
-    # 4=PathDE, 5=Enrichment, 6=Methods. Scoring runs Gene DE (page 3)
-    # before Pathway DE (page 4).
-    _SCORING_MAP = (0, 1, 2, 3, 4, 6)
-    _DISCOVERY_MAP = (0, 1, 3, 5, 6)
-    _INITIAL_MAP = (0, 1)
+    STEP_LOAD, STEP_GENE_DE, STEP_PATHWAY_DE, STEP_ENRICHMENT, STEP_METHODS = range(5)
+    _PAGE_MAP = (0, 1, 2, 3, 4)
     # Stack pages that show the run bar (ADR-016): Gene DE, Pathway DE,
     # Enrichment and Methods.
-    _RUN_BAR_PAGES = (3, 4, 5, 6)
-
-    @classmethod
-    def steps_for_mode(cls, mode):
-        """Return the sidebar step list for the given analysis_mode."""
-        if mode == 'scoring':
-            return cls.STEPS_SCORING
-        if mode == 'discovery':
-            return cls.STEPS_DISCOVERY
-        return cls.STEPS_INITIAL
+    _RUN_BAR_PAGES = (1, 2, 3, 4)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -129,10 +103,9 @@ class DEWorkspace(QWidget):
         self.fdr_meta_gene_sets = False
         self.de_method = 'deseq2'
         self.unit = 'sample'   # 'sample' (pseudobulk) or 'cell' (scanpy Wilcoxon)
-        self.geneset_label = 'Metabolic -- Comprehensive (12 pathways)'
+        self.geneset_label = ''
 
-        # Empty until the Gene Sets page (Scoring mode) or the Enrichment
-        # page (Discovery mode) populates it.
+        # Empty (genome-wide) until gene sets are chosen on the Gene DE page.
         self.pathway_gene_sets = {}
         self.current_hierarchy = None
         self.parent_gene_sets = None
@@ -158,9 +131,6 @@ class DEWorkspace(QWidget):
         self.gsea_library_results = None  # preranked GSEA of a library (Enrichment page)
         self.gsea_library_name = None  # display name of that library (for figure titles)
         self.gsea_library_details = None  # running-enrichment curves per set (mountain plot)
-
-        # Analysis mode: None (not chosen), "scoring", or "discovery"
-        self.analysis_mode = None
 
         # UI (wired externally by main.py)
         self.progress_bar = None
@@ -192,71 +162,32 @@ class DEWorkspace(QWidget):
 
         # Import pages lazily to avoid circular imports
         from kosmic.gui.de_analysis.pages.setup_page import SetupPage
-        from kosmic.gui.de_analysis.pages.gene_set_page import GeneSetPage
         from kosmic.gui.de_analysis.pages.gene_de_page import GeneDEPage
         from kosmic.gui.de_analysis.pages.pathway_de_page import PathwayDEPage
         from kosmic.gui.de_analysis.pages.enrichment_page import EnrichmentPage
-        from kosmic.gui.shared.theme import get_color
-        from kosmic.gui.shared.widgets import ModeChooserPage, ModeOption
 
         # Page 0: Load Data
         self.setup_page = SetupPage(self)
         self.stack.addWidget(self.setup_page)
 
-        # Page 1: Choose Analysis Mode
-        self.choose_page = ModeChooserPage(
-            title="Choose your analysis approach",
-            subtitle=("Both approaches run full-genome DE. "
-                      "You can switch modes later."),
-            options=[
-                ModeOption(
-                    key="scoring", icon_name="flask-conical",
-                    title="Hypothesis-driven",
-                    subtitle=("Test specific pathways or gene sets for "
-                              "differential activity between conditions."),
-                    steps=["Select gene sets",
-                           "Gene DE (pseudobulk)",
-                           "Pathway-level DE and scoring",
-                           "Publication figures"],
-                    accent_color=get_color('accent_primary'),
-                ),
-                ModeOption(
-                    key="discovery", icon_name="microscope",
-                    title="Discovery",
-                    subtitle=("Find which biological processes are affected "
-                              "without prior gene set selection."),
-                    steps=["Gene DE (full genome)",
-                           "Enrichment analysis",
-                           "Publication figures"],
-                    accent_color=get_color('error'),
-                ),
-            ],
-        )
-        self.choose_page.mode_selected.connect(self._on_mode_selected)
-        self.stack.addWidget(self.choose_page)
-
-        # Page 2: Select Gene Sets (scoring mode)
-        self.gene_set_page = GeneSetPage(self)
-        self.stack.addWidget(self.gene_set_page)
-
-        # Page 3: Gene DE (both modes)
+        # Page 1: Gene DE
         self.gene_de_page = GeneDEPage(self)
         self.stack.addWidget(self.gene_de_page)
 
-        # Page 4: Pathway DE (scoring mode)
+        # Page 2: Pathway DE (with gene sets chosen)
         self.pathway_de_page = PathwayDEPage(self)
         self.stack.addWidget(self.pathway_de_page)
 
-        # Page 5: Enrichment (discovery mode)
+        # Page 3: Enrichment
         self.enrichment_page = EnrichmentPage(self)
         self.stack.addWidget(self.enrichment_page)
 
-        # Page 6: Methods (auto-generated record of the analysis chain)
+        # Page 4: Methods (auto-generated record of the analysis chain)
         from kosmic.gui.de_analysis.pages.methods_page import MethodsPage
         self.methods_page = MethodsPage(self)
         self.stack.addWidget(self.methods_page)
 
-        # Gene DE complete → mode-aware step marking + cascade
+        # Gene DE complete → step marking + export for meta-analysis
         self.gene_de_page.analysis_complete.connect(self._on_gene_de_complete)
 
         # Enrichment complete → mark step
@@ -269,16 +200,11 @@ class DEWorkspace(QWidget):
     # ------------------------------------------------------------------
 
     def get_page_map(self):
-        """Return the page map for the current analysis mode."""
-        if self.analysis_mode == 'scoring':
-            return self._SCORING_MAP
-        elif self.analysis_mode == 'discovery':
-            return self._DISCOVERY_MAP
-        else:
-            return self._INITIAL_MAP
+        """Return the sidebar-step -> stack-page map."""
+        return self._PAGE_MAP
 
     def switch_tab(self, index: int):
-        """Switch to the given sidebar step index via the mode-specific page map."""
+        """Switch to the given sidebar step index via the page map."""
         page_map = self.get_page_map()
         if 0 <= index < len(page_map):
             page = page_map[index]
@@ -646,28 +572,42 @@ class DEWorkspace(QWidget):
     # Inter-page wiring
     # ------------------------------------------------------------------
 
-    def _on_mode_selected(self, mode):
-        """Called when user picks scoring or discovery on the Choose Analysis page."""
-        self.analysis_mode = mode
-        self.mode_changed.emit(mode)
-        self.mark_step_complete(1)  # step 1 = Choose Analysis
-        # Auto-advance to the next step (step 2 in both modes).
-        self.switch_tab(2)
+    @property
+    def uses_gene_sets(self) -> bool:
+        """Whether gene sets are chosen: Gene DE then corrects its FDR over
+        their genes and Pathway DE scores them."""
+        return bool(self.pathway_gene_sets)
+
+    def set_gene_sets(self, flat_pathways: dict, name: str = '') -> None:
+        """Use *flat_pathways* ({pathway: [genes]}) as the chosen gene sets,
+        or none ({}) for a genome-wide analysis."""
+        from kosmic.reference.pathways import derive_hierarchy, build_parent_gene_sets
+        self.pathway_gene_sets = dict(flat_pathways or {})
+        hierarchy = derive_hierarchy(self.pathway_gene_sets) if self.pathway_gene_sets else None
+        self.current_hierarchy = hierarchy or None
+        self.parent_gene_sets = (build_parent_gene_sets(self.pathway_gene_sets, hierarchy)
+                                 if hierarchy else None)
+        if self.pathway_gene_sets:
+            n_pw = len(self.pathway_gene_sets)
+            n_genes = len({g for genes in self.pathway_gene_sets.values() for g in genes})
+            prefix = f"{name}: " if name else ""
+            self.geneset_label = f"{prefix}{n_pw} pathways ({n_genes} genes)"
+            self.log_message.emit(f"Gene sets: {self.geneset_label}")
+        else:
+            self.geneset_label = ''
+            self.log_message.emit("Gene sets cleared: genome-wide analysis")
+        self.gene_sets_changed.emit()
 
     def _on_gene_de_complete(self):
-        """Called when Gene DE finishes -- mode-aware step marking."""
-        if self.analysis_mode == 'scoring':
-            self.mark_step_complete(3)  # scoring step 3 = Gene DE
-        else:
-            self.mark_step_complete(2)  # discovery step 2 = Gene DE
+        """Called when Gene DE finishes."""
+        self.mark_step_complete(self.STEP_GENE_DE)
 
         # Export the chosen method's DE + pseudobulk for meta-analysis (background)
         self.gene_de_page._export_for_meta()
 
     def _on_enrichment_complete(self):
-        """Called when enrichment analysis finishes (discovery mode)."""
-        if self.analysis_mode == 'discovery':
-            self.mark_step_complete(3)  # discovery step 3 = Enrichment
+        """Called when enrichment analysis finishes."""
+        self.mark_step_complete(self.STEP_ENRICHMENT)
 
     # ------------------------------------------------------------------
     # Workflow progress
@@ -700,23 +640,10 @@ class DEWorkspace(QWidget):
                 return (f"{n:,} cells, {g:,} genes. Columns configured", "success")
             return (f"{n:,} cells, {g:,} genes. Configure columns", "warning")
 
-        if stack_page == 1:  # Choose Analysis
-            if self.analysis_mode:
-                label = "Hypothesis-driven" if self.analysis_mode == 'scoring' else "Discovery"
-                return (f"Mode: {label}", "success")
-            return ("Choose an analysis approach", "warning")
-
-        if stack_page == 2:  # Gene Sets (scoring)
-            n_pw = len(self.pathway_gene_sets) if self.pathway_gene_sets else 0
-            if n_pw > 0:
-                n_genes = len({g for gs in self.pathway_gene_sets.values() for g in gs})
-                return (f"{n_pw} pathways, {n_genes} genes selected", "success")
-            return ("Select gene sets", "warning")
-
         run = self.run_label()
         prefix = f"{run}: " if run else ""
 
-        if stack_page == 3:  # Gene DE
+        if stack_page == 1:  # Gene DE
             if self.de_results is not None:
                 n_sig = len(self.significant_genes) if self.significant_genes is not None else 0
                 return (f"{prefix}DE complete: {len(self.de_results):,} genes, "
@@ -724,19 +651,21 @@ class DEWorkspace(QWidget):
             method = "DESeq2" if self.de_method == 'deseq2' else "t-test"
             return (f"Ready to run {method} DE", "warning")
 
-        if stack_page == 4:  # Pathway DE (scoring)
+        if stack_page == 2:  # Pathway DE
             if self.pathway_de_results is not None:
                 return (f"{prefix}Pathway DE complete: "
                         f"{len(self.pathway_de_results)} pathways", "success")
+            if not self.uses_gene_sets:
+                return ("Choose gene sets on the Gene DE page", "warning")
             return ("Run pathway-level DE", "warning")
 
-        if stack_page == 5:  # Enrichment (discovery)
+        if stack_page == 3:  # Enrichment
             if self.gsea_library_results is not None and not self.gsea_library_results.empty:
                 return (f"{prefix}GSEA: {len(self.gsea_library_results)} gene sets",
                         "success")
             return ("Run GSEA", "warning")
 
-        if stack_page == 6:  # Methods
+        if stack_page == 4:  # Methods
             return ("Analysis methods record", "info")
 
         return ("", "info")
@@ -775,8 +704,7 @@ class DEWorkspace(QWidget):
     def refresh_theme(self):
         """Cascade theme refresh to child pages."""
         self.run_bar.refresh_theme()
-        for page in [self.setup_page, self.choose_page, self.gene_set_page,
-                     self.gene_de_page, self.pathway_de_page,
+        for page in [self.setup_page, self.gene_de_page, self.pathway_de_page,
                      self.enrichment_page]:
             if hasattr(page, 'refresh_theme'):
                 page.refresh_theme()

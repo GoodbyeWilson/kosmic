@@ -71,13 +71,12 @@ def _de_setup(window, study: str):
 
 
 def _de_gene_de(window, study: str):
-    """Gene DE in Discovery mode, with the Results for bar listing the
-    study's runs (ADR-016). Shows the bar only when the study has a saved
-    gene DE run on the loaded counts."""
+    """Gene DE, with the Results for bar listing the study's runs
+    (ADR-016). Shows the bar only when the study has a saved gene DE run
+    on the loaded counts."""
     _de_setup(window, study)
     ws = window._de_workspace
-    ws.analysis_mode = 'discovery'
-    ws.switch_tab(2)
+    ws.switch_tab(ws.STEP_GENE_DE)
 
 
 def _comparison(window, cell_type: str = 'Ventricular Cardiomyocyte'):

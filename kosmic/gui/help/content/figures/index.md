@@ -12,7 +12,7 @@ When a study has more than one saved DE run, for example one per cell type, a **
 
 A DE figure drawn from saved results that are older than the study's dataset file carries the note *These results were made before the study's file was last saved*, with the date. A later step, such as relabelling cell types, may have changed the data since; run the DE step again to update the figure.
 
-Some results are saved only by DE runs made with this version or later: the gene set selection of a gene DE run (needed by DE Genes by Pathway, Dataset Summary and the Gene Heatmap) and the running-enrichment curves of a library GSEA run. For an earlier run these figures stay greyed until the step is run again.
+Some results are saved only by DE runs made with this version or later: the gene set selection of a gene DE run (needed by DE Genes by Pathway and Dataset Summary, and for the Gene Heatmap's pathway lists) and the running-enrichment curves of a library GSEA run. For an earlier run these figures stay greyed until the step is run again.
 
 ## Available figures
 

@@ -244,6 +244,13 @@ class PathwayDEPage(SidebarTabbedPage):
             self._try_load_previous_results()
         if self.ws.pathway_de_results is not None:
             self.status_label.setText("Results shown. Click Run to re-analyse.")
+        elif not self.ws.uses_gene_sets:
+            self.status_label.setText(
+                "Choose gene sets on the Gene DE page (the Gene sets card) to "
+                "score their pathways.")
+        else:
+            self.status_label.setText(
+                f"Ready to score {len(self.ws.pathway_gene_sets)} pathways. Click Run.")
         self._populate_pathway_combo()
 
     def _try_load_previous_results(self):
@@ -265,8 +272,7 @@ class PathwayDEPage(SidebarTabbedPage):
             self._pw_cache = {}
             self.export_btn.setEnabled(True)
             self.ws.log_message.emit(f"Loaded previous pathway DE results from {csv_path.name}")
-            if self.ws.analysis_mode == 'scoring':
-                self.ws.mark_step_complete(4)  # scoring step 4 = Pathway DE
+            self.ws.mark_step_complete(self.ws.STEP_PATHWAY_DE)
         except Exception as e:
             self.ws.log_message.emit(f"Could not load previous pathway results: {e}")
 
@@ -631,8 +637,7 @@ class PathwayDEPage(SidebarTabbedPage):
             n_sig = int((pd.to_numeric(res['pvals_adj'], errors='coerce') < 0.05).sum())
         n = 0 if res is None else len(res)
         self.status_label.setText(f"Complete: {n} pathways scored, {n_sig} at FDR < 0.05.")
-        if self.ws.analysis_mode == 'scoring':
-            self.ws.mark_step_complete(4)
+        self.ws.mark_step_complete(self.ws.STEP_PATHWAY_DE)
         self._record_pathway_provenance()
         self._populate_pathway_combo()
 
@@ -655,7 +660,7 @@ class PathwayDEPage(SidebarTabbedPage):
                 'gene_detection_pct': round(cov['gene_detection_pct'], 4),
                 'min_coverage': round(cov['min_coverage'], 4),
                 'n_gene_sets': len(self.ws.pathway_gene_sets or {}),
-                'mode': getattr(self.ws, 'analysis_mode', None),
+                'gene_sets': self.ws.geneset_label or None,
                 # The gene DE run it was made on (ADR-016).
                 **self.ws.run_identity(),
             }

@@ -177,8 +177,6 @@ Their provenance stages record the run's cell type and counts.
 **Meta-Analysis** operates on the project. It discovers each study's
 differential expression results and pseudobulk files on disk, pools
 them, and writes its outputs to the project's `meta_analysis/` folder.
-Pathway DE results are discovered once per gene DE run, named
-`{study}_{cell type}` with the counts of their folder (ADR-016).
 It pools results made on one counts source, chosen on Select Studies,
 and writes them under a folder for those counts (ADR-015):
 `meta_analysis/<counts>/`, or `meta_analysis/unspecified_counts/` when

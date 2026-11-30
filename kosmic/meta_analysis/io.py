@@ -35,7 +35,6 @@ from kosmic.paths import MASTER_ACCESSION, de_stats_dir
 
 # Filesystem discovery: find DE CSVs written by the scRNA pipeline
 
-_GENE_STATS_PATTERN = re.compile(r"^(.+?)_GeneStats_(Norm|Raw)\.csv$")
 _DE_RESULTS_PATTERN = re.compile(
     r"^(.+?)_DE_(welch_raw|welch_cpm|welch_cpm_eb|welch_ttest|welch_ttest_eb|deseq2)\.csv$"
 )
@@ -48,7 +47,6 @@ def discover_de_results(project_folder: Path) -> list[dict]:
 
         {project_folder}/{analysis_name}/results/de_analysis/statistics/
             [<counts>/[<cell type>/]]
-                {accession}_GeneStats_{Norm|Raw}.csv
                 {accession}_DE_{method}.csv
 
     The '_master' folder is skipped. Its DE results come from the
@@ -59,12 +57,10 @@ def discover_de_results(project_folder: Path) -> list[dict]:
     -------
     list[dict]
         One dict per file with keys:
-        'accession' (str), 'file_type' ('"gene"' or '"de_results"'),
-        'variant' ('"Norm"'/'"Raw"' for gene stats, DE method name for
-        de_results), 'path' (Path), 'analysis_folder' (str), and
-        'de_method' (str) and 'counts' (the counts folder, or None when
-        not known; see 'kosmic.de.saved.run_counts') for de_results
-        entries.
+        'accession' (str), 'file_type' ('"de_results"'), 'variant' and
+        'de_method' (the DE method name), 'counts' (the counts folder, or
+        None when not known; see 'kosmic.de.saved.run_counts'), 'path'
+        (Path) and 'analysis_folder' (str).
     """
     project_folder = Path(project_folder)
     if not project_folder.is_dir():
@@ -88,19 +84,8 @@ def discover_de_results(project_folder: Path) -> list[dict]:
                 if not csv_file.is_file() or csv_file.suffix.lower() != ".csv":
                     continue
 
-                name = csv_file.name
-                gene_match = _GENE_STATS_PATTERN.match(name)
-                de_match = _DE_RESULTS_PATTERN.match(name)
-
-                if gene_match:
-                    results.append({
-                        "accession": gene_match.group(1),
-                        "file_type": "gene",
-                        "variant": gene_match.group(2),
-                        "path": csv_file.resolve(),
-                        "analysis_folder": child.name,
-                    })
-                elif de_match:
+                de_match = _DE_RESULTS_PATTERN.match(csv_file.name)
+                if de_match:
                     results.append({
                         "accession": de_match.group(1),
                         "file_type": "de_results",

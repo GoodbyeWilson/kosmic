@@ -157,8 +157,10 @@ def test_the_heatmap_table_is_the_same_held_or_from_the_file(app, study):
         sd_held, avail_held = held._prepare(held._inputs())
         assert reads.call_count == 0                     # the DE workspace's counts
         sd_file, avail_file = from_file._prepare(from_file._inputs())
-        assert reads.call_count == 1                     # only the gene sets' genes
-    assert set(reads.call_args.args[1]) <= {g for gs in GENE_SETS.values() for g in gs}
+        assert reads.call_count == 1                     # only the listed genes
+    listed = ({g for gs in GENE_SETS.values() for g in gs}
+              | set(saved.read_gene_de(run)['names']) | {'VWF', 'PECAM1', 'LYZ'})
+    assert set(reads.call_args.args[1]) <= listed
     pd.testing.assert_frame_equal(sd_held, sd_file)
     assert avail_held == avail_file and avail_file
 
@@ -168,12 +170,16 @@ def test_the_heatmap_from_the_file_uses_the_runs_counts(app, tmp_path):
     complete_de_outputs(study, counts_source='decontX_counts')
     page = _heatmap_page(figure_workspace(study=study))
     sd, _avail = page._prepare(page._inputs())
+    from kosmic.de.fgsea import GSEA_LIBRARY_RESULTS_FILE, load_fgsea_results
+    from kosmic.gui.figure_export.pages.gene_heatmap import row_gene_lists
     from kosmic.visualisation.de.gene_heatmap import prepare_heatmap_data
+    de = saved.read_gene_de(saved.list_gene_de_runs(study)[0])
+    gsea = load_fgsea_results(saved.downstream_dir(study) / GSEA_LIBRARY_RESULTS_FILE)
     want, _ = prepare_heatmap_data(
         h5ad_meta.read_counts_adata(h5ad_meta.registered_h5ad(study),
                                     counts_layer='decontX_counts'),
-        GENE_SETS, 'sample', 'condition', min_cells=3,
-        allowed_genes=set(saved.read_gene_de(saved.list_gene_de_runs(study)[0])['names']))
+        row_gene_lists(de, gsea, '', GENE_SETS), 'sample', 'condition', min_cells=3,
+        allowed_genes=set(de['names']))
     pd.testing.assert_frame_equal(sd, want)
 
 
@@ -254,3 +260,23 @@ def test_figures_export_into_the_studys_folder_whoever_holds_another(app, study,
     assert umap._default_export_dir() == scrna_figures_dir(study)
     assert volcano._default_export_dir() == de_figures_dir(study)
     ws.source.wait()
+
+
+def test_the_heatmap_lists_the_runs_own_genes():
+    """The run's gene sets' pathways, the top N by FDR, the leading edge of
+    each significant GSEA set, and the genes typed in."""
+    from kosmic.gui.figure_export.pages.gene_heatmap import TYPED, row_gene_lists
+    de = pd.DataFrame({'names': [f'G{i}' for i in range(120)],
+                       'pvals_adj': [i / 1000 for i in range(120)]})
+    gsea = pd.DataFrame({'names': ['HALLMARK_B', 'HALLMARK_A', 'HALLMARK_NS'],
+                         'pvals_adj': [0.02, 0.001, 0.4],
+                         'leading_edge': ['G5;G6', 'G1;G2;G3', 'G9']})
+    lists = row_gene_lists(de, gsea, typed='NPPA, nppb  MYH7',
+                           gene_sets={'Glycolysis': ['HK2', 'PKM']})
+    assert list(lists) == ['Glycolysis', 'Top 20 by FDR', 'Top 30 by FDR', 'Top 50 by FDR',
+                           'Top 100 by FDR', 'Leading edge: A', 'Leading edge: B', TYPED]
+    assert lists['Glycolysis'] == ['HK2', 'PKM']
+    assert lists['Top 20 by FDR'] == [f'G{i}' for i in range(20)]
+    assert lists['Leading edge: A'] == ['G1', 'G2', 'G3']
+    assert lists[TYPED] == ['NPPA', 'nppb', 'MYH7']
+    assert row_gene_lists(None) == {}

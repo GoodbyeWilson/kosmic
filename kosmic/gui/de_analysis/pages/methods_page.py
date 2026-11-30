@@ -706,12 +706,8 @@ class MethodsPage(SimplePage):
         ws = self.ws
         items = []
 
-        mode = getattr(ws, 'analysis_mode', None)
-        if mode:
-            items.append(("Analysis mode:",
-                          "hypothesis-driven (pathway-restricted FDR)"
-                          if mode == 'scoring'
-                          else "discovery (genome-wide FDR)"))
+        if ws.uses_gene_sets:
+            items.append(("Gene sets:", f"{ws.geneset_label} (FDR over their genes)"))
         cs = self._count_source_label()
         if cs:
             items.append(("Count source:", cs))
@@ -837,12 +833,16 @@ class MethodsPage(SimplePage):
             # State the multiple-testing universe explicitly, so a
             # pathway-restricted FDR is not mistaken for a post-hoc genome-wide
             # correction.
-            mode = getattr(self.ws, 'analysis_mode', None)
+            scope = gene_de_page._fdr_scope()
             pw = getattr(self.ws, 'pathway_gene_sets', None)
-            if mode == 'scoring' and pw:
+            if scope.startswith('gene_sets') and pw:
                 n_pw_genes = len({g for gs in pw.values() for g in gs})
                 universe = ("within the predefined pathway gene set "
                             f"({n_pw_genes:,} annotated genes)")
+                if 'shared_atlas' in scope:
+                    universe += ", among the genes the project's shared atlas holds"
+            elif scope.startswith('shared_atlas'):
+                universe = "across the tested genes the project's shared atlas holds"
             else:
                 universe = "across all tested genes (genome-wide)"
             items.append(("FDR universe:", f"Benjamini-Hochberg {universe}"))

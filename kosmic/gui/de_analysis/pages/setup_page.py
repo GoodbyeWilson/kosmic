@@ -277,9 +277,9 @@ class SetupPage(SimplePage):
 
         nav_row = QHBoxLayout()
         nav_row.addStretch()
-        self._continue_btn = PrimaryButton("Continue to Choose Analysis  →")
+        self._continue_btn = PrimaryButton("Continue to Gene DE  →")
         self._continue_btn.setMinimumHeight(32)
-        self._continue_btn.setToolTip("Go to the next step: pick scoring or discovery.")
+        self._continue_btn.setToolTip("Go to the next step: gene differential expression.")
         self._continue_btn.clicked.connect(lambda: self.ws.switch_tab(1))
         self._continue_btn.hide()
         nav_row.addWidget(self._continue_btn)

@@ -1,6 +1,12 @@
-# Select Gene Sets
+# Gene sets
 
-Choose which pathways or gene sets to test for differential expression.
+Choose which pathways or gene sets to test, from the **Gene sets** card
+on the Gene DE page (**Choose gene sets...**). Nothing changes until you
+press **Use these gene sets**; **Clear** on the card returns to a
+genome-wide analysis.
+
+With gene sets chosen, Gene DE corrects its FDR over their genes (the
+DESeq2 fit stays genome-wide) and Pathway DE scores each pathway.
 
 ## Built-in gene sets
 
