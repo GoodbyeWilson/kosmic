@@ -42,7 +42,6 @@ from kosmic.gui.figure_export.pages.cell_types import (
 )
 from kosmic.gui.figure_export.pages.dataset_summary import DatasetSummaryPage
 from kosmic.gui.figure_export.pages.elbow import PCAElbowPage
-from kosmic.gui.figure_export.pages.enriched_terms import EnrichedTermsPage
 from kosmic.gui.figure_export.pages.fgsea import FgseaPage
 from kosmic.gui.figure_export.pages.gene_heatmap import GeneHeatmapPage
 from kosmic.gui.figure_export.pages.leading_edge import LeadingEdgeHeatmapPage
@@ -56,7 +55,6 @@ from kosmic.gui.figure_export.pages.meta_figures import (
 from kosmic.gui.figure_export.pages.patient_dotplot import PatientDotplotPage
 from kosmic.gui.figure_export.pages.pathway_bubble import PathwayBubblePage
 from kosmic.gui.figure_export.pages.qc_violins import CellFilteringPage, QCViolinsPage
-from kosmic.gui.figure_export.pages.term_links import TermLinksPage
 from kosmic.gui.figure_export.pages.topde_summary import TopDESummaryPage
 from kosmic.gui.figure_export.pages.umap import UMAPPage
 from kosmic.gui.figure_export.pages.variable_genes import VariableGenesPage
@@ -86,8 +84,6 @@ _PAGE_REGISTRY: list[tuple[str, type[FigurePage]]] = [
     ("Pathway Activity", PathwayBubblePage),
     ("Pathway Activity", PatientDotplotPage),
     # Enrichment
-    ("Enrichment", EnrichedTermsPage),
-    ("Enrichment", TermLinksPage),
     ("Enrichment", FgseaPage),
     ("Enrichment", LibraryGseaPage),
     ("Enrichment", LibraryGseaMountainPage),
@@ -100,8 +96,6 @@ _PAGE_REGISTRY: list[tuple[str, type[FigurePage]]] = [
     ("Meta-Analysis", LeaveOneOutPage),
     ("Meta-Analysis", VoteLevelsPage),
     # The same enrichment figures, drawing the pooled run
-    ("Pooled Enrichment", EnrichedTermsPage),
-    ("Pooled Enrichment", TermLinksPage),
     ("Pooled Enrichment", LibraryGseaPage),
     ("Pooled Enrichment", LibraryGseaMountainPage),
     ("Pooled Enrichment", LeadingEdgeHeatmapPage),

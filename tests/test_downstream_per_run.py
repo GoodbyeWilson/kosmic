@@ -18,9 +18,6 @@ from kosmic.de import saved  # noqa: E402
 from kosmic.paths import de_downstream_dir, de_pathway_scoring_dir, de_run_dir  # noqa: E402
 
 GENES = [f'G{i}' for i in range(6)]
-ORA = pd.DataFrame({'Term': ['T1', 'T2'], 'P_value': [0.001, 0.2], 'FDR': [0.01, 0.4],
-                    'Fold_Enrichment': [3.0, 1.1], 'Gene_Count': [2, 1], 'Term_Size': [20, 30],
-                    'Genes': ['G0, G1', 'G1']})
 GSEA = pd.DataFrame({'names': ['T1', 'T2'], 'nes': [2.0, -1.2], 'es': [0.6, -0.4],
                      'pvals': [0.001, 0.2], 'pvals_adj': [0.01, 0.4],
                      'leading_edge': ['G0;G1', 'G1']})

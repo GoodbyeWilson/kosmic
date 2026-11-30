@@ -42,7 +42,7 @@ Each run's results table is saved with the running-enrichment curves beside it, 
 
 Choosing another run under **Results for** clears the results shown and shows that run's saved GSEA, if it has one.
 
-Earlier versions of KOSMIC also offered over-representation analysis (ORA) of the significant genes. A project's saved ORA results are still drawn in the Figures workspace.
+Earlier versions of KOSMIC also offered over-representation analysis (ORA) of the significant genes. It has been removed, and ORA results saved by those versions are not read.
 
 ## Gene symbol matching
 

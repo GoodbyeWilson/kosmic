@@ -28,7 +28,6 @@ class _MountainControls(FigureControls):
 class LibraryGseaMountainPage(EnrichmentFigurePage):
     TITLE = "Library GSEA (running enrichment)"
     CHECKS_DE_STALENESS = True
-    KIND = 'gsea'
     UNAVAILABLE_MESSAGE = (
         "Run preranked GSEA against a library on the DE or Meta-Analysis "
         "Enrichment step first -- this figure draws the running-enrichment "
@@ -42,7 +41,7 @@ class LibraryGseaMountainPage(EnrichmentFigurePage):
 
     DE_NEEDS = ('gsea_library_details',)
 
-    def _has_run(self, src, is_meta: bool) -> bool:
+    def _has_run(self, src) -> bool:
         return bool(getattr(src, 'gsea_library_details', None))
 
     def unavailable_reason(self) -> str:

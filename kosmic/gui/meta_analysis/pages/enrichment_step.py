@@ -36,7 +36,6 @@ class _MetaEnrichmentContext(QObject):
         self.gene_de_genome_wide = None
         self.progress_bar = None
         self.gsea_library_name = None
-        self.enrichment_results = None
 
     def set_meta_results(self, meta_df):
         """Take the pooled table, or None to clear."""

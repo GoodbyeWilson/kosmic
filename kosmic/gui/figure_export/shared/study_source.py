@@ -355,7 +355,7 @@ class DEState:
                  'condition_col', 'disease_label', 'control_label', 'min_cells',
                  'pathway_coverage', 'counts_source', 'significance',
                  'pathway_de_results', 'parent_stats_df', 'pathway_score_data',
-                 'fgsea_results', 'enrichment_results', 'gsea_library_results',
+                 'fgsea_results', 'gsea_library_results',
                  'gsea_library_details', 'gsea_library_name')
 
     def __init__(self, source: StudySource):
@@ -528,9 +528,6 @@ class DEState:
                 ('gsea_details', key), saved.gsea_details_path(gsea),
                 lambda: saved.read_gsea_details(gsea)) or (None, '')
             return details if name == 'gsea_library_details' else (library or None)
-        if name == 'enrichment_results':
-            return src._saved_value(('ora', key), saved.enrichment_path(scoring),
-                                    lambda: saved.read_enrichment(scoring))
         return None
 
     def _scoring_dir(self) -> Path:
@@ -571,7 +568,6 @@ class DEState:
         own. For the note on results older than the study's dataset."""
         if self._live_value(name) is not None or self.project_dir is None:
             return None
-        from kosmic.de import saved
         scoring = self._scoring_dir()
         if name == 'de_results':
             return self._run.path if self._run is not None else None
@@ -586,8 +582,6 @@ class DEState:
         if name in ('gsea_library_results', 'gsea_library_details'):
             from kosmic.de.fgsea import GSEA_LIBRARY_RESULTS_FILE
             return scoring / GSEA_LIBRARY_RESULTS_FILE
-        if name == 'enrichment_results':
-            return saved.enrichment_path(scoring)
         return None
 
     # -- Cheap availability ------------------------------------------------------
@@ -626,6 +620,4 @@ class DEState:
             return (scoring / GSEA_LIBRARY_RESULTS_FILE).is_file()
         if name == 'gsea_library_details':
             return saved.gsea_details_path(scoring / GSEA_LIBRARY_RESULTS_FILE).is_file()
-        if name == 'enrichment_results':
-            return saved.enrichment_path(scoring).is_file()
         return False

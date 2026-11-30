@@ -101,15 +101,6 @@ def test_gsea_details_round_trip(study):
         assert back[term]['es'] == d['es'] and back[term]['nes'] == d['nes']
 
 
-def test_enrichment_table_round_trips(tmp_path):
-    df = pd.DataFrame({'Direction': ['2/3 up'], 'Term': ['GO:1 glycolysis'],
-                       'P_value': [0.001], 'FDR': [0.01], 'Fold_Enrichment': [3.2],
-                       'Gene_Count': [3], 'Term_Size': [40], 'Genes': ['PKM, HK2, LDHA']})
-    assert saved.read_enrichment(tmp_path) is None
-    saved.save_enrichment(tmp_path / 'x', df)
-    pd.testing.assert_frame_equal(saved.read_enrichment(tmp_path / 'x'), df)
-
-
 def test_batch_de_saves_a_record_beside_each_table(tmp_path):
     from kosmic.de import batch as B
     from tests.test_de_batch import _adata

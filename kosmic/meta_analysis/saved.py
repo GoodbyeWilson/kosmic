@@ -9,8 +9,7 @@ before it):
   pooled (``study_names``, each a study's DE accession such as
   ``Chaffin_Endothelial_Cell``);
 - a pathway-level run as ``pathway_ma_{method}.csv`` and ``.json``;
-- the Enrichment step's runs on the pooled gene list:
-  ``enrichment_results.csv`` (over-representation) and one
+- the Enrichment step's runs on the pooled gene list: one
   ``<run>_gsea_{library}.csv`` per pooling run and library (``<run>`` the
   gene-level run's stem; ``gsea_library_results_{library}.csv`` before),
   with its running-enrichment curves beside it (:mod:`kosmic.de.saved`).
@@ -216,7 +215,6 @@ class MetaFigureInputs(Mapping):
             'pathway_studies': lambda: self._studies('pathway')[0],
             'missing_gene_studies': lambda: self._run_studies('gene')[1],
             'missing_pathway_studies': lambda: self._run_studies('pathway')[1],
-            'enrichment_results': self._enrichment,
             'gsea_library_results': lambda: self._csv(self._gsea_path()),
             'gsea_library_details': lambda: self._gsea_details()[0],
             'gsea_library_name': lambda: self._gsea_details()[1],
@@ -249,9 +247,6 @@ class MetaFigureInputs(Mapping):
             return run.gene_path is not None and run.gene_path.is_file()
         if key in ('pathway_results', 'pathway_studies'):
             return run.pathway_path is not None and run.pathway_path.is_file()
-        if key == 'enrichment_results':
-            from kosmic.de.saved import enrichment_path
-            return enrichment_path(run.folder).is_file()
         if key == 'gsea_library_results':
             return self._gsea_path() is not None
         if key == 'gsea_library_details':
@@ -311,10 +306,6 @@ class MetaFigureInputs(Mapping):
                     missing.append(name)
             self._study_cache[level] = (tables, missing)
         return self._study_cache[level]
-
-    def _enrichment(self):
-        from kosmic.de.saved import read_enrichment
-        return read_enrichment(self.run.folder)
 
     def _gsea_path(self) -> Optional[Path]:
         """The run's own library GSEA ('<run>_gsea_<library>.csv'), newest

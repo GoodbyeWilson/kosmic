@@ -6,9 +6,9 @@
 # Each enrichment figure is listed in both the DE and the Meta section of
 # Figure Export, and the section decides the run: the study's in DE, the
 # pooled one in Meta ('study_section'). Either is presented with the
-# attribute names the DE workspace uses ('enrichment_results',
-# 'gsea_library_results', 'gsea_library_details', 'gsea_library_name',
-# 'de_results', 'disease_label', 'control_label'), so a page reads
+# attribute names the DE workspace uses ('gsea_library_results',
+# 'gsea_library_details', 'gsea_library_name', 'de_results',
+# 'disease_label', 'control_label'), so a page reads
 # 'self._source()'. Whether the study holds a run is checked without
 # reading its tables ('DE_NEEDS').
 
@@ -21,24 +21,17 @@ from typing import Optional
 from kosmic.gui.figure_export.pages._base import FigurePage
 
 class EnrichmentFigurePage(FigurePage):
-    """A figure page whose data is one enrichment run."""
+    """A figure page whose data is one library GSEA run."""
 
-    #: Which kind of run the page draws: 'ora' (GO / Enrichr
-    #: over-representation) or 'gsea' (preranked GSEA of a library).
-    KIND = 'ora'
-
-    #: The study DE results a run of this page needs; empty for the one
-    #: KIND implies ('enrichment_results' or 'gsea_library_results').
-    DE_NEEDS: tuple = ()
+    #: The study DE results a run of this page needs.
+    DE_NEEDS: tuple = ('gsea_library_results',)
 
     @property
     def STALENESS_ATTR(self):
         return self._de_needs()[0]
 
     def _de_needs(self) -> tuple:
-        if self.DE_NEEDS:
-            return self.DE_NEEDS
-        return ('gsea_library_results',) if self.KIND == 'gsea' else ('enrichment_results',)
+        return self.DE_NEEDS
 
     # -- sources ------------------------------------------------------------
 
@@ -49,7 +42,6 @@ class EnrichmentFigurePage(FigurePage):
         from kosmic.meta_analysis.io import split_selection
         sel = split_selection(inputs.get('selection'))[1].replace('_', ' ')
         return SimpleNamespace(
-            enrichment_results=inputs.get('enrichment_results'),
             gsea_library_results=inputs.get('gsea_library_results'),
             gsea_library_details=inputs.get('gsea_library_details'),
             gsea_library_name=inputs.get('gsea_library_name'),
@@ -60,15 +52,11 @@ class EnrichmentFigurePage(FigurePage):
             selection=inputs.get('selection'),
         )
 
-    def _has_run(self, src, is_meta: bool) -> bool:
-        """Whether *src* (the Meta-analysis source) holds a run of this
-        page's KIND."""
+    def _has_run(self, src) -> bool:
+        """Whether *src* (the Meta-analysis source) holds a GSEA run."""
         if src is None:
             return False
-        if self.KIND == 'gsea':
-            res = getattr(src, 'gsea_library_results', None)
-        else:
-            res = getattr(src, 'enrichment_results', None)
+        res = getattr(src, 'gsea_library_results', None)
         return res is not None and len(res) > 0
 
     def _source(self):
@@ -76,7 +64,7 @@ class EnrichmentFigurePage(FigurePage):
         study's; None when it holds no run."""
         if self._is_meta():
             meta = self._meta_source()
-            return meta if self._has_run(meta, True) else None
+            return meta if self._has_run(meta) else None
         de = self._de()
         if de is not None and all(de.available(n) for n in self._de_needs()):
             return de

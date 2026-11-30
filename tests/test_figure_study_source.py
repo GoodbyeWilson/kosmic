@@ -182,7 +182,6 @@ def test_de_attributes_come_from_the_folder_when_de_is_elsewhere(app, study, tmp
     assert list(st.pathway_de_results['names']) == ['Glycolysis', 'OXPHOS']
     assert st.pathway_score_data['names'] == ['Glycolysis', 'OXPHOS']
     assert list(st.gsea_library_results['names']) == ['HALLMARK_A', 'HALLMARK_B']
-    assert st.enrichment_results is None and not st.available('enrichment_results')
     assert st.project_dir == study and st.h5ad_path.name == 'StudyA.h5ad'
     assert st.current_adata is None
 
@@ -224,13 +223,13 @@ def test_the_de_workspaces_run_is_used_when_it_is_on_the_study(app, study):
 def test_availability_reads_no_table(app, study, monkeypatch):
     reads = []
     for name in ('read_gene_de', 'read_pathway_de', 'read_per_donor_scores', 'read_fgsea',
-                 'read_gsea_library', 'read_gsea_details', 'read_enrichment'):
+                 'read_gsea_library', 'read_gsea_details'):
         monkeypatch.setattr(saved, name, lambda *a, n=name, **k: reads.append(n))
     src = _source()
     src.set_study(study)
     st = src.de_state()
     for name in ('de_results', 'pathway_de_results', 'pathway_score_data', 'fgsea_results',
-                 'gsea_library_results', 'gsea_library_details', 'enrichment_results',
+                 'gsea_library_results', 'gsea_library_details',
                  'disease_label', 'sample_col', 'pathway_gene_sets'):
         st.available(name)
     assert reads == []

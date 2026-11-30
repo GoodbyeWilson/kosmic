@@ -73,7 +73,6 @@ class _LeadingEdgeControls(FigureControls):
 class LeadingEdgeHeatmapPage(EnrichmentFigurePage):
     TITLE = "Leading-Edge Heatmap"
     CHECKS_DE_STALENESS = True
-    KIND = 'gsea'
     UNAVAILABLE_MESSAGE = (
         "Run preranked GSEA against a library on the DE or Meta-Analysis "
         "Enrichment step first -- this figure shows the leading-edge genes "

@@ -679,7 +679,6 @@ class SetupPage(SimplePage):
             self.ws.sample_df = None
             self.ws.pathway_de_results = None
             self.ws.parent_stats_df = None
-            self.ws.enrichment_results = None
         self.ws.results_dataset = loaded
 
         self.show_loaded_state(

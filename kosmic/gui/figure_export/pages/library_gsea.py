@@ -17,7 +17,6 @@ from kosmic.gui.figure_export.shared.controls_base import FigureControls
 class LibraryGseaPage(EnrichmentFigurePage):
     TITLE = "Library Enrichment (GSEA)"
     CHECKS_DE_STALENESS = True
-    KIND = 'gsea'
     UNAVAILABLE_MESSAGE = (
         "Run preranked GSEA against a library (Hallmark, WikiPathways, ...) on "
         "the DE or Meta-Analysis Enrichment step first -- this figure mirrors "

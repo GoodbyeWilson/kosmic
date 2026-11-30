@@ -14,7 +14,6 @@ from kosmic.visualisation.de.dotplots import (
     pathway_scores_to_sample_df,
     create_patient_dotplot,
 )
-from kosmic.visualisation.de.enrichment import create_enrichment_bar_plot
 
 __all__ = [
     "create_volcano_plot",
@@ -27,5 +26,4 @@ __all__ = [
     "create_summary_figure",
     "pathway_scores_to_sample_df",
     "create_patient_dotplot",
-    "create_enrichment_bar_plot",
 ]

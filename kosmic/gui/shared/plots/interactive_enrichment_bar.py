@@ -1,24 +1,18 @@
-# Interactive enrichment bar plot (pyqtgraph).
-#
-# Two modes sharing one widget on the DE Enrichment tab:
-#   - GSEA: diverging NES bars per gene set, top down + top up, coloured by
-#     direction with opacity encoding FDR significance.
-#   - ORA: -log10(P) bars per term, coloured by majority gene direction, with
-#     a significance line at -log10(alpha).
+# Interactive enrichment bar plot (pyqtgraph) for the Enrichment tab:
+# diverging NES bars per gene set, top down + top up, coloured by direction
+# with opacity encoding FDR significance.
 # Matplotlib stays the Figure Export renderer; this is the live in-app plot.
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 import pyqtgraph as pg
-from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor
 
 from kosmic.gui.shared.plots.interactive_plot import (
     InteractivePlot, make_tooltip_label,
 )
 from kosmic.gui.shared.theme import get_color, style_pg_plot
-from kosmic.numerical import neg_log10 as _neg_log10
 from kosmic.de.fgsea import select_top_nes
 
 pg.setConfigOptions(antialias=True)
@@ -42,7 +36,7 @@ def _trim(name: str) -> str:
 
 
 class InteractiveEnrichmentBar(InteractivePlot):
-    """Native NES / -log10(P) bar plot for the Enrichment tab."""
+    """Native NES bar plot for the Enrichment tab."""
 
     TITLE = ""
     UNAVAILABLE_MESSAGE = "Run enrichment to see the bar plot."
@@ -116,56 +110,11 @@ class InteractiveEnrichmentBar(InteractivePlot):
         self.autoRange()
 
         self.bar_data = {
-            'mode': 'gsea', 'y': y, 'names': sel['names'].tolist(),
+            'y': y, 'names': sel['names'].tolist(),
             'nes': nes, 'padj': padj, 'le_n': le_n}
         style_pg_plot(
             self, title=f"Preranked GSEA — solid bars: FDR < {alpha:g}",
             bottom_label="Normalised enrichment score (NES)")
-
-    # -- ORA (-log10 P) ------------------------------------------------
-
-    def set_ora(self, df, alpha, top_n=30):
-        """-log10(P) bars per term, coloured by majority gene direction."""
-        self._begin()
-        if df is None or df.empty:
-            self.show_unavailable_message("No terms to plot.")
-            return
-
-        sig = df[df['FDR'] < alpha].copy()
-        sel = (sig if not sig.empty else df).head(top_n).copy()
-        sel = sel.iloc[::-1].reset_index(drop=True)  # largest at top of axis
-
-        n = len(sel)
-        y = np.arange(n)
-        val = np.asarray(_neg_log10(sel['P_value']), dtype=float)
-        x0 = np.zeros(n)
-        direction = sel.get('Direction', pd.Series([''] * n)).astype(str).tolist()
-
-        up_mask = np.array([d.endswith(' up') for d in direction])
-        down_mask = np.array([d.endswith(' down') for d in direction])
-        mixed_mask = ~(up_mask | down_mask)
-
-        self._add_group(up_mask, x0, val, y, 'plot_upregulated', _SIG_ALPHA, True)
-        self._add_group(down_mask, x0, val, y, 'plot_downregulated', _SIG_ALPHA, True)
-        self._add_group(mixed_mask, x0, val, y, 'plot_insignificant', _SIG_ALPHA, False)
-
-        thresh = float(_neg_log10([alpha])[0])
-        self.addItem(pg.InfiniteLine(
-            pos=thresh, angle=90,
-            pen=pg.mkPen(get_color('plot_insignificant'),
-                         width=1, style=Qt.PenStyle.DashLine)))
-
-        self._set_y_labels(sel['Term'].tolist())
-        self.setYRange(-0.6, n - 0.4)
-        self.autoRange()
-
-        self.bar_data = {
-            'mode': 'ora', 'y': y, 'names': sel['Term'].tolist(),
-            'val': val, 'fdr': sel['FDR'].to_numpy(dtype=float),
-            'direction': direction}
-        style_pg_plot(
-            self, title="Enriched terms — colour = majority gene direction",
-            bottom_label="-log10(P-value)")
 
     # -- hover ---------------------------------------------------------
 
@@ -179,14 +128,10 @@ class InteractiveEnrichmentBar(InteractivePlot):
             self.tooltip_label.hide()
             return
         d = self.bar_data
-        if d['mode'] == 'gsea':
-            from kosmic.de.fgsea import format_permutation_value
-            text = (f"{names[i]}\nNES: {d['nes'][i]:+.2f}\n"
-                    f"FDR: {format_permutation_value(d['padj'][i])}\n"
-                    f"Leading edge: {int(d['le_n'][i])}")
-        else:
-            text = (f"{names[i]}\n-log10(P): {d['val'][i]:.2f}\n"
-                    f"FDR: {d['fdr'][i]:.2e}\n{d['direction'][i]}")
+        from kosmic.de.fgsea import format_permutation_value
+        text = (f"{names[i]}\nNES: {d['nes'][i]:+.2f}\n"
+                f"FDR: {format_permutation_value(d['padj'][i])}\n"
+                f"Leading edge: {int(d['le_n'][i])}")
         self.tooltip_label.setText(text)
         self.tooltip_label.setPos(pt.x(), pt.y())
         self.tooltip_label.show()

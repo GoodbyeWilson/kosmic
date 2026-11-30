@@ -1,7 +1,4 @@
-"""Sentinel tests for DE-side enrichment + pathway scoring features.
-
-- ORA (Fisher's exact + BH FDR over a gene-set library)
-"""
+"""Sentinel tests for DE-side pathway scoring features."""
 from __future__ import annotations
 
 import numpy as np
@@ -10,77 +7,9 @@ import pytest
 from anndata import AnnData
 from scipy.sparse import csr_matrix
 
-from kosmic.de.ora import run_ora
 from kosmic.de.de_analysis import compute_pathway_scores, run_pseudobulk_de
 
 
-# ----------------------------------------------------------------------
-# ORA: a study set hitting one library entry exclusively must produce
-# a small p for that entry.
-# ----------------------------------------------------------------------
-def test_ora_finds_synthetic_enrichment():
-    """50 study genes drawn entirely from PathA (50 members) — PathA must
-    come back with a tiny p. Paths with no study-set hits are filtered
-    out by the min_genes guard, so we don't see PathB/PathC in the result."""
-    library = {
-        'PathA': [f'A{i:02d}' for i in range(50)],
-        'PathB': [f'B{i:02d}' for i in range(50)],
-        'PathC': [f'C{i:02d}' for i in range(50)],
-    }
-    background = (library['PathA'] + library['PathB']
-                  + library['PathC'] + [f'X{i:03d}' for i in range(500)])
-    study = library['PathA']
-
-    result = run_ora(study, background, library, min_genes=5)
-
-    pa = result[result['Term'] == 'PathA'].iloc[0]
-    assert pa['P_value'] < 1e-20
-    assert pa['Gene_Count'] == 50
-    assert 'FDR' in result.columns
-
-
-def test_ora_matches_mouse_genes_to_upper_case_library():
-    """Mouse symbols ('Col4a1') match a human upper-case library
-    ('COL4A1'), and 'Genes' keeps the study's own spelling so the page's
-    gene -> log2FC lookup still finds them."""
-    library = {
-        'PathA': [f'COLA{i:02d}' for i in range(20)],
-        'PathB': [f'LRGB{i:02d}' for i in range(20)],
-    }
-    mouse = {g: g.capitalize() for genes in library.values() for g in genes}
-    background = list(mouse.values()) + [f'Xx{i:03d}' for i in range(300)]
-    study = [mouse[g] for g in library['PathA']]
-
-    result = run_ora(study, background, library, min_genes=5)
-
-    pa = result[result['Term'] == 'PathA'].iloc[0]
-    assert pa['Gene_Count'] == 20
-    assert pa['Term_Size'] == 20
-    assert pa['P_value'] < 1e-10
-    assert pa['Genes'] == sorted(study)
-    assert set(pa['Genes']) <= set(background)
-
-    # Same result as running on upper-cased inputs.
-    upper = run_ora([g.upper() for g in study],
-                    [g.upper() for g in background], library, min_genes=5)
-    assert np.isclose(upper.iloc[0]['P_value'], pa['P_value'])
-
-
-def test_ora_case_collision_counts_one_background_gene():
-    """Two background spellings of one symbol count once in the universe."""
-    library = {'PathA': [f'G{i}' for i in range(10)]}
-    background = [f'G{i}' for i in range(10)] + ['g0'] + [f'X{i}' for i in range(40)]
-    result = run_ora(['G0', 'G1', 'G2'], background, library, min_genes=5)
-    row = result.iloc[0]
-    assert row['Term_Size'] == 10
-    assert row['Gene_Count'] == 3
-    assert row['Genes'] == ['G0', 'G1', 'G2']
-
-
-# ----------------------------------------------------------------------
-# Pathway scoring: counts_layer routes a decontaminated layer into the
-# per-donor score, and the VST normalisation runs on the same inputs.
-# ----------------------------------------------------------------------
 def _toy_pathway_adata():
     rng = np.random.default_rng(0)
     n, ng = 60, 60

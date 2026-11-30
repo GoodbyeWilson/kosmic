@@ -130,8 +130,6 @@ nav:
       - Patient dot plot: figures/patient_dotplot.md
       - Volcano: figures/volcano.md
       - DE genes by pathway: figures/topde_summary.md
-      - Enriched terms: figures/enriched_terms.md
-      - Enriched term links: figures/term_links.md
       - Leading-edge heatmap: figures/leading_edge.md
       - Pathway bubble: figures/pathway_bubble.md
       - Meta-analysis volcano: figures/meta_volcano.md
