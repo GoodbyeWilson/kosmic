@@ -17,7 +17,7 @@ from __future__ import annotations
 from typing import Callable, Optional
 
 from PyQt6.QtCore import QEvent, QSize, Qt
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from kosmic.gui.shared import tokens as T
 from kosmic.gui.shared.icon_provider import make_icon
@@ -42,6 +42,7 @@ class PageHeader(QWidget):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setProperty("role", "page_header_bar")
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         row = QHBoxLayout(self)
         row.setContentsMargins(T.SPACE_LG, T.SPACE_MD, T.SPACE_LG, T.SPACE_MD)
         row.setSpacing(T.SPACE_MD)
@@ -87,6 +88,7 @@ class PageActionBar(QWidget):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setProperty("role", "action_bar")
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         row = QHBoxLayout(self)
         row.setContentsMargins(T.SPACE_LG, T.SPACE_SM, T.SPACE_LG, T.SPACE_SM)
         row.setSpacing(T.SPACE_SM)
@@ -187,6 +189,12 @@ class PageSlotsMixin:
     @property
     def page_header(self) -> Optional[PageHeader]:
         return self._page_header
+
+    def insert_below_header(self, widget: QWidget) -> None:
+        """Put a full-width row under the page header (e.g. Project's
+        stage indicator). Call after set_page_header."""
+        index = 1 if self._page_header is not None else 0
+        self._page_outer.insertWidget(index, widget)
 
     @property
     def action_bar(self) -> PageActionBar:

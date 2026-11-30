@@ -19,9 +19,9 @@ def _help_ids_in_code() -> set[str]:
     ids = set()
     for py in GUI.rglob("*.py"):
         ids.update(_HELP_ID_RE.findall(py.read_text(encoding="utf-8")))
-    # The Project workspace serves one id per step through a property.
-    from kosmic.gui.project.workspace import ProjectWorkspace
-    ids.update(ProjectWorkspace._STEP_HELP)
+    # The Project page's stages each link to a page.
+    from kosmic.project_workflow import STAGES
+    ids.update(page for _name, page in STAGES)
     return ids
 
 
@@ -85,16 +85,17 @@ def test_internal_links_resolve():
     assert not broken, "\n".join(broken)
 
 
-def test_project_help_follows_the_step():
+def test_project_help_is_the_project_overview():
     import os
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PyQt6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])  # noqa: F841 -- keep alive
     from kosmic.gui.project.workspace import ProjectWorkspace
-    from kosmic.project_workflow import STEP_REVIEW
+    from kosmic.project_workflow import STAGES
     ws = ProjectWorkspace()
-    assert ws.help_id == "project/project"
-    ws._project_dir = Path(".")            # a step needs an open project
-    ws.on_sidebar_step(STEP_REVIEW)
-    assert ws.help_id == "project/review"
+    assert ws.help_id == "project/index"
+    seen = []
+    ws.help_requested.connect(seen.append)
+    ws._stages.stage_clicked.emit(2)              # each stage links to its page
+    assert seen == [STAGES[2][1]] == ["project/atlas"]
     ws.deleteLater()

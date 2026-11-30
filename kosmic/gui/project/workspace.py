@@ -2,14 +2,16 @@
 #
 # The entry point for the app: pick or create a project folder, add
 # studies, get data into them, optionally build a shared atlas, and
-# check everything is ready for analysis. Five workflow steps (ADR-002)
-# drive a step-specific sidebar over one content pane: the studies
-# table + details panel, or the recent-projects view when no project
-# is open. Step completion comes from 'kosmic.project_workflow', which
-# reads what is on disk.
+# check everything is ready for analysis. One page (ADR-020 section 5):
+# a header with the project's readiness, a stage indicator, the studies
+# table with the shared atlas under it, and on the right the selected
+# study's details and actions. The action bar offers the one recommended
+# next action.
+# With no project open the page is the welcome view (open, create, recent).
+# Stage completion and the next action come from 'kosmic.project_workflow',
+# which reads what is on disk.
 #
-# Pure UI; AppWindow is the only consumer of its signals and owns the
-# workflow sidebar that lists the steps.
+# Pure UI; AppWindow is the only consumer of its signals.
 from __future__ import annotations
 
 from datetime import datetime
@@ -18,25 +20,27 @@ from pathlib import Path
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QCursor, QFont
 from PyQt6.QtWidgets import (
-    QAbstractItemView, QFileDialog, QFrame, QHBoxLayout, QHeaderView,
-    QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
-    QMessageBox, QPushButton, QStackedWidget, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QWidget,
+    QAbstractItemView, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
+    QHeaderView, QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox,
+    QPushButton, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QWidget,
 )
 
+from kosmic.gui.shared import tokens as T
 from kosmic.gui.shared.icon_provider import make_icon
 from kosmic.gui.shared.run_worker import run_worker
 from kosmic.gui.shared.widgets.base_worker import BaseWorker
 from kosmic.gui.shared.theme import get_color
 from kosmic.gui.shared.widgets import (
-    CaptionLabel, HeaderLabel, HintLabel, InfoPanel, PrimaryButton,
-    SecondaryButton, SecondaryLabel, SectionHeader, SidebarPage,
+    CaptionLabel, InfoPanel, PrimaryButton, SecondaryButton, SecondaryLabel,
+    SectionHeader, SidebarPage, StatusChip,
 )
+from kosmic.gui.shared.widgets.stage_indicator import StageIndicator
 from kosmic.manifest import study_overview
 from kosmic.paths import MASTER_ACCESSION, list_studies
 from kosmic.project_workflow import (
-    STEP_ATLAS, STEP_PROJECT, STEP_REVIEW, STEPS,
-    ProjectProgress, project_progress, study_kind,
+    MIN_STUDIES, OPTIONAL_STAGES, STAGE_REVIEW, STAGES, ProjectProgress, next_action,
+    project_progress, read_atlas_facts, study_kind,
 )
 
 
@@ -45,6 +49,15 @@ _STATUS_COLUMNS = (
     ("processed",  "Processed"),
     ("de_results", "DE"),
     ("pseudobulk", "Pseudobulk"),
+)
+
+# The table's readiness filters: (key, label, row test on the status flags).
+_FILTERS = (
+    ("all", "All", lambda s: True),
+    ("no_data", "Without data", lambda s: not s.get("processed")),
+    ("not_ready", "Not analysed", lambda s: bool(s.get("processed"))
+     and not (s.get("de_results") and s.get("pseudobulk"))),
+    ("ready", "Ready", lambda s: bool(s.get("de_results") and s.get("pseudobulk"))),
 )
 
 # Deterministic per-row identity dots for the study table (cycled).
@@ -100,48 +113,42 @@ class _GeneOverlapWorker(BaseWorker):
 
 
 class _ProjectPage(SidebarPage):
-    """Sidebar (per-step panels) + content (welcome | studies)."""
+    """Studies table (content) with the context panel on its right."""
 
-    SIDEBAR_WIDTH = 300
-    SIDEBAR_MIN_WIDTH = 260
+    SIDEBAR_RIGHT = True
+    SIDEBAR_WIDTH = 400
+    SIDEBAR_MIN_WIDTH = 340
+    INITIAL_SIZES = (380, 900)
+    CONTENT_MARGINS = (0, 0, 0, 0)
 
 
 class ProjectWorkspace(QWidget):
-    """KOSMIC Project hub: five workflow steps over the studies table."""
+    """KOSMIC Project hub: one page over the studies table."""
 
-    WORKFLOW_STEPS = STEPS
-    # Heading in the workflow sidebar, by the index of its first step.
-    WORKFLOW_GROUPS = {0: "Project setup"}
-    # F1 opens the help page for the step you are on (AppWindow reads
-    # help_id off the widget; a property serves it per step).
-    _STEP_HELP = ("project/project", "project/studies", "project/data",
-                  "project/atlas", "project/review")
-
-    @property
-    def help_id(self) -> str:
-        return self._STEP_HELP[self._current_step]
+    # No vertical workflow: the stage indicator on the page is the guide.
+    WORKFLOW_STEPS = ()
+    help_id = "project/index"
 
     open_requested = pyqtSignal(str)        # absolute path to open
     create_requested = pyqtSignal(str)      # absolute path to scaffold
     recent_project_clicked = pyqtSignal(str)  # absolute path from recents list
-    study_selected = pyqtSignal(str)        # accession picked from study list
     studies_add_requested = pyqtSignal(list)  # accession names to scaffold
-    download_requested = pyqtSignal()       # jump to scRNA Load Data tab
     refresh_requested = pyqtSignal()
     study_action_requested = pyqtSignal(str, str)  # (accession, action). action in:
-    # 'set_active', 'download_raw', 'process', 'reprocess', 'open_folder',
-    # 'remove', 'propagate_labels'.
+    # 'open_folder', 'remove', 'propagate_labels'.
     combine_requested = pyqtSignal()        # open the Combine modal
     open_in_requested = pyqtSignal(str, str)  # (accession, mode) mode in
-    # 'scrna' | 'de' | 'meta' | 'figures'; AppWindow activates the study +
-    # workspace ('figures' shows the study's figures without activating it).
+    # 'scrna' | 'inspect' | 'de' | 'meta' | 'figures'; AppWindow activates
+    # the study + workspace ('figures' shows the study's figures without
+    # activating it; 'inspect' opens scRNA on its Inspect step).
     import_requested = pyqtSignal(str, str)  # (accession, route) for the
     # study selected in the table; route in 'h5ad' | 'rds' | 'csv' | 'geo'
     # | 'assemble'. AppWindow makes that study active, copies the file into
     # raw_data/ and converts it into processed_data/ from here, so a study
     # is analysis-ready without a detour through another workspace.
-    step_changed = pyqtSignal(int)      # the selected workflow step
-    progress_changed = pyqtSignal()     # step completion / status recomputed
+    open_project_folder_requested = pyqtSignal()
+    help_requested = pyqtSignal(str)        # a stage's help page
+    progress_changed = pyqtSignal()         # stage completion / status recomputed
 
     _CONTENT_WELCOME = 0
     _CONTENT_STUDIES = 1
@@ -153,8 +160,10 @@ class ProjectWorkspace(QWidget):
         self._active_accession: str | None = None
         self._details_accession: str | None = None
         self._row_kinds: dict[str, tuple[str, str | None]] = {}
+        self._row_status: dict[str, dict] = {}
+        self._filter_key = "all"
         self._progress = ProjectProgress()
-        self._current_step = STEP_PROJECT
+        self._next = None
         self._build_ui()
 
     # ------------------------------------------------------------------
@@ -166,211 +175,37 @@ class ProjectWorkspace(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
 
-        self._page = _ProjectPage(self)
-        outer.addWidget(self._page)
+        page = self._page = _ProjectPage(self)
+        outer.addWidget(page)
+        page.set_page_header(
+            "Project setup",
+            "Add your studies, give each its data, and prepare them for "
+            "analysis across studies.")
+        self._stages = StageIndicator([name for name, _ in STAGES], OPTIONAL_STAGES)
+        self._stages.stage_clicked.connect(
+            lambda i: self.help_requested.emit(STAGES[i][1]))
+        page.insert_below_header(self._stages)
 
-        # Sidebar: one panel per workflow step, swapped by on_sidebar_step.
-        self._side_stack = QStackedWidget()
-        for builder in (self._build_project_panel,
-                        self._build_studies_panel,
-                        self._build_data_panel,
-                        self._build_atlas_panel,
-                        self._build_review_panel):
-            self._side_stack.addWidget(builder())
-        self._page.sidebar_layout.addWidget(self._side_stack)
-        self._page.sidebar_layout.addStretch()
-
-        # Content: welcome (no project) | studies table + details.
         self._content_stack = QStackedWidget()
         self._content_stack.addWidget(self._build_welcome_pane())
         self._content_stack.addWidget(self._build_studies_pane())
-        self._page.content_layout.addWidget(self._content_stack)
+        page.content_layout.addWidget(self._content_stack)
+
+        page.sidebar_layout.addWidget(self._build_study_panel())
+        page.sidebar_layout.addStretch()
+
+        bar = page.action_bar
+        self._folder_btn = SecondaryButton("Open project folder")
+        self._folder_btn.setToolTip("Show the project folder in the file manager.")
+        self._folder_btn.clicked.connect(self.open_project_folder_requested.emit)
+        bar.add_secondary(self._folder_btn)
+        self._next_btn = PrimaryButton("")
+        self._next_btn.clicked.connect(self._do_next_action)
+        bar.add_primary(self._next_btn)
 
         self._content_stack.setCurrentIndex(self._CONTENT_WELCOME)
-        self._side_stack.setCurrentIndex(STEP_PROJECT)
+        self._show_project_chrome(False)
         self.refresh_theme()
-
-    @staticmethod
-    def _panel(title: str, hint: str) -> tuple[QWidget, QVBoxLayout]:
-        """A sidebar panel with the step's header + one-line hint."""
-        panel = QWidget()
-        lay = QVBoxLayout(panel)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(10)
-        lay.addWidget(SectionHeader(title.upper()))
-        lay.addWidget(HintLabel(hint))
-        # The stack is as tall as its tallest panel; without top
-        # alignment a shorter panel spreads its widgets down it.
-        lay.setAlignment(Qt.AlignmentFlag.AlignTop)
-        return panel, lay
-
-    # -- step 1: Project ------------------------------------------------
-
-    def _build_project_panel(self) -> QWidget:
-        panel, lay = self._panel(
-            "Project", "A project is a folder with one subfolder per "
-            "study. KOSMIC reopens the last one you used.")
-
-        self._project_name_label = HeaderLabel("No project open")
-        lay.addWidget(self._project_name_label)
-        self._project_path_label = CaptionLabel("")
-        self._project_path_label.setWordWrap(True)
-        lay.addWidget(self._project_path_label)
-
-        self._open_btn = PrimaryButton("  Open Project...")
-        self._open_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self._open_btn.clicked.connect(self.choose_project_to_open)
-        lay.addWidget(self._open_btn)
-        self._create_btn = SecondaryButton("Create New Project...")
-        self._create_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self._create_btn.clicked.connect(self.choose_new_project)
-        lay.addWidget(self._create_btn)
-
-        self._side_recents_header = SecondaryLabel("Recent projects")
-        self._side_recents_header.hide()
-        lay.addWidget(self._side_recents_header)
-        self._side_recents = QWidget()
-        self._side_recents_layout = QVBoxLayout(self._side_recents)
-        self._side_recents_layout.setContentsMargins(0, 0, 0, 0)
-        self._side_recents_layout.setSpacing(2)
-        lay.addWidget(self._side_recents)
-        return panel
-
-    # -- step 2: Studies ------------------------------------------------
-
-    def _build_studies_panel(self) -> QWidget:
-        panel, lay = self._panel(
-            "Studies", "Add each dataset you want to compare as a study, "
-            "named by its accession. This creates the folders; data "
-            "comes next.")
-
-        add_btn = PrimaryButton("+ Add Study")
-        add_btn.setToolTip("Scaffold study folders from accession IDs.")
-        add_btn.clicked.connect(self._on_add_study_clicked)
-        lay.addWidget(add_btn)
-
-        self._remove_btn = SecondaryButton("Remove selected study...")
-        self._remove_btn.setToolTip(
-            "Remove the study selected in the table from the project.")
-        self._remove_btn.clicked.connect(self._on_remove_clicked)
-        lay.addWidget(self._remove_btn)
-
-        self._studies_caption = CaptionLabel("")
-        self._studies_caption.setWordWrap(True)
-        lay.addWidget(self._studies_caption)
-        return panel
-
-    # -- step 3: Data ---------------------------------------------------
-
-    def _build_data_panel(self) -> QWidget:
-        panel, lay = self._panel(
-            "Data", "Select a study in the table, then import or download "
-            "its data. KOSMIC keeps the file in raw_data/ and converts it "
-            "into the working dataset in processed_data/.")
-
-        self._data_target_label = SecondaryLabel("")
-        self._data_target_label.setWordWrap(True)
-        lay.addWidget(self._data_target_label)
-
-        import_btn = PrimaryButton("Add Data...")
-        import_btn.setToolTip(
-            "Add data to the selected study: import a local file, download "
-            "from GEO, or assemble from parts.")
-        import_menu = QMenu(import_btn)
-        import_menu.addAction(
-            "Import h5ad...", lambda: self._emit_import('h5ad'))
-        import_menu.addAction(
-            "Import Seurat RDS / Robj...",
-            lambda: self._emit_import('rds'))
-        import_menu.addAction(
-            "Import CSV / TSV...", lambda: self._emit_import('csv'))
-        import_menu.addSeparator()
-        import_menu.addAction(
-            "Download from GEO...", lambda: self._emit_import('geo'))
-        import_menu.addAction(
-            "Assemble from parts...",
-            lambda: self._emit_import('assemble'))
-        import_btn.setMenu(import_menu)
-        self._import_btn = import_btn
-        lay.addWidget(import_btn)
-
-        self._data_missing_label = CaptionLabel("")
-        self._data_missing_label.setWordWrap(True)
-        lay.addWidget(self._data_missing_label)
-        return panel
-
-    # -- step 4: Shared Atlas -------------------------------------------
-
-    def _build_atlas_panel(self) -> QWidget:
-        panel, lay = self._panel(
-            "Shared Atlas", "Optional. Combine the studies into one "
-            "atlas, cluster and annotate it once in scRNA, then push "
-            "those cell types back so they mean the same thing in every "
-            "study.")
-
-        combine_btn = SecondaryButton("Create shared atlas...")
-        combine_btn.setToolTip(
-            "Merge the project's studies into one master dataset for "
-            "shared clustering and annotation.")
-        combine_btn.clicked.connect(self.combine_requested.emit)
-        lay.addWidget(combine_btn)
-
-        # Combining is an inner join on gene names, so the atlas carries
-        # only what every study has. That figure is not predictable from
-        # the per-study counts -- a study on an older annotation build
-        # can share barely two thirds of its genes with the rest -- so
-        # show it beside the button that acts on it.
-        self._overlap_label = CaptionLabel("")
-        self._overlap_label.setWordWrap(True)
-        self._overlap_label.hide()
-        lay.addWidget(self._overlap_label)
-
-        self._propagate_btn = SecondaryButton("Propagate labels to studies...")
-        self._propagate_btn.setToolTip(
-            "Copy the atlas's cell-type annotation onto each study as "
-            "cell_type_atlas.")
-        self._propagate_btn.clicked.connect(
-            lambda: self.study_action_requested.emit(
-                MASTER_ACCESSION, "propagate_labels"))
-        lay.addWidget(self._propagate_btn)
-
-        self._atlas_caption = CaptionLabel("")
-        self._atlas_caption.setWordWrap(True)
-        lay.addWidget(self._atlas_caption)
-        return panel
-
-    # -- step 5: Review -------------------------------------------------
-
-    def _build_review_panel(self) -> QWidget:
-        panel, lay = self._panel(
-            "Review", "Meta-analysis pools studies that have DE results "
-            "and pseudobulk counts. Filter the table to see who is "
-            "behind.")
-
-        self._filter_list = QListWidget()
-        self._filter_list.setProperty("role", "borderless")
-        self._filter_list.setFixedHeight(150)
-        for key, label in (('all', "All studies"),
-                           ('raw_data', "Have raw data"),
-                           ('processed', "Have processed data"),
-                           ('de_results', "Have DE results"),
-                           ('pseudobulk', "Have pseudobulk counts")):
-            item = QListWidgetItem(label)
-            item.setData(Qt.ItemDataRole.UserRole, key)
-            self._filter_list.addItem(item)
-        self._filter_list.setCurrentRow(0)
-        self._filter_list.currentRowChanged.connect(
-            lambda _r: self._apply_study_search())
-        lay.addWidget(self._filter_list)
-
-        self._meta_btn = PrimaryButton("Go to Meta-Analysis")
-        self._meta_btn.clicked.connect(self._on_go_to_meta)
-        lay.addWidget(self._meta_btn)
-
-        self._review_caption = CaptionLabel("")
-        self._review_caption.setWordWrap(True)
-        lay.addWidget(self._review_caption)
-        return panel
 
     # -- content: welcome -----------------------------------------------
 
@@ -383,9 +218,7 @@ class ProjectWorkspace(QWidget):
 
         title = QLabel("Open a project to begin")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        title_font = QFont("Segoe UI", 16)
-        title_font.setBold(True)
-        title.setFont(title_font)
+        title.setProperty("role", "page_title")
         outer.addWidget(title)
 
         subtitle = SecondaryLabel(
@@ -400,14 +233,12 @@ class ProjectWorkspace(QWidget):
         btn_row = QHBoxLayout()
         btn_row.addStretch()
         open_btn = PrimaryButton("  Open Project...")
-        open_btn.setMinimumHeight(36)
         open_btn.setFixedWidth(200)
         open_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         open_btn.clicked.connect(self.choose_project_to_open)
         btn_row.addWidget(open_btn)
         self._welcome_open_btn = open_btn
         create_btn = SecondaryButton("Create New Project...")
-        create_btn.setMinimumHeight(36)
         create_btn.setFixedWidth(220)
         create_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         create_btn.clicked.connect(self.choose_new_project)
@@ -435,42 +266,57 @@ class ProjectWorkspace(QWidget):
         outer.addStretch(3)
         return page
 
-    # -- content: studies table + details ------------------------------
+    # -- content: studies table -----------------------------------------
 
     def _build_studies_pane(self) -> QWidget:
-        right = QWidget()
-        layout = QVBoxLayout(right)
-        layout.setContentsMargins(16, 20, 24, 16)
-        layout.setSpacing(12)
+        pane = QWidget()
+        layout = QVBoxLayout(pane)
+        layout.setContentsMargins(T.SPACE_LG, T.SPACE_LG, T.SPACE_LG, T.SPACE_LG)
+        layout.setSpacing(T.SPACE_MD)
 
         head_row = QHBoxLayout()
-        head_row.setSpacing(10)
-        title_col = QVBoxLayout()
-        title_col.setSpacing(2)
-        as_title = QLabel("Studies")
-        as_title.setProperty("role", "page_header")
-        title_col.addWidget(as_title)
-        title_col.addWidget(CaptionLabel(
-            "The datasets in this project. Each study is processed on its "
-            "own, then the results are pooled in Meta-Analysis."))
-        head_row.addLayout(title_col)
+        head_row.setSpacing(T.SPACE_SM)
+        self._studies_title = QLabel("Studies")
+        self._studies_title.setProperty("role", "section_title")
+        head_row.addWidget(self._studies_title)
+        self._studies_count = CaptionLabel("")
+        head_row.addWidget(self._studies_count)
         head_row.addStretch()
-        self._refresh_btn = SecondaryButton("Refresh")
-        self._refresh_btn.clicked.connect(self.refresh_requested.emit)
-        head_row.addWidget(self._refresh_btn)
+        self._add_study_btn = SecondaryButton("Add study")
+        self._add_study_btn.setToolTip("Create a folder for each dataset, named by accession.")
+        self._add_study_btn.clicked.connect(self._on_add_study_clicked)
+        head_row.addWidget(self._add_study_btn)
+        layout.addLayout(head_row)
+
+        filter_row = QHBoxLayout()
+        filter_row.setSpacing(T.SPACE_SM)
+        self._filter_buttons: dict[str, QPushButton] = {}
+        for key, label, _test in _FILTERS:
+            chip = QPushButton(label)
+            chip.setProperty("role", "filter_chip")
+            chip.setCheckable(True)
+            chip.setChecked(key == "all")
+            chip.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+            chip.clicked.connect(lambda _c=False, k=key: self._set_filter(k))
+            filter_row.addWidget(chip)
+            self._filter_buttons[key] = chip
+        filter_row.addStretch()
         self._search_edit = QLineEdit()
         self._search_edit.setPlaceholderText("Search studies...")
         self._search_edit.setFixedWidth(220)
         self._search_edit.textChanged.connect(self._apply_study_search)
-        head_row.addWidget(self._search_edit)
-        layout.addLayout(head_row)
+        filter_row.addWidget(self._search_edit)
+        self._refresh_btn = SecondaryButton("Refresh")
+        self._refresh_btn.setToolTip("Read the project folder again.")
+        self._refresh_btn.clicked.connect(self.refresh_requested.emit)
+        filter_row.addWidget(self._refresh_btn)
+        layout.addLayout(filter_row)
 
         # Columns: Study | Active | Cells | Genes | asset flags |
         # Conditions | Modified. Everything you can do to a row lives in
-        # the details panel below or the step sidebar; the table itself
-        # is for choosing. The blank-headed column carries the "Active"
-        # chip, kept out of the Study column because its text drives
-        # search and accession lookup.
+        # the context panel on the right; the table itself is for choosing.
+        # The blank-headed column carries the "Active" chip, kept out of the
+        # Study column because its text drives search.
         self._EXTRA_COLUMNS = ("", "Cells", "Genes")
         self._TAIL_COLUMNS = ("Conditions", "Modified")
         n_cols = 1 + len(self._EXTRA_COLUMNS) + len(_STATUS_COLUMNS) \
@@ -482,99 +328,115 @@ class ProjectWorkspace(QWidget):
             + list(self._TAIL_COLUMNS)
         )
         self._study_table.setSelectionBehavior(
-            QAbstractItemView.SelectionBehavior.SelectRows
-        )
+            QAbstractItemView.SelectionBehavior.SelectRows)
         self._study_table.setSelectionMode(
-            QAbstractItemView.SelectionMode.SingleSelection
-        )
+            QAbstractItemView.SelectionMode.SingleSelection)
         self._study_table.setEditTriggers(
-            QAbstractItemView.EditTrigger.NoEditTriggers
-        )
+            QAbstractItemView.EditTrigger.NoEditTriggers)
         self._study_table.verticalHeader().setVisible(False)
-        self._study_table.verticalHeader().setDefaultSectionSize(32)
-        self._study_table.itemSelectionChanged.connect(
-            self._on_study_row_selected)
+        self._study_table.itemSelectionChanged.connect(self._on_study_row_selected)
         header = self._study_table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for i in range(1, n_cols):
             header.setSectionResizeMode(i, QHeaderView.ResizeMode.ResizeToContents)
         layout.addWidget(self._study_table, 1)
-
-        # Inline study-details panel (Study Manager view, ADR-001)
-        layout.addWidget(self._build_study_details_panel())
+        # The atlas belongs to the project, not to the selected study, so
+        # it sits under the table rather than in the context panel.
+        layout.addWidget(self._build_atlas_panel())
 
         self._empty_studies_label = SecondaryLabel(
-            "No studies yet. Use '+ Add Study' in the Studies step to "
-            "create a folder for each dataset."
-        )
+            "No studies yet. Use Add study to create a folder for each dataset.")
         self._empty_studies_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self._empty_studies_label)
         self._empty_studies_label.hide()
-        return right
+        return pane
 
-    def _build_study_details_panel(self) -> QWidget:
+    # -- context panel: the selected study ---------------------------------
+
+    def _build_study_panel(self) -> QWidget:
         panel = QFrame()
         panel.setObjectName("info_panel")
         self._details_panel = panel
         layout = QVBoxLayout(panel)
-        layout.setContentsMargins(16, 12, 16, 14)
-        layout.setSpacing(10)
+        layout.setContentsMargins(T.SPACE_MD, T.SPACE_MD, T.SPACE_MD, T.SPACE_MD)
+        layout.setSpacing(T.SPACE_SM)
 
         head = QHBoxLayout()
-        head.setSpacing(10)
+        head.setSpacing(T.SPACE_SM)
         self._details_dot = QLabel()
         head.addWidget(self._details_dot)
         self._details_name = QLabel("")
         self._details_name.setObjectName("hero_dataset_name")
         head.addWidget(self._details_name)
-        # What kind of folder this is: study, atlas or subset. They
-        # look identical in the table and on disk, and a subset row
-        # sitting beside its parent is the first thing that confuses
-        # a new user.
-        self._details_kind = CaptionLabel("")
-        head.addWidget(self._details_kind)
+        head.addStretch()
         self._details_active_badge = QLabel("Active")
         self._details_active_badge.setProperty("role", "active_badge")
         self._details_active_badge.hide()
         head.addWidget(self._details_active_badge)
-        head.addStretch()
-        folder_btn = SecondaryButton("Open folder")
-        folder_btn.setToolTip("Show this study's folder in the file manager.")
-        folder_btn.clicked.connect(
-            lambda: self.study_action_requested.emit(
-                self._details_accession or "", "open_folder"))
-        head.addWidget(folder_btn)
-        for label, mode in (("Open in scRNA", "scrna"),
-                            ("Open in DE", "de"),
-                            ("Open in Meta", "meta"),
-                            ("Open in Figures", "figures")):
+        layout.addLayout(head)
+        # What kind of folder this is: a study or a subset of one. They look
+        # identical on disk, and a subset row beside its parent is the first
+        # thing that confuses a new user.
+        self._details_kind = CaptionLabel("")
+        layout.addWidget(self._details_kind)
+
+        actions = QGridLayout()
+        actions.setSpacing(T.SPACE_SM)
+        self._import_btn = SecondaryButton("Add data...")
+        self._import_btn.setToolTip(
+            "Add data to this study: import a local file, download from GEO, "
+            "or assemble from parts.")
+        import_menu = QMenu(self._import_btn)
+        import_menu.addAction("Import h5ad...", lambda: self._emit_import('h5ad'))
+        import_menu.addAction("Import Seurat RDS / Robj...", lambda: self._emit_import('rds'))
+        import_menu.addAction("Import CSV / TSV...", lambda: self._emit_import('csv'))
+        import_menu.addSeparator()
+        import_menu.addAction("Download from GEO...", lambda: self._emit_import('geo'))
+        import_menu.addAction("Assemble from parts...", lambda: self._emit_import('assemble'))
+        self._import_btn.setMenu(import_menu)
+        self._samples_btn = SecondaryButton("Samples and conditions...")
+        self._samples_btn.setToolTip(
+            "Open the study in scRNA Inspect, where its sample and condition "
+            "columns and their roles are set.")
+        self._samples_btn.clicked.connect(lambda: self._open_selected_in("inspect"))
+        open_btns = []
+        for label, mode in (("Open in scRNA", "scrna"), ("Open in DE", "de"),
+                            ("Open in Meta", "meta"), ("Open in Figures", "figures")):
             btn = SecondaryButton(label)
             if mode == "figures":
                 btn.setToolTip(
                     "Export this study's figures from its saved results. "
                     "Nothing is loaded and the active study does not change.")
-            btn.clicked.connect(
-                lambda _c=False, m=mode:
-                self.open_in_requested.emit(self._details_accession or "", m))
-            head.addWidget(btn)
-        layout.addLayout(head)
-
-        panels = QHBoxLayout()
-        panels.setSpacing(10)
+            btn.clicked.connect(lambda _c=False, m=mode: self._open_selected_in(m))
+            open_btns.append(btn)
+        folder_btn = SecondaryButton("Open folder")
+        folder_btn.setToolTip("Show this study's folder in the file manager.")
+        folder_btn.clicked.connect(
+            lambda: self.study_action_requested.emit(
+                self._details_accession or "", "open_folder"))
+        self._remove_btn = SecondaryButton("Remove...")
+        self._remove_btn.setToolTip("Remove this study from the project.")
+        self._remove_btn.clicked.connect(self._on_remove_clicked)
+        actions.addWidget(self._import_btn, 0, 0)
+        actions.addWidget(folder_btn, 0, 1)
+        actions.addWidget(self._samples_btn, 1, 0, 1, 2)
+        for i, btn in enumerate(open_btns):
+            actions.addWidget(btn, 2 + i // 2, i % 2)
+        actions.addWidget(self._remove_btn, 4, 0)
+        layout.addLayout(actions)
 
         self._ov_panel = InfoPanel("STUDY OVERVIEW")
-        self._ov_panel.add_row('id', "Study ID")
         self._ov_panel.add_row('dataset', "Dataset")
         self._ov_panel.add_row('modified', "Last modified")
         self._ov_panel.add_row('status', "Status")
-        panels.addWidget(self._ov_panel, 1)
+        layout.addWidget(self._ov_panel)
 
         self._assets_panel = InfoPanel("DATA ASSETS")
         self._assets_panel.add_row('raw', "Raw data")
         self._assets_panel.add_row('processed', "Processed data")
         self._assets_panel.add_row('de', "DE results")
         self._assets_panel.add_row('pseudobulk', "Pseudobulk")
-        panels.addWidget(self._assets_panel, 1)
+        layout.addWidget(self._assets_panel)
 
         self._mapping_panel = InfoPanel("SAMPLE & CONDITION MAPPING")
         self._mapping_panel.add_row('sample', "Sample column")
@@ -582,46 +444,86 @@ class ProjectWorkspace(QWidget):
         self._mapping_panel.add_row('control', "Control")
         self._mapping_panel.add_row('disease', "Disease")
         self._mapping_panel.add_row('excluded', "Exclusions")
-        panels.addWidget(self._mapping_panel, 1)
+        layout.addWidget(self._mapping_panel)
 
         self._next_panel = InfoPanel("NEXT STEP")
         self._next_panel.add_row('verdict', "Status")
         self._next_panel.add_row('missing', "Missing")
         self._next_panel.add_row('action', "Do next")
-        panels.addWidget(self._next_panel, 1)
+        layout.addWidget(self._next_panel)
 
-        layout.addLayout(panels)
         panel.hide()
         return panel
 
+    # -- the shared atlas, under the table ------------------------------------
+
+    def _build_atlas_panel(self) -> QWidget:
+        panel = QFrame()
+        panel.setObjectName("info_panel")
+        self._atlas_panel = panel
+        lay = QVBoxLayout(panel)
+        lay.setContentsMargins(T.SPACE_MD, T.SPACE_MD, T.SPACE_MD, T.SPACE_MD)
+        lay.setSpacing(T.SPACE_SM)
+
+        head = QHBoxLayout()
+        head.addWidget(SectionHeader("SHARED ATLAS"))
+        head.addStretch()
+        self._atlas_chip = StatusChip("Optional", state='info')
+        head.addWidget(self._atlas_chip)
+        lay.addLayout(head)
+
+        self._atlas_caption = CaptionLabel(
+            "Optional. Combine the studies into one atlas, cluster and "
+            "annotate it once in scRNA, then copy those cell types back so "
+            "they mean the same thing in every study.")
+        self._atlas_caption.setWordWrap(True)
+        lay.addWidget(self._atlas_caption)
+        self._atlas_size = SecondaryLabel("")
+        lay.addWidget(self._atlas_size)
+        # Combining is an inner join on gene names, so the atlas carries
+        # only what every study has. That figure is not predictable from
+        # the per-study counts -- a study on an older annotation build can
+        # share barely two thirds of its genes with the rest -- so show it
+        # beside the button that acts on it.
+        self._overlap_label = CaptionLabel("")
+        self._overlap_label.setWordWrap(True)
+        self._overlap_label.hide()
+        lay.addWidget(self._overlap_label)
+
+        btns = QHBoxLayout()
+        btns.setSpacing(T.SPACE_SM)
+        self._combine_btn = SecondaryButton("Create atlas...")
+        self._combine_btn.setToolTip(
+            "Merge the project's studies into one master dataset for shared "
+            "clustering and annotation.")
+        self._combine_btn.clicked.connect(self.combine_requested.emit)
+        self._open_atlas_btn = SecondaryButton("Open atlas in scRNA")
+        self._open_atlas_btn.clicked.connect(
+            lambda: self.open_in_requested.emit(MASTER_ACCESSION, "scrna"))
+        self._propagate_btn = SecondaryButton("Propagate labels...")
+        self._propagate_btn.setToolTip(
+            "Copy the atlas's cell-type annotation onto each study as "
+            "cell_type_atlas.")
+        self._propagate_btn.clicked.connect(
+            lambda: self.study_action_requested.emit(
+                MASTER_ACCESSION, "propagate_labels"))
+        for btn in (self._combine_btn, self._open_atlas_btn, self._propagate_btn):
+            btns.addWidget(btn)
+        btns.addStretch()
+        lay.addLayout(btns)
+        return panel
+
     # ------------------------------------------------------------------
-    # Workflow steps (AppWindow's workflow sidebar talks to these)
+    # AppWindow's view of the page
     # ------------------------------------------------------------------
 
     @property
     def selected_accession(self) -> str | None:
-        """The study highlighted in the table (shown in the details panel)."""
+        """The study highlighted in the table (shown in the context panel)."""
         return self._details_accession
 
-    @property
-    def current_step(self) -> int:
-        return self._current_step
-
-    def on_sidebar_step(self, index: int) -> None:
-        """Workflow step clicked: swap the page sidebar to that step's panel."""
-        if self._project_dir is None:
-            index = STEP_PROJECT   # nothing else applies without a project
-        index = max(STEP_PROJECT, min(STEP_REVIEW, index))
-        self._current_step = index
-        self._side_stack.setCurrentIndex(index)
-        self.step_changed.emit(index)
-
-    def iter_completed_steps(self):
-        """Yield ``(step_index, done)`` for every workflow step."""
-        return enumerate(self._progress.complete)
-
     def compute_sidebar_status(self) -> tuple[str, str]:
-        """``(text, state)`` for the explorer STATUS panel."""
+        """``(text, state)`` for the status line."""
         return self._progress.status
 
     # ------------------------------------------------------------------
@@ -630,46 +532,31 @@ class ProjectWorkspace(QWidget):
 
     def show_empty(self) -> None:
         self._project_dir = None
-        self._project_name_label.setText("No project open")
-        self._project_path_label.setText("")
         self._content_stack.setCurrentIndex(self._CONTENT_WELCOME)
         self._progress = project_progress(None)
-        self._refresh_step_panels()
-        self.on_sidebar_step(STEP_PROJECT)
+        self._show_project_chrome(False)
+        self._refresh_progress_views()
         self.progress_changed.emit()
 
     def show_project(self, project_dir: Path, active_accession: str | None) -> None:
-        """Render ``project_dir`` with optional active study.
-
-        On a change of project the selected step jumps to the first
-        thing left to do; a refresh of the same project keeps the step
-        the user is on.
-        """
+        """Render ``project_dir`` with optional active study."""
         new_project = self._project_dir != Path(project_dir)
         self._project_dir = Path(project_dir)
-        self._render_header(project_dir)
         self._render_study_table(project_dir, active_accession)
         self._content_stack.setCurrentIndex(self._CONTENT_STUDIES)
-        if new_project:
-            self.on_sidebar_step(self._first_incomplete_step())
+        self._show_project_chrome(True)
         self.progress_changed.emit()
-        self._start_gene_overlap(project_dir)
-
-    def _first_incomplete_step(self) -> int:
-        # The atlas step is optional, so it never holds the cursor.
-        for i, done in enumerate(self._progress.complete):
-            if not done and i != STEP_ATLAS:
-                return i
-        return STEP_REVIEW
+        if new_project:
+            self._start_gene_overlap(project_dir)
 
     def update_active_study(self, active_accession: str | None) -> None:
         """Refresh the active-row markers (bold font + details badge).
 
-        Also moves the row selection onto the newly active study, so
-        "Set as active" visibly does something and the details panel below
-        follows it. Selection stays a separate idea -- clicking another row
-        still inspects that study without changing which one is active --
-        but the two coincide until you deliberately look elsewhere.
+        Also moves the row selection onto the newly active study, so the
+        context panel follows it. Selection stays a separate idea --
+        clicking another row still inspects that study without changing
+        which one is active -- but the two coincide until you deliberately
+        look elsewhere.
 
         Skips the filesystem scan that ``show_project`` runs, so this is
         cheap to call on every study-click.
@@ -688,126 +575,152 @@ class ProjectWorkspace(QWidget):
             item = self._study_table.item(row, 0)
             if item is None:
                 continue
-            accession = item.data(Qt.ItemDataRole.UserRole) or item.text()
+            accession = item.data(Qt.ItemDataRole.UserRole)
             item.setFont(active_font if accession == active_accession
                          else plain_font)
             self._study_table.setItem(
                 row, 1, self._active_chip(accession == active_accession))
         self._study_table.blockSignals(False)
 
-        # Move the highlight onto the active row: without this "Set as
-        # active" only toggles a bold font, which reads as nothing having
-        # happened. _select_study_row triggers the details panel to follow.
         if active_accession:
             self._select_study_row(active_accession)
 
         if self._details_accession:
-            self._details_active_badge.setVisible(
-                self._details_accession == active_accession)
+            is_active = self._details_accession == active_accession
+            self._details_active_badge.setVisible(is_active)
             self._ov_panel.set_value(
-                'status',
-                "Active" if self._details_accession == active_accession
-                else "Inactive",
-                ok=True if self._details_accession == active_accession
-                else None)
-        self._refresh_data_panel()
+                'status', "Active" if is_active else "Inactive",
+                ok=True if is_active else None)
 
     def refresh_theme(self):
-        icon = make_icon("folder", "#ffffff", 16)
-        self._open_btn.setIcon(icon)
-        self._welcome_open_btn.setIcon(icon)
+        self._welcome_open_btn.setIcon(make_icon("folder", "#ffffff", 16))
+        self._stages.refresh_theme()
 
     def set_last_directory(self, directory: str) -> None:
         """Remember a directory to default the next file dialog to."""
         self._last_directory = directory or str(Path.home())
 
     def set_recent_projects(self, paths) -> None:
-        """Render the recent-projects lists (welcome pane + Project step)."""
+        """Render the welcome page's recent-projects list (the top bar's
+        project menu lists them too)."""
         valid = [str(p) for p in paths if p and Path(p).is_dir()]
-        for header, layout in ((self._recents_header, self._recents_layout),
-                               (self._side_recents_header,
-                                self._side_recents_layout)):
-            while layout.count():
-                item = layout.takeAt(0)
-                w = item.widget()
-                if w is not None:
-                    w.deleteLater()
-            header.setVisible(bool(valid))
-            for path in valid:
-                btn = QPushButton(Path(path).name)
-                btn.setToolTip(path)
-                btn.setFlat(True)
-                btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-                btn.clicked.connect(
-                    lambda _c=False, p=path:
-                    self.recent_project_clicked.emit(p))
-                layout.addWidget(btn)
+        layout = self._recents_layout
+        while layout.count():
+            item = layout.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+        self._recents_header.setVisible(bool(valid))
+        for path in valid:
+            btn = QPushButton(Path(path).name)
+            btn.setToolTip(path)
+            btn.setFlat(True)
+            btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+            btn.clicked.connect(
+                lambda _c=False, p=path: self.recent_project_clicked.emit(p))
+            layout.addWidget(btn)
 
     # ------------------------------------------------------------------
-    # Per-step sidebar state
+    # Readiness: header chip, stages, atlas section, next action
     # ------------------------------------------------------------------
 
-    def _refresh_step_panels(self) -> None:
-        p = self._progress
-        # Studies
-        kinds = [k for k, _ in self._row_kinds.values()]
-        parts = [f"{p.n_studies} {'study' if p.n_studies == 1 else 'studies'}"]
-        n_sub = kinds.count("subset")
-        if n_sub:
-            parts.append(f"{n_sub} {'subset' if n_sub == 1 else 'subsets'}")
-        if "atlas" in kinds:
-            parts.append("shared atlas")
-        self._studies_caption.setText(
-            " · ".join(parts) if p.project_open else "")
-        self._remove_btn.setEnabled(bool(self._row_kinds))
-        # Data
-        self._refresh_data_panel()
-        # Atlas
-        self._propagate_btn.setEnabled(p.has_atlas)
-        if not p.project_open:
-            self._atlas_caption.setText("")
-        elif p.has_atlas:
-            self._atlas_caption.setText(
-                "Atlas built. Cluster and annotate _master in scRNA, then "
-                "propagate its labels.")
-        elif p.n_studies < 2:
-            self._atlas_caption.setText(
-                "Needs at least two studies with processed data.")
-        else:
-            self._atlas_caption.setText("No shared atlas yet.")
-        # Review
-        self._meta_btn.setEnabled(p.complete[STEP_REVIEW])
-        if p.project_open:
-            self._review_caption.setText(
-                f"{p.n_ready} of {p.n_rows} ready for meta-analysis.")
-        else:
-            self._review_caption.setText("")
+    def _show_project_chrome(self, project_open: bool) -> None:
+        """The welcome page stands alone; the rest belongs to a project."""
+        page = self._page
+        page.page_header.setVisible(project_open)
+        self._stages.setVisible(project_open)
+        container = page._sidebar_scroll or page.sidebar
+        container.setVisible(project_open)
+        self._folder_btn.setVisible(project_open)
+        self._next_btn.setVisible(project_open and self._next_is_a_button())
 
-    def _refresh_data_panel(self) -> None:
+    def _refresh_progress_views(self) -> None:
         p = self._progress
-        selected = self._details_accession
+        header = self._page.page_header
+        text, _state = p.status
         if not p.project_open:
-            self._data_target_label.setText("")
-            self._data_missing_label.setText("")
-            self._import_btn.setEnabled(False)
+            header.set_status(None)
+        elif p.complete[STAGE_REVIEW]:
+            header.set_status('completed', f"{p.n_ready} of {p.n_rows} ready")
+        else:
+            header.set_status('attention' if p.missing_data else 'not_run', text)
+        self._stages.set_done(p.complete)
+
+        n = p.n_studies
+        self._studies_count.setText(
+            f"{n} independent {'study' if n == 1 else 'studies'}" if p.project_open else "")
+
+        # Atlas section.
+        self._combine_btn.setText("Rebuild atlas..." if p.has_atlas else "Create atlas...")
+        self._combine_btn.setEnabled(p.n_studies >= MIN_STUDIES)
+        self._open_atlas_btn.setEnabled(p.has_atlas)
+        self._propagate_btn.setEnabled(p.has_atlas and p.atlas.annotated)
+        if not p.has_atlas:
+            self._atlas_chip.setText("Optional")
+            self._atlas_chip.set_state('info')
+            self._atlas_size.setText(
+                "" if p.n_studies >= MIN_STUDIES
+                else f"Needs at least {MIN_STUDIES} studies with processed data.")
+        else:
+            if not p.atlas.annotated:
+                chip, state, line = ("Built", 'info',
+                                     "Cluster and annotate it in scRNA.")
+            elif p.atlas.unlabelled:
+                k = len(p.atlas.unlabelled)
+                chip, state, line = ("Annotated", 'info',
+                                     f"Labels not yet on {k} "
+                                     f"{'study' if k == 1 else 'studies'}.")
+            else:
+                chip, state, line = ("Labels propagated", 'success',
+                                     "Every study carries the atlas's labels.")
+            self._atlas_chip.setText(chip)
+            self._atlas_chip.set_state(state)
+            self._atlas_size.setText(self._atlas_size_text() + line)
+
+        # Next action.
+        self._next = next_action(p)
+        if self._next is not None:
+            self._next_btn.setText(self._next.label)
+        self._next_btn.setVisible(p.project_open and self._next_is_a_button())
+        bar = self._page.action_bar
+        if p.complete[STAGE_REVIEW]:
+            bar.set_continue("Meta-analysis", self._on_go_to_meta)
+        else:
+            bar.set_continue_visible(False)
+
+    def _next_is_a_button(self) -> bool:
+        """Continue to Meta-analysis has its own place in the action bar."""
+        return self._next is not None and self._next.key != "continue_meta"
+
+    def _atlas_size_text(self) -> str:
+        if self._project_dir is None:
+            return ""
+        dataset = study_overview(self._project_dir / MASTER_ACCESSION)["dataset"] or {}
+        n_cells, n_genes = dataset.get("n_cells"), dataset.get("n_genes")
+        if n_cells and n_genes:
+            return f"{n_cells:,} cells · {n_genes:,} genes. "
+        return ""
+
+    def _do_next_action(self) -> None:
+        nxt = self._next
+        if nxt is None:
             return
-        if selected:
-            self._data_target_label.setText(f"Selected study: {selected}")
-            self._import_btn.setEnabled(True)
-        else:
-            self._data_target_label.setText(
-                "Select a study in the table to add data to it.")
-            self._import_btn.setEnabled(False)
-        if p.missing_data:
-            names = ", ".join(p.missing_data)
-            self._data_missing_label.setText(f"Without data: {names}")
-        elif p.n_studies:
-            self._data_missing_label.setText("Every study has data.")
-        else:
-            self._data_missing_label.setText("")
+        if nxt.key == "add_study":
+            self._on_add_study_clicked()
+        elif nxt.key == "add_data":
+            self._select_study_row(nxt.accession)
+            self._import_btn.showMenu()
+        elif nxt.key in ("open_scrna", "open_atlas"):
+            self.open_in_requested.emit(nxt.accession, "scrna")
+        elif nxt.key == "propagate":
+            self.study_action_requested.emit(MASTER_ACCESSION, "propagate_labels")
+        elif nxt.key == "open_de":
+            self.open_in_requested.emit(nxt.accession, "de")
+        elif nxt.key == "continue_meta":
+            self._on_go_to_meta()
 
     # ------------------------------------------------------------------
-    # Details panel
+    # Context panel
     # ------------------------------------------------------------------
 
     def _on_study_row_selected(self):
@@ -817,9 +730,7 @@ class ProjectWorkspace(QWidget):
         item = self._study_table.item(rows[0].row(), 0)
         if item is None:
             return
-        accession = item.data(Qt.ItemDataRole.UserRole) or item.text()
-        self._render_study_details(accession)
-        self._refresh_data_panel()
+        self._render_study_details(item.data(Qt.ItemDataRole.UserRole))
 
     def _render_study_details(self, accession: str) -> None:
         project_dir = self._project_dir
@@ -839,13 +750,9 @@ class ProjectWorkspace(QWidget):
             _dot_icon(_DOT_COLORS[idx % len(_DOT_COLORS)]).pixmap(12, 12))
         self._details_name.setText(accession)
         kind, parent = self._row_kinds.get(accession) or study_kind(study_dir)
-        self._details_kind.setText(
-            "Shared atlas" if kind == "atlas"
-            else f"Subset of {parent}" if kind == "subset" else "")
-        self._details_active_badge.setVisible(
-            accession == self._active_accession)
+        self._details_kind.setText(f"Subset of {parent}" if kind == "subset" else "Study")
+        self._details_active_badge.setVisible(accession == self._active_accession)
 
-        self._ov_panel.set_value('id', accession)
         if dataset:
             self._ov_panel.set_value(
                 'dataset',
@@ -856,8 +763,7 @@ class ProjectWorkspace(QWidget):
             self._ov_panel.set_value('dataset', "not recorded")
         try:
             mtime = datetime.fromtimestamp(study_dir.stat().st_mtime)
-            self._ov_panel.set_value(
-                'modified', mtime.strftime("%d %b %Y %H:%M"))
+            self._ov_panel.set_value('modified', mtime.strftime("%d %b %Y %H:%M"))
         except OSError:
             self._ov_panel.set_value('modified', "?")
         is_active = accession == self._active_accession
@@ -895,10 +801,10 @@ class ProjectWorkspace(QWidget):
         self._mapping_panel.set_value(
             'excluded', ", ".join(excludes) if excludes else "None")
 
-        self._render_next_step(kind, status, semantics)
+        self._render_next_step(status, semantics)
         self._details_panel.show()
 
-    def _render_next_step(self, kind: str, status: dict, semantics: dict) -> None:
+    def _render_next_step(self, status: dict, semantics: dict) -> None:
         """The per-study version of the workflow: what this row needs next."""
         missing = [label for (key, label), flag in zip(
             _STATUS_COLUMNS,
@@ -908,18 +814,14 @@ class ProjectWorkspace(QWidget):
             'missing', ", ".join(missing) if missing else "None",
             ok=None if missing else True)
 
-        if kind == "atlas":
-            verdict, action, ok = ("Shared atlas", (
-                "Cluster and annotate in scRNA, then propagate labels"
-                if status["processed"] else "Not built"), None)
-        elif not status["raw_data"] and not status["processed"]:
-            verdict, action, ok = "No data", "Add Data (Data step)", False
+        if not status["raw_data"] and not status["processed"]:
+            verdict, action, ok = "No data", "Add data", False
         elif not status["processed"]:
             verdict, action, ok = ("Raw only",
-                                   "Convert: Open in scRNA → Load Data", False)
+                                   "Convert: Open in scRNA, Load Data", False)
         elif not semantics:
             verdict, action, ok = ("Not configured",
-                                   "Open in scRNA → Inspect: set sample, "
+                                   "Samples and conditions: set sample, "
                                    "condition and roles", False)
         elif not (status["de_results"] and status["pseudobulk"]):
             verdict, action, ok = ("Processed",
@@ -931,21 +833,23 @@ class ProjectWorkspace(QWidget):
         self._next_panel.set_value('verdict', verdict, ok=ok)
         self._next_panel.set_value('action', action)
 
+    def _set_filter(self, key: str) -> None:
+        self._filter_key = key
+        for k, chip in self._filter_buttons.items():
+            chip.setChecked(k == key)
+        self._apply_study_search()
+
     def _apply_study_search(self):
         """Row visibility = search match AND readiness-filter match."""
         needle = self._search_edit.text().strip().lower()
-        filter_item = self._filter_list.currentItem()
-        filter_key = (filter_item.data(Qt.ItemDataRole.UserRole)
-                      if filter_item else 'all')
+        test = next(t for k, _l, t in _FILTERS if k == self._filter_key)
         for row in range(self._study_table.rowCount()):
             item = self._study_table.item(row, 0)
             if item is None:
                 continue
-            name = item.text().lower()
-            status = item.data(Qt.ItemDataRole.UserRole + 1) or {}
-            visible = ((not needle or needle in name)
-                       and (filter_key == 'all'
-                            or bool(status.get(filter_key))))
+            accession = item.data(Qt.ItemDataRole.UserRole)
+            status = self._row_status.get(accession) or {}
+            visible = (not needle or needle in item.text().lower()) and test(status)
             self._study_table.setRowHidden(row, not visible)
 
     # ------------------------------------------------------------------
@@ -1001,21 +905,31 @@ class ProjectWorkspace(QWidget):
             if s["n_genes"] is not None))
         self._overlap_label.show()
 
-    def _render_header(self, project_dir: Path) -> None:
-        self._project_name_label.setText(project_dir.name)
-        self._project_name_label.setToolTip(str(project_dir))
-        try:
-            mtime = datetime.fromtimestamp(project_dir.stat().st_mtime)
-            mtime_str = mtime.strftime("%d %b %Y %H:%M")
-        except OSError:
-            mtime_str = "unknown"
-        self._project_path_label.setText(
-            f"{project_dir}\nLast modified {mtime_str}")
+    def _ordered_rows(self, project_dir: Path):
+        """``[(accession, kind, parent)]``: each study followed by its
+        subsets, the atlas left out (it has its own section)."""
+        kinds = {a: study_kind(project_dir / a) for a in list_studies(project_dir)}
+        self._row_kinds = dict(kinds)
+        children: dict[str, list[str]] = {}
+        top: list[str] = []
+        for a, (kind, parent) in kinds.items():
+            if kind == "atlas":
+                continue
+            if kind == "subset" and parent in kinds and kinds[parent][0] != "atlas":
+                children.setdefault(parent, []).append(a)
+            else:
+                top.append(a)
+        ordered = []
+        for a in top:
+            ordered.append((a, *kinds[a]))
+            ordered.extend((c, *kinds[c]) for c in children.get(a, []))
+        return ordered
 
     def _render_study_table(
         self, project_dir: Path, active_accession: str | None
     ) -> None:
-        accessions = list_studies(project_dir)
+        project_dir = Path(project_dir)
+        ordered = self._ordered_rows(project_dir)
         self._active_accession = active_accession
 
         self._study_table.blockSignals(True)
@@ -1025,15 +939,22 @@ class ProjectWorkspace(QWidget):
         active_font.setBold(True)
 
         rows: dict[str, dict] = {}
-        self._row_kinds = {}
-        for i, accession in enumerate(accessions):
+        self._row_status = {}
+        all_accessions = list_studies(project_dir)
+        for accession, kind, parent in ordered:
             row = self._study_table.rowCount()
             self._study_table.insertRow(row)
             is_active = accession == active_accession
+            i = all_accessions.index(accession)
 
-            study_item = QTableWidgetItem(accession)
+            text = (f"{accession}   subset of {parent}" if kind == "subset"
+                    else accession)
+            study_item = QTableWidgetItem(text)
             study_item.setData(Qt.ItemDataRole.UserRole, accession)
             study_item.setIcon(_dot_icon(_DOT_COLORS[i % len(_DOT_COLORS)]))
+            if kind == "subset":
+                study_item.setToolTip(f"Cell-type subset of {parent}")
+                study_item.setForeground(QColor(get_color('fg_secondary')))
             if is_active:
                 study_item.setFont(active_font)
             self._study_table.setItem(row, 0, study_item)
@@ -1041,16 +962,11 @@ class ProjectWorkspace(QWidget):
             study_dir = project_dir / accession
             overview = study_overview(study_dir)
             status = overview["status"]
-            study_item.setData(Qt.ItemDataRole.UserRole + 1, dict(status))
-            kind = study_kind(study_dir)
-            self._row_kinds[accession] = kind
-            rows[accession] = {"kind": kind[0], "status": status}
-            if kind[0] == "atlas":
-                study_item.setToolTip("Shared atlas built by Combine studies")
-            elif kind[0] == "subset":
-                study_item.setToolTip(f"Cell-type subset of {kind[1]}")
+            self._row_status[accession] = dict(status)
             dataset = overview["dataset"] or {}
             semantics = overview["semantics"] or {}
+            rows[accession] = {"kind": kind, "status": status,
+                               "configured": bool(semantics)}
 
             self._study_table.setItem(row, 1, self._active_chip(is_active))
 
@@ -1058,64 +974,57 @@ class ProjectWorkspace(QWidget):
                      if dataset.get('n_cells') else "")
             genes = (f"{dataset.get('n_genes', 0):,}"
                      if dataset.get('n_genes') else "")
-            for col_idx, text in ((2, cells), (3, genes)):
-                cell = QTableWidgetItem(text)
+            for col_idx, value in ((2, cells), (3, genes)):
+                cell = QTableWidgetItem(value)
                 cell.setTextAlignment(Qt.AlignmentFlag.AlignRight
                                       | Qt.AlignmentFlag.AlignVCenter)
                 self._study_table.setItem(row, col_idx, cell)
 
             offset = 1 + len(self._EXTRA_COLUMNS)
-            for col_idx, (key, _label) in enumerate(_STATUS_COLUMNS,
-                                                    start=offset):
+            for col_idx, (key, _label) in enumerate(_STATUS_COLUMNS, start=offset):
                 cell = QTableWidgetItem("✓" if status[key] else "")
                 cell.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 self._study_table.setItem(row, col_idx, cell)
 
             role_map = semantics.get('role_map', {})
             roles = sorted({r for r in role_map.values() if r != 'exclude'})
-            conditions = (f"{len(roles)} ({', '.join(roles)})"
-                          if roles else "")
+            conditions = (f"{len(roles)} ({', '.join(roles)})" if roles else "")
             try:
                 mtime = datetime.fromtimestamp(study_dir.stat().st_mtime)
                 modified = mtime.strftime("%d %b %Y %H:%M")
             except OSError:
                 modified = ""
             tail_start = offset + len(_STATUS_COLUMNS)
-            self._study_table.setItem(
-                row, tail_start, QTableWidgetItem(conditions))
-            self._study_table.setItem(
-                row, tail_start + 1, QTableWidgetItem(modified))
-
+            self._study_table.setItem(row, tail_start, QTableWidgetItem(conditions))
+            self._study_table.setItem(row, tail_start + 1, QTableWidgetItem(modified))
 
         self._study_table.blockSignals(False)
-        self._empty_studies_label.setVisible(not accessions)
+        self._empty_studies_label.setVisible(not ordered)
+
+        # The atlas: in the progress, not in the table.
+        master = project_dir / MASTER_ACCESSION
+        if MASTER_ACCESSION in all_accessions:
+            rows[MASTER_ACCESSION] = {"kind": "atlas",
+                                      "status": study_overview(master)["status"]}
+        studies = [a for a, r in rows.items() if r["kind"] == "study"]
+        atlas = read_atlas_facts(project_dir, studies)
+        self._progress = project_progress(rows, atlas=atlas)
+
+        counts = {k: sum(1 for s in self._row_status.values() if t(s))
+                  for k, _l, t in _FILTERS}
+        for key, label, _t in _FILTERS:
+            self._filter_buttons[key].setText(f"{label} ({counts[key]})")
         self._apply_study_search()
+        self._refresh_progress_views()
 
-        # Readiness filter counts (Review step)
-        counts = {'all': len(accessions), 'raw_data': 0, 'processed': 0,
-                  'de_results': 0, 'pseudobulk': 0}
-        for r in rows.values():
-            for key in ('raw_data', 'processed', 'de_results', 'pseudobulk'):
-                if r["status"].get(key):
-                    counts[key] += 1
-        base_labels = {'all': "All studies", 'raw_data': "Have raw data",
-                       'processed': "Have processed data",
-                       'de_results': "Have DE results",
-                       'pseudobulk': "Have pseudobulk counts"}
-        for idx in range(self._filter_list.count()):
-            fitem = self._filter_list.item(idx)
-            key = fitem.data(Qt.ItemDataRole.UserRole)
-            fitem.setText(f"{base_labels[key]}  ({counts[key]})")
-
-        self._progress = project_progress(rows)
-        self._refresh_step_panels()
-
-        # Select the active (or first) row so the details panel shows
-        target = active_accession if active_accession in accessions else (
-            accessions[0] if accessions else None)
+        # Select the active (or first) row so the context panel shows it.
+        listed = [a for a, *_ in ordered]
+        target = active_accession if active_accession in listed else (
+            listed[0] if listed else None)
         if target:
-            self._study_table.selectRow(accessions.index(target))
+            self._select_study_row(target)
         else:
+            self._details_accession = None
             self._details_panel.hide()
 
     @staticmethod
@@ -1148,6 +1057,10 @@ class ProjectWorkspace(QWidget):
         if accessions:
             self.studies_add_requested.emit(accessions)
 
+    def _open_selected_in(self, mode: str) -> None:
+        if self._details_accession:
+            self.open_in_requested.emit(self._details_accession, mode)
+
     def _emit_import(self, route: str) -> None:
         if self._details_accession:
             self.import_requested.emit(self._details_accession, route)
@@ -1159,7 +1072,8 @@ class ProjectWorkspace(QWidget):
     def _on_go_to_meta(self):
         # Meta works across the project, but the AppWindow slot wants a
         # study to name; any row will do -- prefer the active one.
-        accession = self._active_accession or next(iter(self._row_kinds), "")
+        accession = self._active_accession or next(
+            (a for a, (k, _p) in self._row_kinds.items() if k != "atlas"), "")
         if accession:
             self.open_in_requested.emit(accession, "meta")
 
@@ -1176,12 +1090,10 @@ class ProjectWorkspace(QWidget):
         return item
 
     def _select_study_row(self, accession: str) -> None:
-        """Select a study's table row (shows it in the details panel)."""
+        """Select a study's table row (shows it in the context panel)."""
         for row in range(self._study_table.rowCount()):
             item = self._study_table.item(row, 0)
-            if item is None:
-                continue
-            if (item.data(Qt.ItemDataRole.UserRole) or item.text()) == accession:
+            if item is not None and item.data(Qt.ItemDataRole.UserRole) == accession:
                 self._study_table.selectRow(row)
                 return
 

@@ -29,6 +29,8 @@
 # * 'SIDEBAR_MARGINS'      -- (l, t, r, b) margins inside sidebar
 # * 'SIDEBAR_SPACING'      -- spacing between sidebar children
 # * 'SIDEBAR_SCROLLABLE'   -- wrap sidebar in QScrollArea (default True)
+# * 'SIDEBAR_RIGHT'        -- put the sidebar right of the content (a
+#                               context panel beside a table); default False
 # * 'INITIAL_SIZES'        -- (sidebar_px, content_px) initial splitter
 #                               sizes. Default starts the sidebar at its
 #                               minimum so the content gets the
@@ -85,6 +87,7 @@ class SidebarPage(PageSlotsMixin, QWidget):
     SIDEBAR_MARGINS: Tuple[int, int, int, int] = (T.SPACE_MD,) * 4
     SIDEBAR_SPACING: int = T.SPACE_SM
     SIDEBAR_SCROLLABLE: bool = True
+    SIDEBAR_RIGHT: bool = False
     INITIAL_SIZES: Tuple[int, int] = (round(320 * UI_FONT_SCALE), 800)
     SIDEBAR_STRETCH: int = 0
     CONTENT_STRETCH: int = 1
@@ -146,11 +149,18 @@ class SidebarPage(PageSlotsMixin, QWidget):
         self.content_layout.setSpacing(0)
 
         # -- assemble splitter --
-        self._splitter.addWidget(sidebar_container)
-        self._splitter.addWidget(self.content)
-        self._splitter.setSizes(list(self.INITIAL_SIZES))
-        self._splitter.setStretchFactor(0, self.SIDEBAR_STRETCH)
-        self._splitter.setStretchFactor(1, self.CONTENT_STRETCH)
+        panes = [sidebar_container, self.content]
+        sizes = list(self.INITIAL_SIZES)
+        stretch = [self.SIDEBAR_STRETCH, self.CONTENT_STRETCH]
+        if self.SIDEBAR_RIGHT:
+            panes.reverse()
+            sizes.reverse()
+            stretch.reverse()
+        for pane in panes:
+            self._splitter.addWidget(pane)
+        self._splitter.setSizes(sizes)
+        for i, factor in enumerate(stretch):
+            self._splitter.setStretchFactor(i, factor)
 
         outer.addWidget(self._splitter)
 

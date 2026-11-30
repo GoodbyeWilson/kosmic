@@ -1363,6 +1363,30 @@ def get_stylesheet() -> str:
         color: {c['fg_secondary']};
         background-color: transparent;
     }}
+    /* Project's stage indicator, under the page header. */
+    QWidget[role="stage_indicator"] {{
+        background-color: {c['bg_secondary']};
+        border-bottom: 1px solid {c['border']};
+    }}
+    QLabel[role="stage_link"] {{
+        background-color: {c['border']};
+    }}
+    QPushButton[role="stage_step"] {{
+        background: transparent;
+        border: none;
+        color: {c['fg_secondary']};
+        padding: {T.SPACE_XS}px {T.SPACE_SM}px;
+        text-align: left;
+    }}
+    QPushButton[role="stage_step"][done="true"] {{
+        color: {c['fg_primary']};
+    }}
+    QPushButton[role="stage_step"]:hover {{
+        color: {c['fg_primary']};
+        background-color: {c['bg_hover']};
+        border-radius: {T.RADIUS_SM}px;
+    }}
+
     QWidget[role="action_bar"] {{
         background-color: {c['bg_secondary']};
         border-top: 1px solid {c['border']};

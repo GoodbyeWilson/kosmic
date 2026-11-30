@@ -381,6 +381,10 @@ class AppWindow(QMainWindow):
         from kosmic.gui.help.help_browser import HelpManager
         HelpManager.instance().open(self._resolve_help_id())
 
+    def _open_help_page(self, help_id: str):
+        from kosmic.gui.help.help_browser import HelpManager
+        HelpManager.instance().open(help_id)
+
     def _show_offline_help(self):
         from kosmic.gui.help.help_browser import HelpManager
         HelpManager.instance().show_full(self._resolve_help_id())
@@ -1125,16 +1129,17 @@ class AppWindow(QMainWindow):
             workspace.open_requested.connect(self._on_project_open_requested)
             workspace.create_requested.connect(self._on_project_create_requested)
             workspace.recent_project_clicked.connect(self._on_project_open_requested)
-            workspace.study_selected.connect(self.set_active_study)
             workspace.studies_add_requested.connect(self._on_studies_add_requested)
-            workspace.download_requested.connect(self._on_project_download_requested)
             workspace.refresh_requested.connect(self._refresh_project_workspace)
             workspace.combine_requested.connect(self._open_combine_dialog)
             workspace.study_action_requested.connect(self._on_study_action)
             workspace.open_in_requested.connect(self._on_open_study_in)
             workspace.import_requested.connect(self._on_project_import_requested)
-            workspace.step_changed.connect(self._on_project_step_changed)
             workspace.progress_changed.connect(self._sync_project_sidebar)
+            workspace.open_project_folder_requested.connect(
+                lambda: self.current_project_dir is not None
+                and self._reveal_in_finder(self.current_project_dir))
+            workspace.help_requested.connect(self._open_help_page)
             self.project_changed.connect(self._refresh_project_workspace)
             self.study_list_changed.connect(self._refresh_project_workspace)
             # Study selection only needs to update the active-row marker,
@@ -1159,30 +1164,21 @@ class AppWindow(QMainWindow):
 
     def _activate_project(self):
         ws = self._project_workspace
-        steps = ws.WORKFLOW_STEPS if ws is not None else []
-        if not self._activate_workspace_common(
-                PAGE_PROJECT, ws, steps,
-                on_step_clicked=ws.on_sidebar_step if ws else None):
+        # No workflow steps: the page's stage indicator is the guide, so
+        # the workflow sidebar is hidden here.
+        if not self._activate_workspace_common(PAGE_PROJECT, ws, []):
             return
-        self._sidebar.set_active_step(ws.current_step)
         self._status_panel.update_status(*ws.compute_sidebar_status())
         if self.current_project_dir is not None:
             ws.set_last_directory(str(self.current_project_dir.parent))
 
-    def _on_project_step_changed(self, index: int) -> None:
-        if self._stack.currentIndex() == PAGE_PROJECT:
-            self._sidebar.set_active_step(index)
-
     def _sync_project_sidebar(self) -> None:
-        """Replay step completion + STATUS after the project page
-        re-scans the folder. Only while the Project page is showing;
-        other workspaces own the explorer the rest of the time."""
+        """The status line after the project page re-scans the folder.
+        Only while the Project page is showing; other workspaces own it
+        the rest of the time."""
         ws = self._project_workspace
         if ws is None or self._stack.currentIndex() != PAGE_PROJECT:
             return
-        for i, done in ws.iter_completed_steps():
-            self._sidebar.set_step_complete(i, done)
-        self._sidebar.set_active_step(ws.current_step)
         self._status_panel.update_status(*ws.compute_sidebar_status())
 
     def _refresh_project_workspace(self, *args):
@@ -1212,11 +1208,6 @@ class AppWindow(QMainWindow):
             msg = "No active study."
         self._output_panel.log(msg)
 
-    def _on_project_download_requested(self):
-        """Jump to the scRNA Load Data tab so the user can download into the active study."""
-        self._on_mode_selected("scrna")
-        if self._scrna_workspace is not None:
-            self._scrna_workspace.switch_tab(0)  # Load Data is tab 0
 
     def _on_project_import_requested(self, accession: str, kind: str) -> None:
         """Project 'Add Data...' menu: run the intake route for the study
@@ -1349,6 +1340,9 @@ class AppWindow(QMainWindow):
         """
         if not accession:
             return
+        inspect = mode == "inspect"
+        if inspect:
+            mode = "scrna"
         if mode in ("scrna", "de"):
             self.set_active_study(accession)
         if mode == "figures":
@@ -1357,35 +1351,15 @@ class AppWindow(QMainWindow):
             self._figures_study_request = self.current_project_dir / accession
         self._top_bar.set_active(mode)
         self._on_mode_selected(mode)
+        if inspect and self._scrna_workspace is not None:
+            self._scrna_workspace.switch_tab(2)   # Inspect
 
     def _on_study_action(self, accession: str, action: str) -> None:
-        """Handle a per-row action button or kebab-menu pick from the project page."""
+        """A study action from the Project page: 'open_folder', 'remove' or
+        'propagate_labels'."""
         if self.current_project_dir is None:
             return
         study_path = self.current_project_dir / accession
-
-        if action == "set_active":
-            self.set_active_study(accession)
-            return
-
-        if action == "download_raw":
-            self.set_active_study(accession)
-            self._on_project_download_requested()
-            return
-
-        if action == "process":
-            self.set_active_study(accession)
-            self._on_mode_selected("scrna")
-            if self._scrna_workspace is not None:
-                self._scrna_workspace.switch_tab(2)  # Inspect is tab 2
-            return
-
-        if action == "reprocess":
-            self.set_active_study(accession)
-            self._on_mode_selected("scrna")
-            if self._scrna_workspace is not None:
-                self._scrna_workspace.switch_tab(3)  # QC is tab 3
-            return
 
         if action == "open_folder":
             self._reveal_in_finder(study_path)

@@ -169,9 +169,11 @@ without new content.
 - **Context panel** (right): the selected study's details (the four
   panels now under the table, stacked) and its actions (Add data, Open in
   scRNA / DE / Meta / Figures, Open folder, Remove).
-- **Shared atlas section** in the context panel, marked Optional: genes
+- **Shared atlas section** under the studies table, marked Optional: genes
   shared by all studies, atlas size, Create / rebuild, Open atlas (in
-  scRNA), Propagate labels.
+  scRNA), Propagate labels. (First placed in the context panel; moved
+  because the atlas belongs to the project, not to the selected study,
+  and below the study's details it was out of sight.)
 - **Next action**: the action bar shows the one recommended next action
   for the project's state, and "Continue to Meta-analysis →" once two
   studies are ready.
@@ -187,6 +189,9 @@ without new content.
 | Studies without DE results or pseudobulk counts | Open the first in DE |
 | Two or more studies ready | Continue to Meta-analysis |
 
+Two ready studies come before the atlas rows: the atlas is optional, and
+its labels only matter to DE that has not yet been run.
+
 Project selection, creation and recent projects are already in the top
 bar's project menu, which replaces the Project step's panel.
 
@@ -200,7 +205,7 @@ indicator, so it is not a fourth layout.
 | Step 1 panel: open, create, recent projects | Top bar project menu (done); the welcome page when no project is open |
 | Step 2 panel: Add study, Remove study, counts | Table header (Add study); row menu and context panel (Remove) |
 | Step 3 panel: Add Data menu (h5ad, RDS, CSV, GEO, assemble), studies missing data | Context panel (Add data); the next action names a study without data |
-| Step 4 panel: Create atlas, gene overlap, Propagate labels | Shared atlas section |
+| Step 4 panel: Create atlas, gene overlap, Propagate labels | Shared atlas section, under the table |
 | Step 5 panel: status filter list, Go to Meta-Analysis | Filter chips on the table (the `filter_chip` role exists); action bar Continue |
 | Details panel: four `InfoPanel`s in a row under the table | Context panel, stacked; this ends the wrapping of their values |
 | `_master` as a table row | Shared atlas section |

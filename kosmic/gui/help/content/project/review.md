@@ -1,8 +1,8 @@
-# 5. Review
+# Review
 
 Meta-analysis pools studies that have **DE results** and **pseudobulk
-counts**. This step is where you check who has them, and send the ones
-that do to Meta-Analysis.
+counts**. The Project page shows who has them, and sends you on to
+Meta-Analysis once two do.
 
 ## The table as a progress view
 
@@ -22,30 +22,25 @@ not Processed: the import did not finish. Processed with no Conditions:
 Inspect has not been done. Processed and Conditions but no DE: it is
 ready for the Differential Expression workspace.
 
-The sidebar filters — *Have raw data*, *Have processed data*, *Have DE
-results*, *Have pseudobulk counts* — show one of those groups at a time,
-with counts. They are filters, not steps: *Have DE results (5)* means
-five rows, and nothing happens when you click it except the table
-narrowing.
+The chips above the table — *All*, *Without data*, *Not analysed*,
+*Ready* — show one group at a time, with counts. They only narrow the
+table: *Ready (5)* means five rows.
 
-![The Review step: readiness filters with counts and Go to Meta-Analysis](img/step5_review.png)
+## The Next step box
 
-## The Next step card
-
-Select a row and the details panel says what it needs, in order:
+Select a row and the study panel's **Next step** box says what it needs,
+in order:
 
 | Status | Do next |
 |---|---|
-| No data | Add Data (step 3) |
+| No data | Add data |
 | Raw only | Open in scRNA → Load Data, to convert |
-| Not configured | Open in scRNA → Inspect: set sample, condition and roles |
+| Not configured | Samples and conditions: set sample, condition and roles |
 | Processed | Open in DE and run differential expression |
 | Ready for meta-analysis | Include in Meta-Analysis |
 
 The shared atlas is never "ready": it exists to be annotated, not
-pooled.
-
-![The details panel for a subset: 'Subset of _master' beside the name, and the Next step card](img/details_subset.png)
+pooled, so it is not a row of the table.
 
 ## Subsets are what usually gets pooled
 
@@ -53,15 +48,15 @@ A full study's DE result is genome-wide across all its cells. What a
 meta-analysis usually wants is DE *within one cell type* — endothelial
 cells in each study, say — and that is what the scRNA **Subset** step
 produces: a new study (`GSE183852_ECs`) with its own DE results. Those
-subset rows are what will tick here, and what Meta-Analysis will offer.
+subset rows, listed under their study, are what will tick here, and
+what Meta-Analysis will offer.
 The parent studies can sit at Processed indefinitely; that is normal.
 
-## Go to Meta-Analysis
+## Continue to Meta-analysis
 
-Enabled once two or more rows are ready. It opens the Meta-Analysis
-workspace on this project; Select Studies there offers every study with
-DE results, and you choose which to pool.
+Shown in the action bar once two or more rows are ready. It opens the
+Meta-Analysis workspace on this project; Select Studies there offers
+every study with DE results, and you choose which to pool.
 
-The explorer's STATUS line at the bottom left says the same thing in
-one line — `4 of 9 ready for meta-analysis` — from whichever step you
-are on.
+The header's chip and the status line at the bottom left say the same
+thing in one line — `4 of 9 ready for meta-analysis`.
