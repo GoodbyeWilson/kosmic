@@ -71,12 +71,16 @@ class _GeneOverlapWorker(BaseWorker):
 
     Reads each study's ``var`` index only -- no expression data -- so this
     stays cheap even where the matrices run to tens of gigabytes. Runs off
-    the GUI thread anyway because it touches every study's file.
+    the GUI thread anyway because it touches every study's file. Only the
+    independent studies are passed in: the atlas and the subsets are made
+    from them, so they would not change the intersection, and counting them
+    as studies overstated the count ("across 6 studies" for five).
     """
 
-    def __init__(self, project_dir, parent=None):
+    def __init__(self, project_dir, accessions, parent=None):
         super().__init__(parent)
         self._project_dir = str(project_dir)
+        self._accessions = list(accessions)
 
     def _run(self):
         from kosmic.scrna.inspect.gene_names import (
@@ -87,7 +91,7 @@ class _GeneOverlapWorker(BaseWorker):
         )
 
         self.progress.emit("Reading gene names...")
-        datasets = project_datasets(self._project_dir)
+        datasets = project_datasets(self._project_dir, self._accessions)
         # The symbol table of the project's species: the HGNC table would
         # rename mouse genes to unrelated human ones.
         species = project_species(datasets)
@@ -957,7 +961,10 @@ class ProjectWorkspace(QWidget):
         self._overlap_label.setText("Counting shared genes...")
         self._overlap_label.show()
         self._overlap_worker = run_worker(
-            _GeneOverlapWorker(project_dir, parent=self),
+            _GeneOverlapWorker(
+                project_dir,
+                [a for a, (kind, _p) in self._row_kinds.items() if kind == "study"],
+                parent=self),
             on_finished=self._on_gene_overlap,
             on_failed=lambda _msg: self._overlap_label.hide(),
         )
