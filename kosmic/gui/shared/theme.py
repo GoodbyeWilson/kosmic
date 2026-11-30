@@ -1421,6 +1421,24 @@ def get_stylesheet() -> str:
         background: transparent;
     }}
 
+    /* The New project wizard's list of pages. */
+    QFrame[role="wizard_steps"] {{
+        background-color: {c['bg_secondary']};
+        border-right: 1px solid {c['border']};
+    }}
+    QLabel[role="wizard_step"] {{
+        font-size: 13px;
+        color: {c['fg_secondary']};
+        background: transparent;
+    }}
+    QLabel[role="wizard_step"][state="current"] {{
+        color: {c['fg_primary']};
+        font-weight: 600;
+    }}
+    QLabel[role="wizard_step"][state="done"] {{
+        color: {c['fg_primary']};
+    }}
+
     /* Small filled status chips (the Status column, card badges). */
     QLabel[role="cell_chip"],
     QFrame#info_panel QLabel[role="cell_chip"] {{

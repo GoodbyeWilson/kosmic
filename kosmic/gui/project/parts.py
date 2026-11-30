@@ -181,3 +181,21 @@ def conditions_text(semantics: dict) -> str:
     roles = sorted({r for r in (semantics.get('role_map') or {}).values()
                     if r != 'exclude'})
     return f"{len(roles)} ({', '.join(roles)})" if roles else ""
+
+
+def parse_accessions(raw: str) -> list[str]:
+    """Pasted or typed text as a clean accession list: split on newlines
+    and commas, trimmed, without path separators, reserved names or
+    repeats."""
+    candidates: list[str] = []
+    for chunk in raw.replace(",", "\n").splitlines():
+        name = chunk.strip()
+        if not name or name.startswith("."):
+            continue
+        if "/" in name or "\\" in name:
+            continue
+        if name == "meta_analysis":
+            continue
+        if name not in candidates:
+            candidates.append(name)
+    return candidates

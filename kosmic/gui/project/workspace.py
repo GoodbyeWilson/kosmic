@@ -12,7 +12,7 @@
 #                 Continue to meta-analysis
 #
 # With no project open the page is the welcome view (open, create, recent).
-# Creating a project is guided by the New project wizard. Readiness and the
+# Creating a project is guided by the New project wizard (new_project_wizard). Readiness and the
 # next action come from 'kosmic.project_workflow', which reads what is on disk.
 #
 # Pure UI; AppWindow is the only consumer of its signals.
@@ -25,7 +25,7 @@ from PyQt6.QtCore import QPoint, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QCursor, QFont
 from PyQt6.QtWidgets import (
     QAbstractItemView, QFileDialog, QHBoxLayout, QHeaderView, QInputDialog,
-    QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QStackedWidget,
+    QLabel, QLineEdit, QMenu, QPushButton, QStackedWidget,
     QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -39,7 +39,7 @@ from kosmic.gui.shared.widgets import (
 )
 from kosmic.gui.project.parts import (
     DOT_COLORS, action_button, card, chip, conditions_text, dot_icon,
-    more_button, refresh_icons, set_chip,
+    more_button, parse_accessions, refresh_icons, set_chip,
 )
 from kosmic.manifest import study_overview
 from kosmic.paths import MASTER_ACCESSION, list_studies
@@ -139,7 +139,7 @@ class ProjectWorkspace(QWidget):
     help_id = "project/index"
 
     open_requested = pyqtSignal(str)        # absolute path to open
-    create_requested = pyqtSignal(str)      # absolute path to scaffold
+    new_project_requested = pyqtSignal()    # open the New project wizard
     recent_project_clicked = pyqtSignal(str)  # absolute path from recents list
     studies_add_requested = pyqtSignal(list)  # accession names to scaffold
     refresh_requested = pyqtSignal()
@@ -233,7 +233,7 @@ class ProjectWorkspace(QWidget):
         create_btn = SecondaryButton("Create New Project...")
         create_btn.setFixedWidth(220)
         create_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        create_btn.clicked.connect(self.choose_new_project)
+        create_btn.clicked.connect(self.new_project_requested.emit)
         btn_row.addWidget(create_btn)
         btn_row.addStretch()
         outer.addLayout(btn_row)
@@ -858,25 +858,6 @@ class ProjectWorkspace(QWidget):
             lines.append(f"Not readable: {', '.join(unreadable)}")
         return "\n".join(lines)
 
-    @staticmethod
-    def _parse_accessions(raw: str) -> list[str]:
-        """Parse pasted text into a clean accession list.
-
-        Splits on newlines and commas; trims whitespace; rejects entries
-        with path separators or that match a reserved name.
-        """
-        candidates: list[str] = []
-        for chunk in raw.replace(",", "\n").splitlines():
-            name = chunk.strip()
-            if not name or name.startswith("."):
-                continue
-            if "/" in name or "\\" in name:
-                continue
-            if name == "meta_analysis":
-                continue
-            if name not in candidates:
-                candidates.append(name)
-        return candidates
 
     def _on_add_study_clicked(self):
         text, ok = QInputDialog.getMultiLineText(
@@ -884,7 +865,7 @@ class ProjectWorkspace(QWidget):
             "Accession IDs, one per line (e.g. GSE183852):")
         if not ok:
             return
-        accessions = self._parse_accessions(text)
+        accessions = parse_accessions(text)
         if accessions:
             self.studies_add_requested.emit(accessions)
 
@@ -909,27 +890,3 @@ class ProjectWorkspace(QWidget):
         )
         if folder:
             self.open_requested.emit(folder)
-
-    def choose_new_project(self):
-        parent = QFileDialog.getExistingDirectory(
-            self, "Choose Parent Folder for New Project", self._last_directory
-        )
-        if not parent:
-            return
-        name, ok = QInputDialog.getText(
-            self, "New Project", "Project name:"
-        )
-        name = name.strip() if ok else ""
-        if not name:
-            return
-        path = Path(parent) / name
-        if path.exists() and any(path.iterdir()):
-            reply = QMessageBox.question(
-                self,
-                "Folder Not Empty",
-                f"'{path.name}' already exists and contains files. "
-                "Use it as a KOSMIC project anyway?",
-            )
-            if reply != QMessageBox.StandardButton.Yes:
-                return
-        self.create_requested.emit(str(path))
