@@ -381,10 +381,6 @@ class AppWindow(QMainWindow):
         from kosmic.gui.help.help_browser import HelpManager
         HelpManager.instance().open(self._resolve_help_id())
 
-    def _open_help_page(self, help_id: str):
-        from kosmic.gui.help.help_browser import HelpManager
-        HelpManager.instance().open(help_id)
-
     def _show_offline_help(self):
         from kosmic.gui.help.help_browser import HelpManager
         HelpManager.instance().show_full(self._resolve_help_id())
@@ -1139,7 +1135,6 @@ class AppWindow(QMainWindow):
             workspace.open_project_folder_requested.connect(
                 lambda: self.current_project_dir is not None
                 and self._reveal_in_finder(self.current_project_dir))
-            workspace.help_requested.connect(self._open_help_page)
             self.project_changed.connect(self._refresh_project_workspace)
             self.study_list_changed.connect(self._refresh_project_workspace)
             # Study selection only needs to update the active-row marker,

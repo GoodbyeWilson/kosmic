@@ -28,12 +28,12 @@ table: *Ready (5)* means five rows.
 
 ## What each study needs
 
-Select a row and the **Status** on the study card's Overview says what it
-needs, in order:
+A study's **Details…** (in its menu, or a double-click on its row) says
+what it needs, in order:
 
 | Status | Do next |
 |---|---|
-| No data | Add data (Data step) |
+| No data | Add data |
 | Raw only: convert in scRNA Load Data | Open it in single-cell analysis, Load Data |
 | Samples and conditions not set | *Samples and conditions*: set sample, condition and roles |
 | Needs DE and pseudobulk | Open it in differential expression and run Gene DE |
@@ -54,10 +54,9 @@ The parent studies can sit at Processed indefinitely; that is normal.
 
 ## Continue to Meta-analysis
 
-In the Review step and at the foot of the page, once two or more rows
-are ready. It opens the
+At the foot of the page, once two or more rows are ready. It opens the
 Meta-Analysis workspace on this project; Select Studies there offers
 every study with DE results, and you choose which to pool.
 
-The workflow's summary at the right of the steps and the status line at
-the bottom left say the same thing in one line — `4 of 9 ready for meta-analysis`.
+The foot and the status line at the bottom left say the same thing in
+one line — `4 of 9 ready for meta-analysis`.

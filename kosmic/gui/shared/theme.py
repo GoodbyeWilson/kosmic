@@ -1381,71 +1381,6 @@ def get_stylesheet() -> str:
     }}
     /* === Project page (ADR-020 section 5) ======================== */
 
-    /* Stage cards: numbered badge, title, one line; the current stage
-       outlined, done stages ticked. */
-    QFrame[role="stage_indicator"] {{
-        background-color: {c['bg_card']};
-        border: 1px solid {c['border']};
-        border-radius: {T.RADIUS_LG}px;
-    }}
-    QFrame[role="stage_indicator"] QLabel {{
-        background: transparent;
-    }}
-    QFrame[role="stage_card"] {{
-        background: transparent;
-        border: 1px solid transparent;
-        border-radius: {T.RADIUS_LG}px;
-    }}
-    QFrame[role="stage_card"]:hover {{
-        background-color: {c['bg_hover']};
-    }}
-    QFrame[role="stage_card"][selected="true"] {{
-        border: 1px solid {c['accent_primary']};
-        background-color: {tint(c['accent_primary'], 0.12)};
-    }}
-    QFrame[role="stage_indicator"] QLabel[role="stage_badge"] {{
-        background-color: {c['bg_active']};
-        color: {c['fg_secondary']};
-        border-radius: 16px;
-        font-size: 14px;
-        font-weight: 700;
-    }}
-    QFrame[role="stage_indicator"] QLabel[role="stage_badge"][state="current"] {{
-        background-color: {c['accent_primary']};
-        color: {c['fg_inverse']};
-    }}
-    QFrame[role="stage_indicator"] QLabel[role="stage_badge"][state="done"] {{
-        background-color: {c['success']};
-    }}
-    QLabel[role="stage_title"] {{
-        font-size: 14px;
-        font-weight: 600;
-        color: {c['fg_secondary']};
-        background: transparent;
-    }}
-    QLabel[role="stage_title"][state="current"],
-    QLabel[role="stage_title"][state="done"] {{
-        color: {c['fg_primary']};
-    }}
-    QLabel[role="stage_detail"] {{
-        font-size: 12px;
-        color: {c['fg_secondary']};
-        background: transparent;
-    }}
-    QFrame[role="stage_divider"] {{
-        background-color: {c['border']};
-        border: none;
-    }}
-    QLabel[role="stage_summary_title"] {{
-        font-size: 15px;
-        font-weight: 700;
-        color: {c['accent_primary']};
-        background: transparent;
-    }}
-    QLabel[role="stage_summary_title"][state="ok"] {{
-        color: {c['success']};
-    }}
-
     /* Cards: a title row, then their content. */
     QLabel[role="card_title"] {{
         font-size: 16px;
@@ -1486,24 +1421,6 @@ def get_stylesheet() -> str:
         background: transparent;
     }}
 
-    /* The selected workflow step's guidance. */
-    QLabel[role="step_kicker"] {{
-        font-size: 11px;
-        font-weight: 700;
-        letter-spacing: 1px;
-        color: {c['accent_primary']};
-        background: transparent;
-    }}
-    QLabel[role="step_status"] {{
-        font-size: 13px;
-        font-weight: 600;
-        color: {c['warning']};
-        background: transparent;
-    }}
-    QLabel[role="step_status"][done="true"] {{
-        color: {c['success']};
-    }}
-
     /* Small filled status chips (the Status column, card badges). */
     QLabel[role="cell_chip"],
     QFrame#info_panel QLabel[role="cell_chip"] {{
@@ -1542,6 +1459,7 @@ def get_stylesheet() -> str:
     }}
     QPushButton#secondary_button[icon_only="true"] {{
         padding: 0px;
+        min-height: 0px;
     }}
 
     QWidget[role="action_bar"] {{

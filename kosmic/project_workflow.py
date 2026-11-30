@@ -1,4 +1,4 @@
-"""Project setup: its stages, when each is done, and the next action.
+"""The Project page's rules: how ready a project is, and its next action.
 
 Qt-free. The Project page renders these rules; this module owns them so
 they can be tested and so the documentation can state them exactly
@@ -23,22 +23,6 @@ from pathlib import Path
 
 from kosmic import provenance
 from kosmic.paths import MASTER_ACCESSION, processed_data_dir
-
-(STAGE_PROJECT, STAGE_STUDIES, STAGE_DATA, STAGE_ATLAS, STAGE_ANALYSIS,
- STAGE_REVIEW) = range(6)
-
-# (name, help page) for the Project page's workflow, in order. Each step
-# has its own guidance and actions on the page. The atlas is optional, so it
-# never holds up the steps after it.
-STAGES = (
-    ("Project", "project/project"),
-    ("Studies", "project/studies"),
-    ("Data", "project/data"),
-    ("Shared atlas", "project/atlas"),
-    ("Study analysis", "project/analysis"),
-    ("Review", "project/review"),
-)
-OPTIONAL_STAGES = frozenset({STAGE_ATLAS})
 
 # Two studies is the floor for both pooling and the shared-gene count.
 MIN_STUDIES = 2
@@ -74,7 +58,7 @@ class AtlasFacts:
 
 @dataclass
 class ProjectProgress:
-    """What the stages and the next action see, computed from per-folder
+    """What the page and the next action see, computed from per-folder
     status flags."""
 
     project_open: bool = False
@@ -86,14 +70,6 @@ class ProjectProgress:
     has_atlas: bool = False
     atlas: AtlasFacts = field(default_factory=AtlasFacts)
     n_ready: int = 0              # rows with DE results + pseudobulk
-    complete: tuple[bool, ...] = (False,) * 6
-
-    @property
-    def current_stage(self) -> int | None:
-        """The first stage not done, skipping the optional atlas; None
-        when every required stage is done."""
-        return next((i for i, done in enumerate(self.complete)
-                     if not done and i not in OPTIONAL_STAGES), None)
 
     @property
     def status(self) -> tuple[str, str]:
@@ -118,7 +94,7 @@ class ProjectProgress:
 def project_progress(rows: dict[str, dict] | None,
                      project_open: bool = True,
                      atlas: AtlasFacts | None = None) -> ProjectProgress:
-    """Compute stage completion.
+    """Compute the project's readiness.
 
     ``rows`` maps accession -> ``{'kind': str, 'status': study_status dict,
     'configured': bool}``, the atlas included; pass None (or
@@ -145,15 +121,6 @@ def project_progress(rows: dict[str, dict] | None,
                      .get("processed"))
 
     n_studies = len(studies)
-    has_data = n_studies >= 1 and not missing
-    complete = (
-        True,                             # a project is open
-        n_studies >= MIN_STUDIES,
-        has_data,                         # every study has a processed dataset
-        has_atlas,
-        has_data and not not_analysed,    # every study has DE + pseudobulk
-        ready >= MIN_STUDIES,             # enough to pool
-    )
     return ProjectProgress(
         project_open=True,
         n_studies=n_studies,
@@ -164,7 +131,6 @@ def project_progress(rows: dict[str, dict] | None,
         has_atlas=has_atlas,
         atlas=atlas or AtlasFacts(),
         n_ready=ready,
-        complete=complete,
     )
 
 

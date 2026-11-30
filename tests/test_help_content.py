@@ -19,9 +19,6 @@ def _help_ids_in_code() -> set[str]:
     ids = set()
     for py in GUI.rglob("*.py"):
         ids.update(_HELP_ID_RE.findall(py.read_text(encoding="utf-8")))
-    # The Project page's stages each link to a page.
-    from kosmic.project_workflow import STAGES
-    ids.update(page for _name, page in STAGES)
     return ids
 
 
@@ -91,12 +88,4 @@ def test_project_help_is_the_project_overview():
     from PyQt6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])  # noqa: F841 -- keep alive
     from kosmic.gui.project.workspace import ProjectWorkspace
-    from kosmic.project_workflow import STAGES
-    ws = ProjectWorkspace()
-    assert ws.help_id == "project/index"
-    seen = []
-    ws.help_requested.connect(seen.append)
-    ws._show_step(3)                              # each step links to its page
-    ws._step_help_btn.click()
-    assert seen == [STAGES[3][1]] == ["project/atlas"]
-    ws.deleteLater()
+    assert ProjectWorkspace.help_id == "project/index"

@@ -268,8 +268,9 @@ Comparable in size to one of the expensive pages in stage 4.
 
 ### 5a. Proposed revision: a setup wizard and a plain project workspace
 
-Status: proposed 2026-11-30, for decision. Not implemented; #130 holds
-the one-page version above and is not to be merged as it stands.
+Status: agreed 2026-11-30 (the four decisions below, as recommended).
+The project workspace (A) is #130; the wizard (B) follows. Section 5's
+one-page version, with its six steps and guidance, was replaced by A.
 
 **Problem with section 5.** One page was asked to do two jobs: guide
 someone through creating a project, and be the everyday place to work

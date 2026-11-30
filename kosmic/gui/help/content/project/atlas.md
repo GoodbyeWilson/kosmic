@@ -11,22 +11,21 @@ scRNA workspace the same way. It is optional: if every study is already
 annotated to a scheme you trust, skip it. Meta-analysis does not depend
 on it.
 
-On the Project page the **Shared atlas** step holds its buttons (*Create
-atlas* or *Rebuild atlas*, *Open atlas in single-cell analysis*, *Propagate
-labels*) and says how far it has got. Once built, the atlas's card in the
-right column shows its size, the genes the studies share, and how many
-studies carry its labels, with a chip: *Built*, *Annotated* or *Labels
-propagated*. Its *…* menu opens the atlas in single-cell analysis,
-differential expression or Figures.
+On the Project page the **Shared atlas** line, under the studies table,
+says how far it has got: *Optional* before it exists (with *Create
+atlas*), then *Built*, *Annotated* and *Labels propagated*, beside its
+size and the genes the studies share. *Manage* holds *Rebuild atlas*,
+*Propagate labels to the studies*, and opening the atlas in single-cell
+analysis, differential expression or Figures.
 
 ## The sequence
 
 ```
 1. Prepare each study      Data → scRNA: Gene Names, Inspect (roles), QC
-2. Create atlas            Project page, Shared atlas step
+2. Create atlas            Project page, Shared atlas line
 3. Cluster the atlas       scRNA → Cluster, with Harmony on 'study'
 4. Annotate the atlas      scRNA → Cluster / Marker Check
-5. Propagate labels        Project page, Shared atlas step
+5. Propagate labels        Project page, Shared atlas > Manage
 ```
 
 Steps 1 and 2 are the ones to be careful about; the rest is ordinary
@@ -42,7 +41,7 @@ anything you skip is skipped for good.
 on gene names: a gene missing from any one study is dropped from all of
 them. A study still using an older annotation build shares far fewer
 genes than it should, and the loss is silent — you just get a narrower
-atlas. The atlas card shows the shared-gene count before you commit, and
+atlas. The Shared atlas line shows the shared-gene count before you commit, and
 how many more you would get by harmonising.
 
 **Set roles before combining**, so off-target arms can be left out.

@@ -7,8 +7,8 @@ you pick, the result is the same: the file lands in the study's
 
 ## The routes
 
-**Import data into …** in the Data step (or *More › Add data* in the
-study card) offers five, for the study selected in the table:
+**Add data** in the study's menu (right-click its row, or its *…*)
+offers five:
 
 | Menu item | Use it for |
 |---|---|
@@ -19,7 +19,7 @@ study card) offers five, for the study selected in the table:
 | **Assemble from parts…** | Build from a matrix + features + barcodes triplet |
 
 With several studies, the *Without data* chip above the table lists the
-ones still to do, and the foot's next action names the first of
+ones still to do, and the next action at the foot names the first of
 them (*Add data to GSE183852*).
 
 ## Raw counts are required
@@ -98,8 +98,8 @@ R had already compressed). That is handled.
 The table fills in Cells and Genes and ticks **Processed**. The dataset
 is not yet ready to analyse — it still needs gene names harmonised,
 sample and condition columns identified, and QC; see
-[Study analysis](analysis.md). *Samples and conditions* in the study card
-opens scRNA Inspect, where the columns are set.
+[Study analysis](analysis.md). *Samples and conditions…* in the study's
+menu opens scRNA Inspect, where the columns are set.
 
 ## Several studies
 

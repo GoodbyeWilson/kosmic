@@ -24,8 +24,8 @@ project menu to switch projects.
 The folder is yours. Things that are fine to do in a file manager:
 
 - Copy or move the whole project. Paths inside it are relative.
-- Delete a study folder you no longer want (or use *Remove selected
-  study…* in the Studies step, which does the same thing).
+- Delete a study folder you no longer want (or use *Remove study…* in
+  the study's menu, which does the same thing).
 - Look at anything in `results/` — the CSVs and figures are meant to be
   opened.
 

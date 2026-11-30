@@ -12,53 +12,53 @@ Meta-Analysis. Keeping them separate is deliberate: a meta-analysis
 needs per-study results, and combining raw data first would throw that
 away.
 
-The Project workspace is one page. From it you add studies, get data
-into them, see how far each has got, and check they are ready to pool.
-With no project open it shows the welcome page: open a project, create
-one, or pick a recent one. The project menu at the top right of the
-window does the same from anywhere.
+With no project open the page shows the welcome view: open a project,
+create one, or pick a recent one. The project menu at the top right of
+the window does the same from anywhere.
 
 ## The page
 
-![The Project page: the workflow with the selected step's guidance, the studies table, and on the right the selected study and the shared atlas](img/project_page.png)
+![The Project page: the project's name, the studies table, the shared atlas line, and where the project stands](img/project_page.png)
 
-- The **workflow** under the header has six steps. Each is ticked when
-  done; ticks are computed from what is on disk, so they stay right if
-  you change files outside KOSMIC. The next step to do has a blue
-  number.
-- **Click a step** to show its guidance just below: what the step is
-  for, where the project stands on it, and its buttons. When a project
-  opens, the first step not yet done is shown. *Help on this step* opens
-  the step's help page.
-- The **studies table** lists the project's studies and their subsets,
-  with what each has: raw data, a processed dataset, DE results and
-  pseudobulk counts. Its **Status** column says *Active*, *Ready*, *Needs
-  data* or *Not analysed*. The chips above it filter it.
-- On the right, the **selected study**: its details (Overview, Data,
-  Mapping), its next steps, and the workspaces to open it in. *More*
-  holds Add data, Open folder and Remove.
-- Below it, the **shared atlas**, if you built one: its size, the genes
-  the studies share, and how many studies carry its labels. See
-  [Shared atlas](atlas.md).
-- The **foot** says where the project stands and offers the one
-  recommended next action, or *Continue to meta-analysis* once two
-  studies are ready.
+- At the top, the project's **name** and one line: how many studies and
+  subsets it has, and whether it has a shared atlas.
+- **Studies**: *Add study*, and the *…* menu (*Refresh*, *Open project
+  folder*). The chips above the table filter it: all studies, studies
+  without data, studies not yet analysed, and studies ready. The table
+  lists the studies and, under each, its subsets, with what each has: raw
+  data, a processed dataset, DE results and pseudobulk counts. Its
+  **Status** says *Active*, *Ready*, *Needs data* or *Not analysed*.
+- **Shared atlas**: one line with its size, the genes the studies share,
+  and whether its labels are on the studies. *Manage* rebuilds it,
+  propagates its labels, or opens it. See [Shared atlas](atlas.md).
+- At the foot, **where the project stands**, with the one recommended
+  next action (for example *Add data to GSE183852*), or *Continue to
+  meta-analysis* once two studies are ready.
 
-| Step | What you do | Ticked when |
-|---|---|---|
-| [Project](project.md) | Open or create the folder for this analysis | a project is open |
-| [Studies](studies.md) | Add each dataset as a study, named by its accession | at least two studies |
-| [Data](data.md) | Import or download data for each study | every study has a processed dataset |
-| [Shared atlas](atlas.md) *(optional)* | Combine studies so cell types are annotated consistently | the atlas exists |
-| [Study analysis](analysis.md) | Analyse each study in scRNA and DE | every study has DE results and pseudobulk counts |
-| [Review](review.md) | Check the studies are ready to pool | at least two studies or subsets have DE results and pseudobulk counts |
+## A study's menu
 
-The recommended next action follows the same order: add studies until
-there are two, add data to the first study without any, set the samples
-and conditions of a study that has none, then (once two studies are
-ready) continue to Meta-analysis. If you built an atlas and fewer than two
-studies are ready, it asks you to annotate the atlas and propagate its
-labels before running DE.
+Right-click a row, or use the *…* at its end:
+
+| Item | What it does |
+|---|---|
+| Open in single-cell analysis | Opens the study there (it becomes the active study) |
+| Open in differential expression | The same, in DE |
+| Open results and figures | Figures on the study's saved results; nothing is loaded and the active study does not change |
+| Samples and conditions… | scRNA Inspect, where its sample and condition columns are set |
+| Add data | Import a file, download from GEO, or assemble from parts; see [Import data](data.md) |
+| Details… | The study's dataset, data, sample and condition mapping, and what it still needs (also a double-click on the row) |
+| Open folder | The study's folder in the file manager |
+| Remove study… | Deletes its folder, after asking |
+
+## What the next action is
+
+It follows the project through: add studies until there are two, add
+data to the first study without any, set the samples and conditions of a
+study that has none, then, once two studies are ready, continue to
+Meta-analysis. If you built a shared atlas and fewer than two studies are
+ready, it asks you to annotate the atlas and propagate its labels before
+running DE. Each study is analysed on its own first; see
+[Study analysis](analysis.md).
 
 ## What is in a project folder
 
@@ -74,17 +74,13 @@ my_project/
   meta_analysis/        cross-study output
 ```
 
-*Open project folder* (in the Project step, or the *…* menu by the
-studies table) opens this folder in the file manager; *More › Open
-folder* in the study card opens one study's folder.
-
 Three kinds of folder look alike on disk:
 
 - A **study** is one published dataset. It is what you add, import into,
   and analyse.
 - The **shared atlas** (`_master`) is every study combined. It exists to
   be clustered and annotated once; it is never itself pooled, so it is
-  not a row of the table but has its own card and its own step.
+  not a row of the table but has its own line under it.
 - A **subset** is one cell type carved out of a study (or of the atlas)
   by the scRNA *Subset* step. It becomes a study in its own right — with
   its own DE results — and it is usually the subsets, not the full
@@ -94,24 +90,6 @@ Three kinds of folder look alike on disk:
 KOSMIC reads which kind a folder is from the study's provenance record,
 not from the folder name.
 
-## The selected study
-
-The row highlighted in the table is the selected study. Its card on the
-right acts on it: *Single-cell analysis* and *Differential expression*
-open it there, as does clicking those tabs at the top while this page is
-showing; *Samples and conditions* opens it in scRNA Inspect, where its
-sample and condition columns are set; *More › Add data* imports into it.
-The Data and Study analysis steps' buttons act on it too. No separate step
-is needed to make a study active.
-
-*Results and figures* opens the Figures workspace on the selected study's
-figures, drawn from its saved dataset and results. It does not make the
-study active and loads nothing, so you can export the figures of any
-study while another study stays open in scRNA or DE.
-
-The **Active** chip marks the study the scRNA and DE workspaces are
-currently holding. It follows your selection when you open one of them.
-
-The card's **Next steps for this study** ticks what the selected study
-has done: data, samples and conditions, QC with DE and pseudobulk, and
-inclusion in the meta-analysis.
+The **Active** status marks the study the scRNA and DE workspaces are
+currently holding. It follows your choice when you open a study in one
+of them.

@@ -90,13 +90,12 @@ def test_the_study_label_names_the_study(qapp, tmp_path):
 
 def test_the_project_page_offers_open_in_figures(qapp):
     from kosmic.gui.project.workspace import ProjectWorkspace
-    from kosmic.gui.shared.widgets import SecondaryButton
     ws = ProjectWorkspace()
     asked = []
     ws.open_in_requested.connect(lambda acc, mode: asked.append((acc, mode)))
-    ws._details_accession = 'Chaffin'
-    button = next(b for b in ws.findChildren(SecondaryButton) if b.text() == "Results and figures")
-    button.click()
+    action = next(a for a in ws.row_menu('Chaffin').actions()
+                  if a.text() == "Open results and figures")
+    action.trigger()
     assert asked == [('Chaffin', 'figures')]
     ws.deleteLater()
 

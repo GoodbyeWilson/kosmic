@@ -76,7 +76,7 @@ win._on_project_open_requested(str(project))
 win._on_mode_selected('project')
 # Project is one page with its own stages and folder button: no sidebar.
 assert link.isHidden()
-assert not win._project_workspace._stage_wrap.isHidden()
+assert not win._project_workspace._page.page_header.isHidden()
 scaffold_study(project / 'StudyA')
 win.set_active_study('StudyA')
 win._on_mode_selected('scrna')
