@@ -85,7 +85,7 @@ def _workspace(study=True, meta=True):
         de = SimpleNamespace(
             de_results=pd.DataFrame({'names': genes, 'logfoldchanges': RANKING.values / 4,
                                      'pvals_adj': 0.01}),
-            enrichment_results=None, gsea_library_results=_gsea(),
+            gsea_library_results=_gsea(),
             gsea_library_details=None, gsea_library_name='KEGG',
             disease_label='MCAO', control_label='Sham', project_dir='C:/x/GSE174574',
             h5ad_path=None, current_adata=None)
@@ -97,7 +97,6 @@ def _workspace(study=True, meta=True):
     inputs = {'gene_results': pooled if meta else None, 'pathway_results': None,
               'gene_studies': studies if meta else [], 'pathway_studies': [],
               'selection': 'Endothelial_Cell', 'project_folder': None,
-              'enrichment_results': None,
               'gsea_library_results': _gsea() if meta else None,
               'gsea_library_details': None, 'gsea_library_name': 'KEGG',
               'enrichment_ranking': pooled if meta else None}

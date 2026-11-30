@@ -60,7 +60,7 @@ def _write_run(folder, stem, table, params):
 def make_project(root, *, gsea_details=True):
     """Three studies with DE outputs and the meta-analysis runs a session
     saves: two gene-level runs and a pathway run of one selection, the
-    Enrichment step's ORA and library GSEA, and an older run of 'mixed'."""
+    Enrichment step's library GSEA, and an older run of 'mixed'."""
     project = root / 'Project'
     for name in STUDIES:
         complete_de_outputs(write_de_outputs(make_study_folder(project, name=name)))
@@ -79,9 +79,6 @@ def make_project(root, *, gsea_details=True):
                {'de_method': 'deseq2', 'study_names': gene_names})
     _write_run(sel, 'pathway_ma_reml', _pooled(['Glycolysis', 'OXPHOS'], seed=3),
                {'study_names': pathway_names})
-    de_saved.save_enrichment(sel, pd.DataFrame({
-        'Term': ['angiogenesis', 'other'], 'FDR': [0.001, 0.2], 'Fold_Enrichment': [3.0, 1.2],
-        'Gene_Count': [2, 1], 'Genes': ['VWF, PECAM1', 'LYZ']}))
     gsea = sel / 'gsea_library_results_Hallmark.csv'
     pd.DataFrame({'names': ['HALLMARK_A', 'HALLMARK_B'], 'nes': [1.8, -1.2], 'es': [0.5, -0.3],
                   'pvals': [0.001, 0.04], 'pvals_adj': [0.01, 0.2],
@@ -122,7 +119,6 @@ def test_a_saved_run_gives_the_figure_inputs_keys(project, app):
     assert inputs['selection'] == SELECTION and inputs['project_folder'] == str(project)
     assert [n for n, _ in inputs['gene_studies']] == [f'{s}_Endothelial' for s in STUDIES]
     assert len(inputs['pathway_studies']) == 3 and inputs['missing_gene_studies'] == []
-    assert list(inputs['enrichment_results']['Term']) == ['angiogenesis', 'other']
     assert inputs['gsea_library_name'] == 'Hallmark'
     assert set(inputs['gsea_library_details']) == {'HALLMARK_A', 'HALLMARK_B'}
     assert inputs['enrichment_ranking'] is inputs['gene_results']
@@ -133,7 +129,7 @@ def test_availability_reads_no_table(project, monkeypatch):
     monkeypatch.setattr(pd, 'read_csv', lambda *a, **k: reads.append(a))
     inputs = saved.figure_inputs(saved.list_meta_runs(project)[0])
     assert all(inputs.available(k) for k in (
-        'gene_results', 'pathway_results', 'gene_studies', 'enrichment_results',
+        'gene_results', 'pathway_results', 'gene_studies',
         'gsea_library_results', 'gsea_library_details'))
     assert inputs['missing_gene_studies'] == []       # from the file listing
     assert reads == []

@@ -184,22 +184,17 @@ GENE_SETS = {'Immune': ['PTPRC', 'CD3E', 'CD14', 'LYZ'],
 
 def complete_de_outputs(study, *, counts_source='raw', details=True):
     """Add what the DE steps save since ADR-014: the first run's record
-    (with its gene sets), the ORA table and the GSEA curves."""
+    (with its gene sets) and the GSEA curves."""
     from kosmic.de import saved
-    from kosmic.paths import de_pathway_scoring_dir
     run = saved.list_gene_de_runs(study)[0]
     saved.save_run_record(run.path, {
         'method': run.method, 'cell_type': run.cell_type, 'counts_source': counts_source,
         'sample_column': 'sample', 'condition_column': 'condition',
         'disease_label': 'Disease', 'control_label': 'Control', 'min_cells': 3,
         'pathway_gene_sets': GENE_SETS, 'geneset_label': '2 gene sets'})
-    scoring = de_pathway_scoring_dir(study)
-    saved.save_enrichment(scoring, pd.DataFrame({
-        'Term': ['immune response', 'angiogenesis'], 'FDR': [0.001, 0.2],
-        'Fold_Enrichment': [3.0, 1.2], 'Gene_Count': [3, 2],
-        'Genes': ['PTPRC, CD3E, CD14', 'VWF, PECAM1']}))
     if details:
-        saved.save_gsea_details(saved.gsea_library_path(study), {
+        from kosmic.de.fgsea import GSEA_LIBRARY_RESULTS_FILE
+        saved.save_gsea_details(saved.downstream_dir(study) / GSEA_LIBRARY_RESULTS_FILE, {
             t: {'es': e, 'nes': n, 'RES': np.linspace(0, e, 50).tolist(), 'hits': [3, 10, 20]}
             for t, e, n in (('HALLMARK_A', 0.5, 1.8), ('HALLMARK_B', -0.3, -1.2))},
             'Hallmark')

@@ -539,19 +539,3 @@ def summary_path(output_dir, accession: str, counts_source: Optional[str]) -> Pa
     return de_run_dir(output_dir, counts_source) / f"{accession}_by_cell_type_summary.csv"
 
 
-def common_tested_genes(runs_or_frames) -> list[str]:
-    """Genes tested by every run -- the only fair set to compare arms on.
-
-    Each arm applies its own detection pre-filter, so their gene
-    universes differ. Comparing without intersecting first conflates
-    "not significant here" with "never tested here".
-    """
-    sets = []
-    for item in runs_or_frames:
-        df = item.de_results if isinstance(item, CellTypeRun) else item
-        if df is None or getattr(df, 'empty', True) or 'names' not in df.columns:
-            continue
-        sets.append({str(g) for g in df['names']})
-    if not sets:
-        return []
-    return sorted(set.intersection(*sets))

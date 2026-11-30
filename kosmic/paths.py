@@ -31,10 +31,10 @@ Layout
                                 {accession_1}_{cell type}_significant_genes.csv
                     pathway_scoring/
                         <counts>/
-                            enrichment_results.csv, pathway_de_results.csv, ...
+                            pathway_de_results.csv, gsea_library_results.csv, ...
                                                      <- the whole-study run's
                             <cell type>/
-                                enrichment_results.csv, ...  <- a cell type's run
+                                pathway_de_results.csv, ...  <- a cell type's run
         {accession_2}/
             ...
 

@@ -65,7 +65,6 @@ class MetaAnalysisWorkspace(QWidget):
 
         # Pathway-level state (loaded from pathway_de_results.csv)
         self.pathway_datasets = []
-        self.pathway_dataset_labels = []
 
         # Project folder (set by AppWindow.project_changed)
         self._project_folder = ""
@@ -127,9 +126,8 @@ class MetaAnalysisWorkspace(QWidget):
         selection's folder name, e.g. the cell type) and 'project_folder'.
 
         The Enrichment step's last runs on the pooled gene list, None until
-        one has run: 'enrichment_results' (GO / Enrichr over-representation,
-        in the DE workspace's normalised form), 'gsea_library_results',
-        'gsea_library_details' and 'gsea_library_name' (preranked GSEA), and
+        one has run: 'gsea_library_results', 'gsea_library_details' and
+        'gsea_library_name' (preranked GSEA), and
         'enrichment_ranking' (the pooled table the genes were taken from).
         """
         gene_page = getattr(self, '_gene_ma_page', None)
@@ -137,7 +135,6 @@ class MetaAnalysisWorkspace(QWidget):
         enr_page = getattr(self, '_enrichment_page', None)
         ctx = enr_page.context if enr_page is not None else None
         return {
-            'enrichment_results': getattr(ctx, 'enrichment_results', None),
             'gsea_library_results': getattr(ctx, 'gsea_library_results', None),
             'gsea_library_details': getattr(ctx, 'gsea_library_details', None),
             'gsea_library_name': getattr(ctx, 'gsea_library_name', None),
@@ -915,7 +912,6 @@ class MetaAnalysisWorkspace(QWidget):
         self.dataset_labels = [d['name'] for d in self.datasets]
         self.pathway_datasets = [d for d in self._all_pathway_datasets
                                  if d['name'] not in excluded]
-        self.pathway_dataset_labels = [d['name'] for d in self.pathway_datasets]
 
         if hasattr(self, '_pw_ma_page') and self._pw_ma_page is not None:
             self._pw_ma_page.set_datasets(

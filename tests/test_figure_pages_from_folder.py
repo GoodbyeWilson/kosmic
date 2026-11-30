@@ -79,7 +79,7 @@ def test_every_scrna_and_de_figure_draws_from_the_folder(app, study):
         assert _draw(app, page), (page.TITLE, page._status_lbl.text())
         drawn.append(page.TITLE)
     assert unavailable == [], unavailable
-    assert len(drawn) == 20
+    assert len(drawn) == 18          # the two over-representation figures are gone
 
 
 def test_a_figure_whose_input_was_not_saved_says_what_to_run(app, tmp_path):
@@ -209,8 +209,7 @@ def test_the_run_picker_offers_the_de_workspaces_run_first(app, study):
 
 def test_filling_the_list_reads_no_table(app, study, monkeypatch):
     reads = []
-    for name in ('read_gene_de', 'read_pathway_de', 'read_per_donor_scores', 'read_fgsea',
-                 'read_gsea_library', 'read_gsea_details', 'read_enrichment'):
+    for name in ('read_gene_de', 'read_gsea_details'):
         monkeypatch.setattr(saved, name, lambda *a, n=name, **k: reads.append(n))
     for name in ('read_genes', 'read_cells', 'read_var', 'read_counts_adata'):
         monkeypatch.setattr(h5ad_meta, name, lambda *a, n=name, **k: reads.append(n))

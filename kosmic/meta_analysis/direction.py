@@ -26,8 +26,6 @@ import pandas as pd
 
 from kosmic import DEFAULT_FDR
 
-DIRECTION_COLUMNS = ('n_up', 'n_down', 'direction_conflict')
-
 
 def _study_name(df: pd.DataFrame, index: int) -> str:
     """Name a study table the way 'pooling_core' does."""
@@ -80,7 +78,6 @@ def unadjusted_warning(datasets: Sequence[pd.DataFrame]) -> Optional[str]:
     return (f"No adjusted p-values (pvals_adj) in {', '.join(missing)}. "
             "These studies are not counted in the Up / Down / Conflict "
             "columns.")
-
 
 
 def annotate_direction(meta_df: pd.DataFrame,

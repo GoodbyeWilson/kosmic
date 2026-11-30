@@ -68,3 +68,11 @@ workspace runs.
   Meta-Analysis workspace as a source.
 - The batch-correction page from the legacy copy is not ported: KOSMIC
   does not keep an uncorrected embedding.
+
+## Amendment (2026-11-30)
+
+Over-representation analysis (GO / Enrichr) is removed. No step makes it,
+and ORA results saved by earlier versions are not read: the Enriched Terms
+and Enriched Term Links figures and `enrichment_results` are gone from
+Figure Export and from `figure_inputs()`. The enrichment figures draw
+preranked GSEA only.

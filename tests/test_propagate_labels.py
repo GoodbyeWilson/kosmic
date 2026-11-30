@@ -222,7 +222,7 @@ def test_text_age_in_one_study_and_float_in_another_concatenate(tmp_path):
     assert vals[0] == 68.0 and np.isnan(vals[1]) and vals[2] == 53.0 and vals[3] == 56.0 and np.isnan(vals[4])
 
 
-def test_a_few_included_cells_missing_from_the_master_are_left_unlabelled(tmp_path, capsys):
+def test_a_few_included_cells_missing_from_the_master_are_left_unlabelled(tmp_path):
     """The master's own QC removed a handful of included cells (390 of a
     million on the DCM atlas). That is not a cap: join by barcode, leave
     them unlabelled, and never send the study through sc.tl.ingest."""

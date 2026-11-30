@@ -12,7 +12,6 @@ import numpy as np
 import pandas as pd
 
 from kosmic.meta_analysis.direction import (
-    DIRECTION_COLUMNS,
     annotate_direction,
     studies_without_adjusted_p,
 )
@@ -151,7 +150,7 @@ def test_no_countable_study_adds_no_columns():
     studies = [_study('A', [('G', 1.0, 0.001)], adjusted=False),
                _study('B', [('G', -1.0, 0.001)], adjusted=False)]
     out = annotate_direction(_meta(['G']), studies)
-    assert not set(DIRECTION_COLUMNS) & set(out.columns)
+    assert not {'n_up', 'n_down', 'direction_conflict'} & set(out.columns)
 
 
 def test_unadjusted_warning():

@@ -154,7 +154,6 @@ class DEWorkspace(QWidget):
         self.sample_df = None
         self.pathway_de_results = None  # Meta-analysis compatible (same format as gene DE)
         self.parent_stats_df = None
-        self.enrichment_results = None  # DataFrame from EnrichmentPage (discovery mode)
         self.fgsea_results = None  # preranked GSEA of the a-priori panel (Pathway DE page)
         self.gsea_library_results = None  # preranked GSEA of a library (Enrichment page)
         self.gsea_library_name = None  # display name of that library (for figure titles)
@@ -347,7 +346,6 @@ class DEWorkspace(QWidget):
         self.parent_stats_df = None
         self.pathway_score_data = None
         self.fgsea_results = None
-        self.enrichment_results = None
         self.gsea_library_results = None
         self.gsea_library_name = None
         self.gsea_library_details = None
@@ -604,7 +602,6 @@ class DEWorkspace(QWidget):
             self.sample_df = None
             self.pathway_de_results = None
             self.parent_stats_df = None
-            self.enrichment_results = None
             self.fgsea_results = None
             self.gsea_library_results = None
             self.gsea_library_name = None
@@ -734,10 +731,10 @@ class DEWorkspace(QWidget):
             return ("Run pathway-level DE", "warning")
 
         if stack_page == 5:  # Enrichment (discovery)
-            if self.enrichment_results is not None and not self.enrichment_results.empty:
-                return (f"{prefix}Enrichment: {len(self.enrichment_results)} terms",
+            if self.gsea_library_results is not None and not self.gsea_library_results.empty:
+                return (f"{prefix}GSEA: {len(self.gsea_library_results)} gene sets",
                         "success")
-            return ("Run enrichment analysis", "warning")
+            return ("Run GSEA", "warning")
 
         if stack_page == 6:  # Methods
             return ("Analysis methods record", "info")

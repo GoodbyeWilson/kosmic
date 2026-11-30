@@ -305,28 +305,6 @@ def test_batch_summary_shape(tmp_path):
     assert list(summary.columns) == list(B.SUMMARY_COLUMNS)   # ADR-015
 
 
-def test_common_tested_genes_intersects():
-    a = pd.DataFrame({'names': ['A', 'B', 'C']})
-    b = pd.DataFrame({'names': ['B', 'C', 'D']})
-    assert B.common_tested_genes([a, b]) == ['B', 'C']
-
-
-def test_common_tested_genes_ignores_empty():
-    a = pd.DataFrame({'names': ['A', 'B']})
-    assert B.common_tested_genes([a, pd.DataFrame(), None]) == ['A', 'B']
-    assert B.common_tested_genes([]) == []
-
-
-def test_common_tested_genes_accepts_runs():
-    runs = [
-        B.CellTypeRun('X', 'X', 'S_X', 'ok',
-                      de_results=pd.DataFrame({'names': ['A', 'B']})),
-        B.CellTypeRun('Y', 'Y', 'S_Y', 'ok',
-                      de_results=pd.DataFrame({'names': ['B', 'C']})),
-    ]
-    assert B.common_tested_genes(runs) == ['B']
-
-
 def test_write_false_needs_no_output_dir():
     """A dry run has nowhere to write and should not need a path."""
     runs = B.run_de_by_cell_type(

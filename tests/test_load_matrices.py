@@ -15,7 +15,6 @@ from kosmic.scrna.load.matrices import (
     LOG_NORMALISED,
     RAW_COUNTS,
     UNCLEAR,
-    best_counts_slot,
     describe_count_matrices,
     promote_matrix,
 )
@@ -50,7 +49,6 @@ def test_counts_in_x_only():
     assert [d["slot"] for d in described] == ["X"]
     assert described[0]["verdict"] == RAW_COUNTS
     assert described[0]["is_integer"] is True
-    assert best_counts_slot(a) == "X"
 
 
 def test_second_counts_layer_is_listed():
@@ -60,8 +58,6 @@ def test_second_counts_layer_is_listed():
     described = describe_count_matrices(a)
     assert {d["slot"] for d in described} == {"X", "layers:cellranger_raw"}
     assert all(d["verdict"] == RAW_COUNTS for d in described)
-    # X already holds counts, so it stays the recommendation
-    assert best_counts_slot(a) == "X"
 
 
 def test_normalised_x_with_raw_counts():
@@ -72,7 +68,6 @@ def test_normalised_x_with_raw_counts():
     by_slot = {d["slot"]: d for d in describe_count_matrices(a)}
     assert by_slot["X"]["verdict"] == LOG_NORMALISED
     assert by_slot["raw"]["verdict"] == RAW_COUNTS
-    assert best_counts_slot(a) == "raw"
 
 
 def test_log1p_in_uns_forces_log_verdict():
@@ -88,7 +83,6 @@ def test_large_non_integer_is_unclear():
     X = csr_matrix((rng.random((N_CELLS, N_GENES)) * 5000).astype(np.float32))
     a = ad.AnnData(X=X, obs=_obs(), var=_var())
     assert describe_count_matrices(a)[0]["verdict"] == UNCLEAR
-    assert best_counts_slot(a) is None
 
 
 # --- promotion -------------------------------------------------------------

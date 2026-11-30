@@ -38,8 +38,6 @@ class InteractiveHeatmap(InteractivePlot):
         self._sample_names: list[str] = []
         self._conditions: list[str] = []
         self._img_item = None
-        self._cbar_item = None
-        self._condition_bars: list = []
 
         self.scene().sigMouseMoved.connect(self._on_mouse_move)
         self.scene().sigMouseClicked.connect(self._on_mouse_click)

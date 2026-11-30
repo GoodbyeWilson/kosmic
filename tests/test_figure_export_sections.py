@@ -39,7 +39,7 @@ def test_sections_list_their_own_figures_greyed_without_data(qapp):
     from kosmic.gui.figure_export.workspace import FigureExportWorkspace
 
     ws = FigureExportWorkspace()
-    assert ws.current_section() == 'scrna'
+    assert ws._section == 'scrna'
     scrna = [t for t, _g, _tip in _rows(ws)]
     assert 'UMAP / t-SNE' in scrna and 'Study Agreement (Vote Levels)' not in scrna
 
@@ -52,7 +52,7 @@ def test_sections_list_their_own_figures_greyed_without_data(qapp):
     ws._available_only.setChecked(True)
     assert _rows(ws) == []
     ws.show_section(None)                                # unknown: stays
-    assert ws.current_section() == 'meta'
+    assert ws._section == 'meta'
 
 
 def test_a_figure_with_data_is_not_greyed_and_is_opened(qapp):
@@ -132,7 +132,7 @@ fw = window._figures_workspace
 scrna, de = window._scrna_workspace, window._de_workspace
 assert window.current_accession == 'StudyA', window.current_accession
 assert window._stack.currentWidget() is fw
-assert fw.source.study().name == 'StudyB' and fw.current_section() == 'scrna'
+assert fw.source.study().name == 'StudyB' and fw._section == 'scrna'
 assert fw._study_label.text() == 'Study: StudyB'
 fw.source.wait()
 app.processEvents()

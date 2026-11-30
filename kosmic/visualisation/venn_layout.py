@@ -20,11 +20,6 @@ import numpy as np
 
 # Venn geometry -- area-proportional layout
 
-# Edwards rotation pattern for 4-set Venn (two pairs of rotated ellipses)
-_VENN4_ROTATIONS_RAD = [
-    math.radians(-45), math.radians(-45),
-    math.radians(45), math.radians(45),
-]
 _VENN4_ASPECT = 1.5   # ry / rx
 
 

@@ -1531,7 +1531,6 @@ class ConvertTab(SidebarTabbedPage):
             n_unique = (self.adata.obs[col].astype(str)
                         .replace('', pd.NA).dropna().nunique())
             needed = n_unique == 0
-        self._sample_assign_col_name = col
 
         hint = getattr(self, '_sample_assign_hint', None)
         if needed:
@@ -2250,15 +2249,6 @@ class ConvertTab(SidebarTabbedPage):
     # ------------------------------------------------------------------
     # External metadata
     # ------------------------------------------------------------------
-
-    def _load_h5ad_file(self, path: str):
-        """Load an h5ad file and update display."""
-        try:
-            import anndata
-            adata = anndata.read_h5ad(path)
-            self.set_data(adata, path)
-        except Exception as e:
-            self.status_label.setText(f"Failed to reload: {e}")
 
     def refresh_theme(self):
         """No-op: subset_status_label colour is set dynamically per-state."""

@@ -44,10 +44,6 @@ BUNDLED = {
 }
 
 
-def is_bundled(library_id: str) -> bool:
-    return library_id in BUNDLED
-
-
 #: Prefixes MSigDB puts on the name of every set in a collection
 #: ('HALLMARK_OXIDATIVE_PHOSPHORYLATION'). They say which collection a set
 #: is from, which the library already says.

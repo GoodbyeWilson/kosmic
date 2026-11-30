@@ -25,8 +25,8 @@ def _gene_de(seed=0):
 
 
 def test_fgsea_matches_mouse_genes_to_upper_case_sets():
-    """Mixed-case (mouse) gene names match upper-case gene sets, the same
-    case-insensitive rule as kosmic.de.ora.run_ora."""
+    """Mixed-case (mouse) gene names match upper-case gene sets: both
+    sides are compared in upper case."""
     de, up = _gene_de()
     de = de.assign(names=[f"Gm{g[1:]}" for g in de["names"]])
     gene_sets = {"UP": [f"GM{g[1:]}" for g in up]}

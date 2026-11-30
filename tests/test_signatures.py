@@ -14,7 +14,7 @@ import pandas as pd
 import anndata as ad
 
 from kosmic.scrna.qc.signatures import (
-    compute_signature_pct, flag_signature_genes, add_signature_metrics)
+    compute_signature_pct, add_signature_metrics)
 from kosmic.scrna.qc.filter import run_qc_pipeline
 from kosmic.reference.contamination import builtin_panels, get_panel
 
@@ -53,13 +53,6 @@ def test_compute_signature_pct_matches_manual():
     # A small-but-nonzero, bounded fraction.
     assert (pct >= 0).all() and (pct <= 100).all()
     assert 0 < pct.mean() < 50
-
-
-def test_flag_signature_genes():
-    adata, panel = _make_adata()
-    matched = flag_signature_genes(adata, panel + ["NOT_A_GENE"], key="cm")
-    assert set(matched) == set(panel)
-    assert adata.var["cm"].sum() == len(panel)
 
 
 def test_missing_panel_genes_give_zero():

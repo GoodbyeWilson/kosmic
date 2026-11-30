@@ -15,12 +15,11 @@
 # - each gene DE run's settings, as a JSON record beside its table
 #   ('{accession}_DE_{method}.json'): the count source, the columns and
 #   labels of the contrast, the gene sets selected and the thresholds;
-# - an over-representation (GO / Enrichr) run's table;
 # - the running-enrichment curves of a library GSEA run, which the
 #   mountain figure draws.
 #
 # The outputs of the analyses made on one gene DE run (pathway DE, the
-# per-donor scores, fgsea, library GSEA, over-representation) are kept in
+# per-donor scores, fgsea, library GSEA) are kept in
 # a folder for that run's counts and cell type (ADR-016);
 # 'downstream_dir' finds it, falling back to the flat 'pathway_scoring/'
 # folder of earlier versions for a whole-study run.
@@ -36,12 +35,6 @@ import numpy as np
 import pandas as pd
 
 from kosmic.paths import de_pathway_scoring_dir, de_stats_dir
-
-#: An over-representation run's table, in the DE workspace's normalised form.
-ENRICHMENT_RESULTS_FILE = 'enrichment_results.csv'
-
-#: Pathway scoring levels and their file-name prefixes.
-PATHWAY_LEVELS = {'': 'Pathways', 'parent_': 'Pathway groups'}
 
 
 # -- Gene DE runs ------------------------------------------------------------------
@@ -407,63 +400,6 @@ def downstream_dir(study_dir, counts: Optional[str] = None,
     return folder
 
 
-def pathway_levels(study_dir, counts: Optional[str] = None,
-                   cell_type: Optional[str] = None) -> list[str]:
-    """The pathway levels with a saved pathway DE table: '' (pathways)
-    and 'parent_' (pathway groups), in that order."""
-    d = downstream_dir(study_dir, counts, cell_type)
-    return [lv for lv in PATHWAY_LEVELS if (d / f'{lv}pathway_de_results.csv').is_file()]
-
-
-def pathway_de_path(study_dir, level: str = '', counts: Optional[str] = None,
-                    cell_type: Optional[str] = None) -> Path:
-    return downstream_dir(study_dir, counts, cell_type) / f'{level}pathway_de_results.csv'
-
-
-def read_pathway_de(study_dir, level: str = '', counts: Optional[str] = None,
-                    cell_type: Optional[str] = None) -> Optional[pd.DataFrame]:
-    try:
-        return pd.read_csv(pathway_de_path(study_dir, level, counts, cell_type))
-    except (OSError, ValueError):
-        return None
-
-
-def per_donor_scores_path(study_dir, level: str = '', counts: Optional[str] = None,
-                          cell_type: Optional[str] = None) -> Path:
-    from kosmic.de.pathway_scoring import PER_DONOR_SCORES_FILE
-    return downstream_dir(study_dir, counts, cell_type) / f'{level}{PER_DONOR_SCORES_FILE}'
-
-
-def read_per_donor_scores(study_dir, level: str = '', counts: Optional[str] = None,
-                          cell_type: Optional[str] = None) -> Optional[dict]:
-    from kosmic.de.pathway_scoring import load_per_donor_scores
-    return load_per_donor_scores(per_donor_scores_path(study_dir, level, counts, cell_type))
-
-
-def fgsea_path(study_dir, counts: Optional[str] = None,
-               cell_type: Optional[str] = None) -> Path:
-    from kosmic.de.fgsea import FGSEA_RESULTS_FILE
-    return downstream_dir(study_dir, counts, cell_type) / FGSEA_RESULTS_FILE
-
-
-def read_fgsea(study_dir, counts: Optional[str] = None,
-               cell_type: Optional[str] = None) -> Optional[pd.DataFrame]:
-    from kosmic.de.fgsea import load_fgsea_results
-    return load_fgsea_results(fgsea_path(study_dir, counts, cell_type))
-
-
-def gsea_library_path(study_dir, counts: Optional[str] = None,
-                      cell_type: Optional[str] = None) -> Path:
-    from kosmic.de.fgsea import GSEA_LIBRARY_RESULTS_FILE
-    return downstream_dir(study_dir, counts, cell_type) / GSEA_LIBRARY_RESULTS_FILE
-
-
-def read_gsea_library(study_dir, counts: Optional[str] = None,
-                      cell_type: Optional[str] = None) -> Optional[pd.DataFrame]:
-    from kosmic.de.fgsea import load_fgsea_results
-    return load_fgsea_results(gsea_library_path(study_dir, counts, cell_type))
-
-
 # -- Library GSEA running-enrichment curves --------------------------------------
 
 def gsea_details_path(results_path) -> Path:
@@ -502,25 +438,3 @@ def read_gsea_details(results_path) -> tuple[Optional[dict], str]:
             return details, str(z['library'])
     except (OSError, KeyError, ValueError):
         return None, ''
-
-
-# -- Over-representation ----------------------------------------------------------
-
-def enrichment_path(folder) -> Path:
-    return Path(folder) / ENRICHMENT_RESULTS_FILE
-
-
-def save_enrichment(folder, df: pd.DataFrame) -> Path:
-    path = enrichment_path(folder)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    df.to_csv(path, index=False)
-    return path
-
-
-def read_enrichment(folder) -> Optional[pd.DataFrame]:
-    """The over-representation table saved in 'folder', or None."""
-    try:
-        df = pd.read_csv(enrichment_path(folder))
-    except (OSError, ValueError):
-        return None
-    return df if 'Term' in df.columns and not df.empty else None

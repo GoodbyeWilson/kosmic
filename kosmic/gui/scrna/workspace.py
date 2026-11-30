@@ -76,7 +76,7 @@ class ScRNAWorkspace(QWidget):
     tab_changed = pyqtSignal(int)  # emitted when active tab changes (0-based tab index)
     dataset_loaded = pyqtSignal(str)  # a study file was loaded into this workspace (path)
 
-    def __init__(self, embedded: bool = True, parent: Optional[QWidget] = None):
+    def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
         self.settings = QSettings("KOSMIC", "KOSMIC")
         self.current_project_dir = None
@@ -85,7 +85,6 @@ class ScRNAWorkspace(QWidget):
         self.raw_h5ad_path = None
         self._adata_version = 0
         self._step_completed = {i: False for i in range(len(self.WORKFLOW_STEPS))}
-        self._embedded = embedded
 
         self.status_bar = _StatusBarProxy(self.status_message)
 

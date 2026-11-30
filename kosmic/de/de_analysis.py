@@ -508,7 +508,7 @@ def compute_pathway_scores(adata, pathway_gene_sets, sample_col, condition_col,
         return np.array([]), pd.DataFrame(), []
 
     # Full-genome pseudobulk drives the size factors.
-    pb_full, _, full_genes_used = create_pseudobulk(
+    pb_full, _, _ = create_pseudobulk(
         adata, base_var_names, sample_col, condition_col,
         min_cells=min_cells, aggregate='sum', counts_layer=counts_layer,
         min_counts=min_counts,
@@ -1673,13 +1673,6 @@ def usable_covariates(sample_df, covariates, conditions):
             continue
         usable.append(col)
     return usable
-
-
-#: Historical private alias -- the rule is now public because the DE page
-#: needs it too: what the GUI offers as a covariate and what the model
-#: will accept have to be the same list, or a user ticks something that
-#: is silently dropped at run time.
-_usable_covariates = usable_covariates
 
 
 def _study_values(sample_df, study_col):

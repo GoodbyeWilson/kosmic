@@ -118,26 +118,3 @@ def study_groups(obs: pd.DataFrame, col: str = 'study'):
     return None
 
 
-def cluster_purity(clusters, author_values, studies=None) -> dict:
-    """Overall agreement between a clustering and the authors' labels.
-
-    Returns n_labelled, n_agree (cells carrying their cluster's dominant
-    author label, within their own study when 'studies' is given),
-    n_unlabelled and purity (n_agree / n_labelled, NaN when nothing is
-    labelled). Cells with no cluster (NaN) are ignored.
-    """
-    cl = pd.Series(clusters).astype(object)
-    labels = author_label_series(author_values)
-    st = None if studies is None else np.asarray(studies, dtype=object)
-    has_cluster = ~cl.isna().values
-    n_labelled = n_agree = n_unlabelled = 0
-    for _, idx in pd.Series(np.flatnonzero(has_cluster)).groupby(
-            cl.values[has_cluster].astype(str)).groups.items():
-        idx = np.asarray(idx)
-        b = author_breakdown(labels[idx], None if st is None else st[idx])
-        n_labelled += b.n_labelled
-        n_agree += b.n_agree
-        n_unlabelled += b.n_unlabelled
-    purity = n_agree / n_labelled if n_labelled else float('nan')
-    return {'n_labelled': n_labelled, 'n_agree': n_agree,
-            'n_unlabelled': n_unlabelled, 'purity': purity}

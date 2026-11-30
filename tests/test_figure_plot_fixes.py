@@ -1,5 +1,4 @@
-"""Figures: enrichment significance labelling, GSEA mountain FDR text and
-the highly variable genes plot."""
+"""Figures: GSEA FDR text and the highly variable genes plot."""
 from __future__ import annotations
 
 import matplotlib
@@ -9,26 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from kosmic.visualisation.de.enrichment import create_enrichment_bar_plot
 from kosmic.visualisation.scrna.hvg_plot import create_hvg_plot
-
-
-def _terms(fdr):
-    return pd.DataFrame({'Term': [f'term {i}' for i in range(len(fdr))],
-                         'P_value': fdr, 'FDR': fdr})
-
-
-def test_enrichment_axis_names_the_statistic():
-    fig = create_enrichment_bar_plot(_terms([0.001, 0.01]),
-                                     significance_label='P (uncorrected)')
-    assert fig.axes[0].get_xlabel() == '−log10 P (uncorrected)'
-    plt.close(fig)
-
-
-def test_enrichment_says_when_nothing_passes():
-    fig = create_enrichment_bar_plot(_terms([0.2, 0.4]))
-    assert fig.axes[0].get_title().startswith('No terms at FDR < 0.05')
-    plt.close(fig)
 
 
 def test_zero_fdr_is_reported_as_a_bound():
@@ -99,21 +79,6 @@ def test_patient_dotplot_shows_pathway_de_fdr():
                                  fdr_by_pathway={'TCA': 0.003})
     texts = [t.get_text() for ax in fig.axes for t in ax.texts]
     assert texts == ['FDR = 0.003']   # OXPHOS has no Pathway DE result: no label
-    plt.close(fig)
-
-
-def test_enrichment_dot_plot():
-    from kosmic.visualisation.de.enrichment import create_enrichment_dot_plot, top_terms
-    df = pd.DataFrame({'Term': ['GO:0006099 tricarboxylic acid cycle', 'GO:1 b', 'GO:2 c'],
-                       'FDR': [0.001, 0.01, 0.5], 'Fold_Enrichment': [3.5, 1.4, 1.1],
-                       'Gene_Count': [14, 120, 30]})
-    terms, note = top_terms(df)
-    assert list(terms['Term']) == ['tricarboxylic acid cycle', 'b'] and note is None
-    fig = create_enrichment_dot_plot(df, significance_label='P (uncorrected)')
-    ax = fig.axes[0]
-    assert ax.get_xlabel() == 'Fold enrichment'
-    assert ax.get_yticklabels()[0].get_text() == 'tricarboxylic acid cycle'   # top row
-    assert 'P (uncorrected)' in fig.axes[1].get_ylabel()
     plt.close(fig)
 
 

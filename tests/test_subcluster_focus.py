@@ -96,7 +96,7 @@ def test_select_subcluster_annotate_apply_and_close(app, scripted, tmp_path):
     path = tmp_path / 'processed_data' / 'S.h5ad'
     path.parent.mkdir()
     a = _study(path)
-    ws = ScRNAWorkspace(embedded=True)
+    ws = ScRNAWorkspace()
     ws.resize(1400, 900)
     ws.show()
     ws.set_adata(a, str(path))
@@ -184,7 +184,7 @@ def test_legend_selects_groups_like_the_plot(app, scripted, tmp_path):
     path = tmp_path / 'processed_data' / 'S.h5ad'
     path.parent.mkdir()
     a = _study(path)
-    ws = ScRNAWorkspace(embedded=True)
+    ws = ScRNAWorkspace()
     ws.resize(1400, 900)
     ws.show()
     ws.set_adata(a, str(path))

@@ -808,7 +808,6 @@ class GeneDEPage(SidebarTabbedPage):
         self._apply_filters_btn.setToolTip(
             "Apply pending filter changes to the volcano and results table.")
         self._apply_filters_btn.clicked.connect(self._apply_filters)
-        self._filters_dirty = False
 
         self._filter_count_label = SecondaryLabel("No DE results yet.")
 
@@ -1058,8 +1057,7 @@ class GeneDEPage(SidebarTabbedPage):
     # --- Apply-button gating for filter changes ---
 
     def _mark_filters_dirty(self, *_args):
-        """Flag pending filter changes and light up the Apply button."""
-        self._filters_dirty = True
+        """Light up the Apply button for pending filter changes."""
         if hasattr(self, '_apply_filters_btn') and self._apply_filters_btn is not None:
             self._apply_filters_btn.setEnabled(True)
             self._apply_filters_btn.setText("Apply filters ●")
@@ -1088,7 +1086,6 @@ class GeneDEPage(SidebarTabbedPage):
         # _on_pval_toggle re-rendered the scatter, so re-apply the highlight.
         if hasattr(self, '_volcano_gene_search'):
             self._on_volcano_gene_search(self._volcano_gene_search.text())
-        self._filters_dirty = False
         if hasattr(self, '_apply_filters_btn') and self._apply_filters_btn is not None:
             self._apply_filters_btn.setEnabled(False)
             self._apply_filters_btn.setText("Filters up to date")

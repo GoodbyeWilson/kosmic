@@ -145,9 +145,8 @@ def test_meta_enrichment_clears(app, meta_df):
 
 # -- enrichment provenance ---------------------------------------------
 #
-# ORA results are normalised to an 'FDR' column; the fgsea summary
-# keeps 'pvals_adj'. Counting 'FDR' for both recorded every GSEA run
-# as n_terms_sig 0.
+# The fgsea summary's adjusted p-value is 'pvals_adj'; counting another
+# column recorded every GSEA run as n_terms_sig 0.
 
 def _recorded_enrichment(folder, selection):
     from kosmic import provenance
