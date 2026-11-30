@@ -266,6 +266,79 @@ Comparable in size to one of the expensive pages in stage 4.
    The studies are checked for `cell_type_atlas` only once the atlas is
    annotated.
 
+### 5a. Proposed revision: a setup wizard and a plain project workspace
+
+Status: proposed 2026-11-30, for decision. Not implemented; #130 holds
+the one-page version above and is not to be merged as it stands.
+
+**Problem with section 5.** One page was asked to do two jobs: guide
+someone through creating a project, and be the everyday place to work
+with an existing one. Reintroducing the old step panels' guidance onto
+the one page (the six steps and their guidance) made it cluttered, and a
+user three weeks into an analysis does not need "how to create a project"
+or "import your data" in front of them.
+
+**Proposal.**
+
+1. **New project wizard**, shown only when creating a project (New
+   project in the top bar's menu, and on the welcome page): four pages,
+   *Create project* (name and parent folder), *Add studies* (a list of
+   accessions, add and remove), *Import data* (each study's route:
+   local h5ad / RDS / CSV, GEO, assemble, or "later"), *Review*
+   (what was made; Finish opens the project). No tables, inspectors or
+   analysis controls.
+2. **Project workspace**, the everyday landing page: the project's name
+   and one line ("5 studies · Shared atlas available"); the studies table
+   with Add study; a one-line atlas strip ("1,160,268 nuclei · Labels
+   propagated", *Manage* for Rebuild, Propagate, Open in…); a one-line
+   readiness strip ("5 of 5 studies ready", *Open meta-analysis*, or the
+   next thing to do, from `next_action`). Study actions come from
+   selecting a row or its context menu (right-click and a … in the row):
+   Open in single-cell analysis / DE / Figures, Samples and conditions,
+   Add data, Open folder, Remove. No permanent workflow or guidance.
+3. The analysis workspaces keep their vertical workflows; Methods
+   comparison and Figures keep their own layouts. Consistent appearance,
+   not identical navigation.
+
+**Audit: what exists and what it costs.**
+
+| Piece | Today | Work |
+|---|---|---|
+| Create a project | `choose_new_project` (folder + name) and `set_project_directory`, which scaffolds | Move into the wizard's first page; small |
+| Add studies | `_parse_accessions`, `studies_add_requested`, `AppWindow.add_study` (scaffolds a folder) | A list editor on the wizard page instead of the paste-in dialog; small |
+| Import, local files | `import_local_file` (pick and copy) then `_start_study_import` (convert in the background) | **Needs a change**: the converting worker is held in one attribute (`_study_import_worker`), so imports run one at a time, and each ends in an "Import Complete" message box. The wizard needs a small queue that converts studies in turn and reports each study's state to the page, without the message boxes. Medium |
+| Import, GEO and assemble | `AddDataDialog` (modal, its own pages; downloads can take hours) | Opened from the wizard's row as today; the wizard offers "Import later" so it never waits on a download. Small |
+| Readiness and next action | `project_progress`, `next_action`, the atlas facts (`project_workflow.py`, tested) | Kept as they are |
+| Studies table, Status column, subset ordering, chips, button styling, the 6-studies fix | Built in #130 | Kept |
+| The six steps, the guidance panel, the study card, the atlas card | Built in #130 | Removed; the study card's actions go to the row's context menu, its details to a *Details…* item |
+| Help | Project pages written for #130 | Rewritten again: one page for the wizard, one for the workspace, the stage pages folded in |
+
+**Cost.** Two pull requests, each about the size of #130:
+
+- **A. The workspace**: #130's page cut down to the table and the two
+  strips, with the context menu. Mostly removal; it keeps #130's rules,
+  table and styling.
+- **B. The wizard**: about 500 lines with tests, plus the import queue
+  (about 150 lines in `main.py` or a small intake module) and its tests.
+  The queue is the one part with real risk: imports currently assume one
+  study at a time and the active study.
+
+**Decisions needed.**
+
+1. The wizard as a **modal dialog** (focused; cannot be half-left) or as
+   **full pages** in the Project workspace. Recommendation: modal dialog.
+2. Whether the wizard's *Import data* page **waits for conversions** to
+   finish or lets you finish with them still running in the background.
+   Recommendation: let them run; the workspace's Status column shows
+   them arriving.
+3. Where a study's **details** (dataset size, data assets, sample and
+   condition mapping) go once the study card is removed: a *Details…*
+   dialog from the context menu, or a slim panel that appears when a row
+   is selected. Recommendation: the dialog.
+4. Whether to merge #130's **cross-app fixes** on their own first (button
+   fill and border, the 6-studies count), so they are not held up by the
+   redesign. Recommendation: yes.
+
 ## Migration
 
 Each stage is its own pull request. No analysis code changes. Tests pass at
