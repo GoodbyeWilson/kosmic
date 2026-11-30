@@ -163,7 +163,7 @@ extreme as the observed one and *n*<sub>null</sub> is the number of null
 values. The observed statistic counts as one draw of its own null, so a
 calibrated p-value is never zero.
 
-Three engines can produce the study-level DE on the shuffled labels.
+Two engines can produce the study-level DE on the shuffled labels.
 
 **Exact.** Every permutation re-runs the study's own DE: the same
 function the DE workspace uses, the same design including the covariates
@@ -198,22 +198,16 @@ and fast engines gave identical numbers of genes at a Benjamini–Hochberg
 FDR below 0.05 for every method, and null tail fractions equal to within
 0.00001.
 
-**Approximate.** Used by leave-one-study-out validation. The
-dispersions are estimated once on the observed labels, and each
-permutation refits a vectorised two-group model (condition only, no
-covariates) with them. A permutation of five studies takes under a second.
-Its null has heavier tails than the exact null, so it calls fewer genes. On
-the same cells:
+On the same cells:
 
-| Method | Exact | Fast | Approximate |
-|---|---|---|---|
-| REML | 4,287 | 4,287 | 4,158 |
-| SumRank, top 50% | 291 | 291 | 178 |
-| Stouffer | 6,612 | 6,612 | 6,306 |
+| Method | Exact | Fast |
+|---|---|---|
+| REML | 4,287 | 4,287 |
+| SumRank, best 50% of studies | 291 | 291 |
+| Stouffer | 6,612 | 6,612 |
 
-This is one cell type, so the size of the difference in another data set
-is not known. Leave-one-study-out validation repeats the pipeline once
-per study and always uses the approximate engine.
+Leave-one-study-out validation repeats the pooling once per study and
+uses each method's analytical p-value; it does not run a permutation.
 
 ## Pathway-level testing
 

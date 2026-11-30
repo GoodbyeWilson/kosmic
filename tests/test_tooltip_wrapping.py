@@ -16,8 +16,8 @@ from PyQt6.QtWidgets import QApplication, QCheckBox  # noqa: E402
 
 from kosmic.gui.shared.theme import ThemeMode, apply_theme, wrapped_tooltip  # noqa: E402
 
-LONG = ("Hartung-Knapp-Sidik-Jonkman adjustment: t-test on k-1 df plus an "
-        "adjusted SE. Applied to DL and REML only.")
+LONG = ("Restricted maximum likelihood random effects: the between-study "
+        "variance is estimated from the data. Applied to REML only.")
 
 
 @pytest.fixture(scope="module")
@@ -28,7 +28,7 @@ def app():
 
 
 def test_a_long_tooltip_becomes_wrapped_rich_text(app):
-    cb = QCheckBox("HKSJ")
+    cb = QCheckBox("REML")
     cb.setToolTip(LONG + "\n\nSecond paragraph & more.")
     assert cb.toolTip() == ("<p>" + LONG + "</p>"
                             "<p>Second paragraph &amp; more.</p>")

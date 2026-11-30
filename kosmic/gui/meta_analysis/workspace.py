@@ -86,11 +86,9 @@ class MetaAnalysisWorkspace(QWidget):
     PAGE_PATHWAY_EXPLORER = 2
     PAGE_PATHWAY_MA       = 3
     PAGE_GENE_MA          = 4
-    PAGE_METHODS_CMP      = 5
-    PAGE_METHODS_RES      = 6
-    PAGE_ENRICHMENT       = 7
-    PAGE_VALIDATION       = 8
-    PAGE_METHODS          = 9
+    PAGE_ENRICHMENT       = 5
+    PAGE_VALIDATION       = 6
+    PAGE_METHODS          = 7
 
     # Sidebar step -> stack page maps. Each list[i] == stack page that
     # the ith sidebar workflow step maps to in this mode.
@@ -100,8 +98,6 @@ class MetaAnalysisWorkspace(QWidget):
     _HYPOTHESIS_MAP  = (PAGE_SELECT, PAGE_CHOOSE_MODE,
                         PAGE_PATHWAY_EXPLORER, PAGE_PATHWAY_MA,
                         PAGE_GENE_MA, PAGE_METHODS)
-    _COMPARISON_MAP  = (PAGE_SELECT, PAGE_CHOOSE_MODE,
-                        PAGE_METHODS_CMP, PAGE_METHODS_RES)
 
     # Sidebar step list per consensus mode.
     STEPS_INITIAL = (
@@ -119,10 +115,6 @@ class MetaAnalysisWorkspace(QWidget):
         ("Pathway Meta-Analysis", "Pathway-level pooling across studies."),
         ("Focused Meta-Analysis", "Gene-level drill-down within significant pathways."),
         ("Methods", "Auto-generated record of what actually ran; copy-pasteable."),
-    )
-    STEPS_COMPARISON = STEPS_INITIAL + (
-        ("Individual Methods", "Evaluate each method standalone: per-method volcanos, overlap, meta-discovery yield."),
-        ("Consensus Evaluation", "Build and compare method combinations. Is pooling worth it?"),
     )
 
     def figure_inputs(self) -> dict:
@@ -166,8 +158,6 @@ class MetaAnalysisWorkspace(QWidget):
             return cls.STEPS_EXPLORATORY
         if mode == 'hypothesis':
             return cls.STEPS_HYPOTHESIS
-        if mode == 'comparison':
-            return cls.STEPS_COMPARISON
         return cls.STEPS_INITIAL
 
     def _setup_ui(self):
@@ -181,14 +171,14 @@ class MetaAnalysisWorkspace(QWidget):
         # Page 0: Import Studies
         self._master_stack.addWidget(self._build_import_studies_page())
 
-        # Page 2: Choose Mode.
+        # Page 1: Choose Mode.
         # The "exploratory" key for Discovery is preserved for backward
         # compatibility with saved projects.
         from kosmic.gui.shared.theme import get_color
         from kosmic.gui.shared.widgets import ModeChooserPage, ModeOption
         self._choose_mode_page = ModeChooserPage(
             title="Choose your analysis approach",
-            subtitle=("Three routes through the same pooled studies. "
+            subtitle=("Two routes through the same pooled studies. "
                       "You can switch modes at any time."),
             options=[
                 ModeOption(
@@ -215,26 +205,13 @@ class MetaAnalysisWorkspace(QWidget):
                            "Validation (proteomics / Olink / GWAS)"],
                     accent_color=get_color('error'),
                 ),
-                ModeOption(
-                    key="comparison", icon_name="bar-chart-2",
-                    title="Consensus Overview",
-                    subtitle=("Benchmark methods. Which method to trust on "
-                              "its own? Is the consensus worth doing? "
-                              "Per-method LOO, AUC, meta-discovery yield, "
-                              "cross-dataset agreement."),
-                    steps=["Run all methods in parallel (shared DE)",
-                           "Per-method LOO replication + held-out AUC",
-                           "Per-method meta-discovery counts",
-                           "Pairwise cross-dataset agreement"],
-                    accent_color=get_color('accent_primary'),
-                ),
             ],
         )
         self._choose_mode_page.mode_selected.connect(
             self._on_consensus_mode_selected)
         self._master_stack.addWidget(self._choose_mode_page)
 
-        # Page 3: PathwayExplorer (hypothesis mode pathway selection,
+        # Page 2: PathwayExplorer (hypothesis mode pathway selection,
         # shared widget; the DE workspace uses the same one).
         from kosmic.gui.shared.pathway_explorer import PathwayExplorer
         self._pathway_explorer = PathwayExplorer(
@@ -245,7 +222,7 @@ class MetaAnalysisWorkspace(QWidget):
             self._on_pathway_confirmed)
         self._master_stack.addWidget(self._pathway_explorer)
 
-        # Page 4: Pathway Consensus MA (multi-method)
+        # Page 3: Pathway MA
         from kosmic.gui.meta_analysis.pages.pathway_ma_page import (
             PathwayMAPage)
         self._pw_ma_page = PathwayMAPage()
@@ -254,7 +231,7 @@ class MetaAnalysisWorkspace(QWidget):
             self._on_pathway_ma_analysis_complete)
         self._master_stack.addWidget(self._pw_ma_page)
 
-        # Page 5: Consensus MA
+        # Page 4: Gene MA (Discovery, and Hypothesis's focused step)
         from kosmic.gui.meta_analysis.pages.gene_ma_page import GeneMAPage
         self._gene_ma_page = GeneMAPage()
         self._gene_ma_page.log_message.connect(self._log)
@@ -273,21 +250,7 @@ class MetaAnalysisWorkspace(QWidget):
         if initial_pathways:
             self._gene_ma_page.set_hypothesis_pathways(initial_pathways)
 
-        # Page 6: Individual Methods (Consensus Overview mode, step 1)
-        from kosmic.gui.meta_analysis.pages.methods_comparison_page import (
-            MethodsComparisonPage)
-        self._methods_comparison_page = MethodsComparisonPage()
-        self._methods_comparison_page.log_message.connect(self._log)
-        self._master_stack.addWidget(self._methods_comparison_page)
-
-        # Page 7: Consensus Evaluation (Consensus Overview mode, step 2)
-        from kosmic.gui.meta_analysis.pages.methods_comparison_results_page import (
-            MethodsComparisonResultsPage)
-        self._methods_comparison_results_page = MethodsComparisonResultsPage()
-        self._methods_comparison_results_page.log_message.connect(self._log)
-        self._master_stack.addWidget(self._methods_comparison_results_page)
-
-        # Page 7: Enrichment (Discovery step 4). Hosts the DE
+        # Page 5: Enrichment (Discovery step 4). Hosts the DE
         # workspace's EnrichmentPage so both arms run the same code.
         from kosmic.gui.meta_analysis.pages.enrichment_step import (
             MetaEnrichmentPage)
@@ -295,7 +258,7 @@ class MetaAnalysisWorkspace(QWidget):
         self._enrichment_page.log_message.connect(self._log)
         self._master_stack.addWidget(self._enrichment_page)
 
-        # Page 8: Validation (Discovery step 5).
+        # Page 6: Validation (Discovery step 5).
         from kosmic.gui.meta_analysis.pages.validation_page import (
             ValidationPage)
         self._validation_page = ValidationPage()
@@ -304,7 +267,7 @@ class MetaAnalysisWorkspace(QWidget):
             self._on_loo_complete)
         self._master_stack.addWidget(self._validation_page)
 
-        # Page 9: Methods (last step, as in the DE workspace). Renders
+        # Page 7: Methods (last step, as in the DE workspace). Renders
         # the provenance every stage writes as it runs.
         from kosmic.gui.meta_analysis.pages.methods_page import (
             MetaMethodsPage)
@@ -533,24 +496,17 @@ class MetaAnalysisWorkspace(QWidget):
             acc = entry['accession']
             by_accession.setdefault(acc, []).append(entry)
 
-        # Map the user-selected DE method label to a filename pattern.
-        de_method_files = {
-            "DESeq2": "deseq2",
-            "Welch CPM": "welch_cpm",
-            "Welch Raw": "welch_raw",
-        }
-        preferred = de_method_files.get(self.de_method, 'deseq2')
-
+        # The meta-analysis pools DESeq2 results only; a study without
+        # one is not listed (no other DE method's result in its place).
         selected = []
         for acc, entries in by_accession.items():
             if entries[0]['file_type'] == 'de_results':
-                # Pick the user-selected method, fall back to whatever is available
-                match = next((e for e in entries if e.get('de_method') == preferred), None)
+                match = next((e for e in entries if e.get('de_method') == 'deseq2'), None)
                 if match:
                     selected.append(match)
                 else:
-                    selected.append(entries[0])
-                    self._log(f"  {acc}: {preferred} not found, using {entries[0].get('de_method', '?')}")
+                    self._log(f"  {acc}: no DESeq2 result, not listed "
+                              f"(has {entries[0].get('de_method', '?')})")
             else:
                 # GeneStats: prefer Norm
                 norm = next((e for e in entries if e.get('variant') == 'Norm'), None)
@@ -1037,7 +993,7 @@ class MetaAnalysisWorkspace(QWidget):
 
     @property
     def consensus_mode(self) -> str:
-        """Active consensus mode: 'exploratory' / 'hypothesis' / 'comparison' / None."""
+        """Active consensus mode: 'exploratory' / 'hypothesis' / None."""
         return self._consensus_mode
 
     def iter_completed_steps(self):
@@ -1060,10 +1016,8 @@ class MetaAnalysisWorkspace(QWidget):
         """
         Emit contextual guidance for the sidebar status panel.
 
-        Parameter is a STACK page index (not sidebar step index):
-        0=Set Directory, 1=Import Studies, 2=Choose Mode,
-        3=Pathway Explorer, 4=Pathway MA, 5=Gene MA (Consensus),
-        6=Individual Methods, 7=Consensus Evaluation (Consensus Overview).
+        Parameter is a STACK page index (not sidebar step index); see
+        the PAGE_* constants.
         """
         n_ds = len(self.datasets)
 
@@ -1119,39 +1073,19 @@ class MetaAnalysisWorkspace(QWidget):
                 self.data_status.emit(
                     "Configure and run.", '#2196F3')
 
-        elif stack_page == self.PAGE_METHODS_CMP:
-            if self._methods_comparison_page.get_method_results() is not None:
-                self.data_status.emit(
-                    "Per-method discovery complete.", '#4CAF50')
-            else:
-                self.data_status.emit(
-                    "Run per-method discovery.", '#2196F3')
-
-        elif stack_page == self.PAGE_METHODS_RES:
-            if self._methods_comparison_page.get_method_results() is None:
-                self.data_status.emit(
-                    "Run Individual Methods first.", '#FF9800')
-            else:
-                self.data_status.emit(
-                    "Build and compare consensus configurations.",
-                    '#2196F3')
-
     def get_page_map(self):
         """Return the active sidebar-step -> stack-page map."""
         if self._consensus_mode == 'exploratory':
             return self._EXPLORATORY_MAP
         elif self._consensus_mode == 'hypothesis':
             return self._HYPOTHESIS_MAP
-        elif self._consensus_mode == 'comparison':
-            return self._COMPARISON_MAP
         return self._INITIAL_MAP
 
     def _on_gene_ma_analysis_complete(self):
         """
         Refresh sidebar status + tick the matching workflow step.
 
-        The sidebar step that maps to 'GeneMAPage' differs per mode;
-        in Comparison mode it isn't in the flow at all.
+        The sidebar step that maps to 'GeneMAPage' differs per mode.
         """
         self._update_data_status(self.PAGE_GENE_MA)
         page_map = self.get_page_map()
@@ -1161,8 +1095,10 @@ class MetaAnalysisWorkspace(QWidget):
         # Enrichment and Validation are downstream steps now, so they
         # are told the run finished rather than reading this page.
         context = self._gene_ma_page.get_run_context()
-        self._enrichment_page.set_meta_results(context.get('meta_df'),
-                                               run_stem=context.get('run_stem'))
+        self._enrichment_page.set_meta_results(
+            context.get('meta_df'), run_stem=context.get('run_stem'),
+            method_dfs=context.get('method_dfs'),
+            method_keys=context.get('run_method_keys'))
         self._validation_page.set_run_context(context)
 
     def _on_loo_complete(self, result):
@@ -1183,11 +1119,9 @@ class MetaAnalysisWorkspace(QWidget):
             2: "Select Pathways",
             3: "Pathway-Level Meta-Analysis",
             4: "Discovery Meta-Analysis",
-            5: "Individual Methods",
-            6: "Consensus Evaluation",
-            7: "Enrichment",
-            8: "Validation",
-            9: "Methods",
+            5: "Enrichment",
+            6: "Validation",
+            7: "Methods",
         }
         return names.get(stack_page, "")
 
@@ -1251,27 +1185,6 @@ class MetaAnalysisWorkspace(QWidget):
                 output_selection=self.output_selection)
             if self._consensus_mode:
                 self._gene_ma_page.set_mode(self._consensus_mode)
-        elif stack_page == self.PAGE_METHODS_CMP:
-            self._methods_comparison_page.progress_bar = self.progress_bar
-            self._methods_comparison_page.set_datasets(
-                self.datasets, self.dataset_labels, self._project_folder)
-            try:
-                from kosmic.gui.meta_analysis.pseudobulk_discovery import (
-                    find_pseudobulk_paths)
-                pb_paths = find_pseudobulk_paths(
-                    self.datasets, self._project_folder, log_cb=self._log)
-                self._methods_comparison_page.set_pseudobulk_paths(pb_paths)
-            except Exception as e:
-                self._log(f"pseudobulk path discovery failed: {e}")
-        elif stack_page == self.PAGE_METHODS_RES:
-            # Pull per-method results AND LOO results forward so the
-            # trade-off frontier can use both cheap-metric and LOO metrics.
-            self._methods_comparison_results_page.progress_bar = self.progress_bar
-            method_results = self._methods_comparison_page.get_method_results()
-            loo_results = self._methods_comparison_page.get_loo_results()
-            self._methods_comparison_results_page.set_method_results(
-                method_results, project_folder=self._project_folder,
-                loo_results=loo_results)
 
     def _run_selection(self):
         """Output folder of the last pooling run, else the current selection."""

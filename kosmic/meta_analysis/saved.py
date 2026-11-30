@@ -175,8 +175,8 @@ def _study_loaders(project_folder, names, level, de_method, counts=_ANY_COUNTS):
                       or e.get('counts') == counts]
     found: dict = {}
     if level == 'gene':
-        chosen, _fallback, _skipped = select_de_entries(
-            discovered, [de_method] if de_method else [], allowed=names)
+        chosen, _missing, _skipped = select_de_entries(
+            discovered, [de_method or 'deseq2'], allowed=names)
         for entry in chosen:
             found[entry['accession']] = (
                 lambda e=entry: load_study_de(e['path'], e.get('de_method')))

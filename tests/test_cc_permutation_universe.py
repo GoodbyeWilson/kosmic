@@ -157,8 +157,8 @@ def test_a_universe_changes_the_signature(studies, tables, tmp_path):
     assert any('other settings' in m for m in msgs)
 
 
-def test_refilter_false_needs_a_refitting_engine(studies, tables):
-    with pytest.raises(ValueError, match='refilter'):
+def test_an_unknown_engine_is_refused(studies, tables):
+    with pytest.raises(ValueError, match='Unknown CC permutation engine'):
         _run(studies, _observed(tables), engine='deseq2_fast', refilter=False)
 
 

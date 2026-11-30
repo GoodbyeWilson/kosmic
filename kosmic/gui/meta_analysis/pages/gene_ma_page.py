@@ -81,15 +81,21 @@ def _short_study_names(names: list[str]) -> list[str]:
     return short if all(short) else list(names)
 
 
+class _SumRankKeys:
+    """Contains every SumRank key: 'sumrank' and 'sumrank_top<NN>'."""
+
+    def __contains__(self, key):
+        from kosmic.meta_analysis.pooling_dispatch import sumrank_proportion
+        return isinstance(key, str) and sumrank_proportion(key) is not None
+
+
 # The DE method whose results are pooled: DESeq2, the only one.
 _DE_METHOD_COMBO_MAP = ['deseq2']
 
-# Allowable filename-key fallbacks per DE method. Tight aliases only --
-# never silently substitute a different DE algorithm.
+# The filename keys a DE method's results are saved under. No other
+# DE method's results are ever used in their place.
 _DE_METHOD_ALIASES = {
     'deseq2':     ['deseq2'],
-    'welch_cpm':  ['welch_cpm', 'welch_cpm_eb'],
-    'welch_raw':  ['welch_raw'],
 }
 
 
@@ -142,7 +148,6 @@ class GeneMAPage(SidebarTabbedPage):
         self._method_cache = {}
         # LOO worker reuses these so the user doesn't have to re-pick methods.
         self._last_consensus_params = None
-        self._last_consensus_pb_paths = None
         self._last_consensus_de_dfs = None
         self._last_consensus_labels = None
         self._loo_result = None
@@ -152,7 +157,7 @@ class GeneMAPage(SidebarTabbedPage):
         # Stores raw data; widgets re-render on restore.
         # (Reproducibility cache lives on the ReproducibilityTab.)
         self._results_by_mode = {
-            'exploratory': None, 'hypothesis': None, 'comparison': None,
+            'exploratory': None, 'hypothesis': None,
         }
         self.progress_bar = None
         self._setup_ui()
@@ -667,8 +672,6 @@ class GeneMAPage(SidebarTabbedPage):
         Set 'hypothesis' or 'exploratory' (Discovery) mode.
 
         Called by the workspace based on the user's mode-chooser selection.
-        Consensus Overview is a separate workflow with its own pages, not
-        a mode handled here.
         """
         previous = self._mode
 
@@ -926,7 +929,7 @@ class GeneMAPage(SidebarTabbedPage):
         """
         Re-discover DE result files in the project folder and
         reload self._datasets/_labels with the files matching
-        'method_key' (e.g. 'deseq2', 'welch_cpm', 'welch_raw').
+        'method_key' ('deseq2').
 
         This swaps the DE *method* for the studies already selected on
         the Select Studies page -- it does not re-select studies.
@@ -980,7 +983,7 @@ class GeneMAPage(SidebarTabbedPage):
         # externals (which are selected by virtue of being imported).
         selected = {str(name) for name in self._labels}
 
-        chosen, fallback, _ = select_de_entries(
+        chosen, missing, _ = select_de_entries(
             de_entries, preferred_methods, allowed=selected or None)
 
         new_datasets = list(externals)
@@ -1010,7 +1013,7 @@ class GeneMAPage(SidebarTabbedPage):
         self._sync_min_studies()
         # Different DE method may live in a different analysis folder.
         clear_pb_path_cache()
-        return (len(new_datasets), len(de_entries), fallback)
+        return (len(new_datasets), len(de_entries), missing)
 
     def _show_vote_threshold(self, shown: bool) -> None:
         self._min_votes_label.setVisible(shown)
@@ -1084,7 +1087,7 @@ class GeneMAPage(SidebarTabbedPage):
 
         # Reload DE files for the selected method (Import page only loads once).
         de_method_key = self._current_de_method_key()
-        n_loaded, n_total, fallback = self._reload_datasets_for_de_method(
+        n_loaded, n_total, missing = self._reload_datasets_for_de_method(
             de_method_key)
         self.log_message.emit(
             f"Exploratory: DE method = {de_method_key}; pooling "
@@ -1101,30 +1104,21 @@ class GeneMAPage(SidebarTabbedPage):
                 f"study, or pick a different DE method.")
             return
 
-        # Modal warning on silent fallback: without it, mixed-method runs
-        # surface only as identical numbers across DE-method changes.
-        if fallback:
+        # A selected study with no DESeq2 result is left out, never pooled
+        # with another DE method's result; say so before running.
+        if missing:
             self.log_message.emit(
-                f"  studies falling back to non-preferred DE method: "
-                f"{', '.join(fallback)}")
-            n_fb = len(fallback)
-            n_match = n_loaded - n_fb
+                f"  studies with no DESeq2 result, not pooled: "
+                f"{', '.join(missing)}")
             msg = (
-                f"DE method picked: {de_method_key}.\n\n"
-                f"Of {n_loaded} loaded studies:\n"
-                f"  {n_match} have files matching '{de_method_key}'\n"
-                f"  {n_fb} fell back to a different DE method:\n     "
-                + "\n     ".join(fallback) + "\n\n"
-                f"Continuing would mix DE methods across studies, "
-                f"which is usually not what you want. To run "
-                f"'{de_method_key}' for the missing studies, go to "
-                f"the DE workspace and re-run DE for them with "
-                f"that method.\n\n"
-                f"Continue anyway with mixed methods?")
-            if not dialogs.confirm(self, "Mixed DE methods detected", msg):
+                f"{len(missing)} selected studies have no DESeq2 result "
+                f"and will not be pooled:\n     "
+                + "\n     ".join(missing) + "\n\n"
+                f"To include them, run DESeq2 for them in the DE "
+                f"workspace.\n\nContinue with the other {n_loaded} studies?")
+            if not dialogs.confirm(self, "Studies without DESeq2 results", msg):
                 self._status_label.setText(
-                    f"Aborted: {n_fb} studies missing "
-                    f"{de_method_key} DE files.")
+                    f"Aborted: {len(missing)} studies have no DESeq2 result.")
                 return
 
         cal_key = self._calibration_key()
@@ -1190,7 +1184,6 @@ class GeneMAPage(SidebarTabbedPage):
 
         # LOO worker re-uses these so the user doesn't have to re-pick methods.
         self._last_consensus_params = params
-        self._last_consensus_pb_paths = pb_paths
         self._last_consensus_de_dfs = de_dfs
         self._last_consensus_labels = labels
 
@@ -1286,11 +1279,6 @@ class GeneMAPage(SidebarTabbedPage):
                     if self._cc_universe_check.isChecked()
                     and getattr(self, '_last_gene_set', None) else None)
         refilter = not self._cc_refilter_check.isChecked()
-        if not refilter and cc_de_method not in ('deseq2_exact', 'deseq2_vec'):
-            self.log_message.emit(
-                f"The {cc_de_method} permutation engine does not refit each "
-                "study, so the CPM filter setting does not apply to it.")
-            refilter = True
         return {'cc_gene_universe': universe, 'cc_refilter': refilter}
 
     def _calibration_key(self):
@@ -1585,15 +1573,11 @@ class GeneMAPage(SidebarTabbedPage):
             x = meta_df['logfoldchanges'].values.astype(float)
             x_label = 'Log2 Fold Change'
 
-        # Base method (DL preferred) supplies the y-axis FDR.
+        # Base method (REML preferred) supplies the y-axis FDR.
         base_key = None
         if self._method_keys:
-            for k in self._method_keys:
-                if k.startswith('dl'):
-                    base_key = k
-                    break
-            if base_key is None:
-                base_key = self._method_keys[0]
+            base_key = ('reml' if 'reml' in self._method_keys
+                        else self._method_keys[0])
 
         # Count how many statistical families each gene passes at FDR < 0.05.
         # A family agrees if ANY of its selected methods is significant
@@ -1897,15 +1881,11 @@ class GeneMAPage(SidebarTabbedPage):
         self._results_tab.select_gene(gene)
 
     # --- Forest plot ---
-    # Methods whose forest uses the signed-rank renderer.
-    _RANK_FOREST_KEYS = frozenset((
-        'sumrank', 'sumrank_top50',
-    ))
+    # Methods whose forest uses the signed-rank renderer: every SumRank key.
+    _RANK_FOREST_KEYS = _SumRankKeys()
 
-    # Methods whose forest uses the p-value renderer (combined-p, no pooled logFC).
-    _PVALUE_FOREST_KEYS = frozenset((
-        'fisher', 'rop', 'wop', 'gwop', 'vote_count',
-    ))
+    # Methods whose forest uses the per-study p-value renderer.
+    _PVALUE_FOREST_KEYS = frozenset(('vote_count',))
 
     def _on_gene_search_entered(self):
         """Enter commits the search: show that gene's details in full.
@@ -2173,8 +2153,8 @@ class GeneMAPage(SidebarTabbedPage):
         """
         P-value forest: per-study -log10(p), direction-coloured.
 
-        Used for combined-p methods (Fisher, wOP, gwOP, rOP) where
-        per-study p-values are the right axis, not log fold changes.
+        Used for vote counting, where per-study p-values are the right
+        axis, not log fold changes.
         """
         import re
 
@@ -2209,7 +2189,7 @@ class GeneMAPage(SidebarTabbedPage):
             else:
                 colors.append(pg.mkBrush(150, 150, 150, 150))
 
-        # Size by weight (wOP/gwOP) or equal (rOP/Fisher)
+        # Size by the study's weight where it has one, else equal
         weights = [eff.get('weight', 1.0) for eff in study_effects]
         w_arr = np.array(weights)
         if w_arr.max() > 0 and w_arr.max() != w_arr.min():
@@ -2227,23 +2207,6 @@ class GeneMAPage(SidebarTabbedPage):
             pos=-np.log10(DEFAULT_FDR), angle=90,
             pen=pg.mkPen(fg, width=1, style=Qt.PenStyle.DashLine))
         self._forest_plot.addItem(ref_line)
-
-        # rOP: highlight the deciding r-th order-statistic study with a gold ring.
-        r_used = row.get('r_used', None)
-        if r_used is not None:
-            try:
-                r_used_i = int(r_used)
-                sorted_idx = sorted(range(n), key=lambda i: pvals[i])
-                if 0 < r_used_i <= len(sorted_idx):
-                    deciding_idx = sorted_idx[r_used_i - 1]
-                    ring = pg.ScatterPlotItem(
-                        x=[x_vals[deciding_idx]],
-                        y=[float(deciding_idx)],
-                        size=18, pen=pg.mkPen('#FFD700', width=2),
-                        brush=pg.mkBrush(0, 0, 0, 0), symbol='o')
-                    self._forest_plot.addItem(ring)
-            except (TypeError, ValueError):
-                pass
 
         y_ticks = [(float(i), str(i + 1)) for i in range(n)]
         ax = self._forest_plot.getAxis('left')
@@ -2328,9 +2291,9 @@ class GeneMAPage(SidebarTabbedPage):
                 'studies': self._run_study_names(),
                 'counts': self._run_counts(),
                 'study_tokens': tokens,
-                # Fisher, Stouffer, gwOP and the permutation null combine
-                # the raw per-study p-values (ADR-018); vote counting and
-                # the direction counts use the adjusted ones.
+                # Stouffer, SumRank and the permutation null use the raw
+                # per-study p-values (ADR-018); vote counting and the
+                # direction counts use the adjusted ones.
                 'study_p_value_pooled': 'raw (pvals)',
             }
             params.update(self._direction_params())
@@ -2494,13 +2457,16 @@ class GeneMAPage(SidebarTabbedPage):
             'run_stem':    (self._saved_run_stem() if self._meta_df is not None
                             else None),
             'method_keys': self._get_method_keys(),
+            # The methods the shown run pooled with, and each one's table:
+            # the Enrichment step offers each one's z as a ranking.
+            'run_method_keys': (list(self._method_keys)
+                                if self._meta_df is not None and self._method_keys
+                                else None),
+            'method_dfs':  self._method_dfs if self._meta_df is not None else None,
             'mode':        self._mode,
-            'sumrank_top_pct': self._sumrank_top_spin.value(),
-            'top50':       self._sumrank_top_spin.value() < 100,
             'params':      self._last_consensus_params,
             'de_dfs':      self._last_consensus_de_dfs,
             'labels':      self._last_consensus_labels,
-            'pb_paths':    self._last_consensus_pb_paths,
         }
 
     def set_hypothesis_pathways(self, pathways_dict):
@@ -2546,7 +2512,7 @@ class GeneMAPage(SidebarTabbedPage):
                 "Select at least one pooling method.")
             return
         de_method_key = self._current_de_method_key()
-        n_loaded, n_total_found, fallback = (
+        n_loaded, n_total_found, missing = (
             self._reload_datasets_for_de_method(de_method_key))
         self.log_message.emit(
             f"Hypothesis: DE method = {de_method_key}; reloaded "
@@ -2562,24 +2528,19 @@ class GeneMAPage(SidebarTabbedPage):
                 f"DE method.")
             return
 
-        if fallback:
+        if missing:
             self.log_message.emit(
-                f"  studies falling back to non-preferred DE method: "
-                f"{', '.join(fallback)}")
-            n_fb = len(fallback)
-            n_match = n_loaded - n_fb
+                f"  studies with no DESeq2 result, not pooled: "
+                f"{', '.join(missing)}")
             msg = (
-                f"DE method picked: {de_method_key}.\n\n"
-                f"Of {n_loaded} loaded studies:\n"
-                f"  {n_match} have files matching '{de_method_key}'\n"
-                f"  {n_fb} fell back to a different DE method:\n     "
-                + "\n     ".join(fallback) + "\n\n"
-                "Continuing would mix DE methods across studies. "
-                "Continue anyway with mixed methods?")
-            if not dialogs.confirm(self, "Mixed DE methods detected", msg):
+                f"{len(missing)} selected studies have no DESeq2 result "
+                f"and will not be pooled:\n     "
+                + "\n     ".join(missing) + "\n\n"
+                f"To include them, run DESeq2 for them in the DE "
+                f"workspace.\n\nContinue with the other {n_loaded} studies?")
+            if not dialogs.confirm(self, "Studies without DESeq2 results", msg):
                 self._status_label.setText(
-                    f"Aborted: {n_fb} studies missing "
-                    f"{de_method_key} DE files.")
+                    f"Aborted: {len(missing)} studies have no DESeq2 result.")
                 return
         self.log_message.emit(
             f"Hypothesis: {len(self._datasets)} datasets loaded")
@@ -2672,7 +2633,6 @@ class GeneMAPage(SidebarTabbedPage):
 
         # LOO worker re-uses these so the user doesn't have to re-pick methods.
         self._last_consensus_params = params
-        self._last_consensus_pb_paths = pb_paths
         self._last_consensus_de_dfs = de_dfs
         self._last_consensus_labels = labels
 

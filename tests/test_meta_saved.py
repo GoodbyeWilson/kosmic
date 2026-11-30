@@ -75,7 +75,7 @@ def make_project(root, *, gsea_details=True):
     _write_run(sel, 'consensus_reml_cc', _pooled(genes, seed=2),
                {'de_method': 'deseq2', 'study_names': gene_names})
     time.sleep(0.02)
-    _write_run(sel, 'consensus_reml_fisher_vote_count_analytical', _pooled(genes),
+    _write_run(sel, 'consensus_reml_stouffer_vote_count_analytical', _pooled(genes),
                {'de_method': 'deseq2', 'study_names': gene_names})
     _write_run(sel, 'pathway_ma_reml', _pooled(['Glycolysis', 'OXPHOS'], seed=3),
                {'study_names': pathway_names})
@@ -103,12 +103,12 @@ def project(tmp_path):
 def test_runs_are_listed_by_selection_newest_first(project):
     runs = saved.list_meta_runs(project)
     assert [(r.selection, r.gene_path.name) for r in runs] == [
-        (SELECTION, 'consensus_reml_fisher_vote_count_analytical.csv'),
+        (SELECTION, 'consensus_reml_stouffer_vote_count_analytical.csv'),
         (SELECTION, 'consensus_reml_cc.csv'),
         ('mixed', 'consensus_reml_analytical.csv')]
     assert runs[0].pathway_path.name == 'pathway_ma_reml.csv'
     assert runs[2].pathway_path is None
-    assert runs[0].label == 'Endothelial: reml + fisher + vote count (analytical)'
+    assert runs[0].label == 'Endothelial: reml + stouffer + vote count (analytical)'
     assert runs[1].label == 'Endothelial: reml (calibrated)'
 
 

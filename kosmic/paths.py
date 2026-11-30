@@ -62,8 +62,8 @@ Filename conventions
 --------------------
 
 DE-result CSVs follow ``{accession}_DE_{method}.csv`` where ``method``
-is one of ``deseq2``, ``deseq2_fast``, ``welch_cpm``, ``welch_cpm_eb``,
-``welch_raw``, ``welch_ttest``, ``welch_ttest_eb``.  The regex that
+is ``deseq2`` (files from earlier versions may name ``welch_cpm``,
+``welch_cpm_eb``, ``welch_raw``, ``welch_ttest`` or ``welch_ttest_eb``).  The regex that
 parses this lives in :mod:`kosmic.meta_analysis.io`; helpers here
 produce paths that match it.
 """

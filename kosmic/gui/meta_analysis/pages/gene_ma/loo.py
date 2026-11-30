@@ -1,8 +1,8 @@
-# LOO Validation tab: held-out replication + method benchmark.
+# LOO Validation tab: held-out replication.
 #
 # Parent <-> tab contract:
-# * 'characterise_clicked' / 'benchmark_clicked(level)' signals out
-# * 'populate' / 'populate_benchmark' in
+# * 'characterise_clicked' signal out
+# * 'populate' in
 # * 'n_methods_getter' / 'mode_getter' closures injected at construction
 from __future__ import annotations
 
@@ -10,63 +10,28 @@ from typing import Callable, Optional
 
 import pandas as pd
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import (
-    QAbstractItemView, QHBoxLayout, QLabel, QMenu,
-    QPushButton, QSplitter, QToolButton, QVBoxLayout, QWidget,
+    QAbstractItemView, QHBoxLayout, QLabel, QPushButton, QSplitter, QVBoxLayout, QWidget,
 )
 
 from kosmic.gui.shared import borderless
 from kosmic.gui.shared.widgets import (
-    Column, ResultsTable, SecondaryLabel, SettingsGroup,
+    Column, ResultsTable, SecondaryLabel,
 )
 
 
 _DEFAULT_STATUS = (
     "Run a normal consensus first; then click Run LOO. Each fold "
     "rebuilds the consensus on K-1 studies and tests whether the "
-    "held-out study independently calls those genes. With CC perm "
-    "calibration this can take K x your normal run time.")
+    "held-out study independently calls those genes. Each fold uses "
+    "the methods' analytical p-values.")
 
 _DEFAULT_GENE_PROMPT = (
     "Click a fold above to see its per-gene replication.")
 
-_DEFAULT_BENCH_STATUS = (
-    "Click 'Benchmark Methods' above to compare the consensus "
-    "against each single constituent method on the same K folds.")
-
-# Order of base methods used in the States column. Must match
-# _BASE_METHOD_KEYS in kosmic.meta_analysis.consensus_loo.
-_BENCHMARK_BASE_METHODS = ('dl', 'sumrank', 'gwop')
-
-_BENCHMARK_LEVELS = [
-    ('current',
-     "Chosen methods only (each alone + their consensus, ~5 min)",
-     "Tests just the methods you've ticked above, plus the "
-     "consensus of all of them. Fastest option."),
-    ('quick',
-     "Quick combinatorial (~10 configs, ~10 min)",
-     "All method singles (both Top50 states each) + all "
-     "multi-method subsets at your current Top50 settings. "
-     "Good first pass for 3 methods."),
-    ('full',
-     "Full combinatorial (26 configs, ~26 min)",
-     "Each method has 3 states: Off / On (all studies) / "
-     "On (Top 50%). 3^3 - 1 = 26 non-empty configs for the "
-     "3 methods. The principled answer for 'which "
-     "configuration is best'."),
-    ('exhaustive',
-     "Exhaustive (63 configs, ~1 hour)",
-     "Treats each method+Top50 variant as independent; "
-     "allows combinations like DL_AllStudies + DL_Top50 in "
-     "the same consensus. 2^6 - 1 = 63. Most thorough."),
-]
-
-
 class LOOTab(QWidget):
     """LOO Validation tab UI + per-fold drill-down."""
 
-    benchmark_clicked = pyqtSignal(str)   # level
     characterise_clicked = pyqtSignal()
 
     def __init__(
@@ -101,26 +66,6 @@ class LOOTab(QWidget):
             "direction failures. Opens a dialog with the comparison.")
         self.characterise_btn.clicked.connect(self.characterise_clicked.emit)
         top.addWidget(self.characterise_btn)
-
-        self.benchmark_btn = QToolButton()
-        self.benchmark_btn.setText("Benchmark Methods ▼")
-        self.benchmark_btn.setPopupMode(
-            QToolButton.ToolButtonPopupMode.InstantPopup)
-        self.benchmark_btn.setToolTip(
-            "Compare LOO replication across method configurations. "
-            "Choose a sweep depth from the dropdown. All sweeps use "
-            "analytical calibration (CC perm x N configs would take "
-            "many hours).")
-        bench_menu = QMenu(self.benchmark_btn)
-        for level, label, tip in _BENCHMARK_LEVELS:
-            act = QAction(label, self.benchmark_btn)
-            act.setToolTip(tip)
-            act.triggered.connect(
-                lambda _checked=False, lv=level:
-                    self.benchmark_clicked.emit(lv))
-            bench_menu.addAction(act)
-        self.benchmark_btn.setMenu(bench_menu)
-        top.addWidget(self.benchmark_btn)
 
         lay.addLayout(top)
 
@@ -169,30 +114,6 @@ class LOOTab(QWidget):
         splitter.setSizes([300, 400])
         lay.addWidget(splitter, stretch=1)
 
-        # Method benchmark section.
-        self.bench_box = SettingsGroup(
-            "Method Benchmark (held-out replication per method)")
-        self.bench_box.setToolTip(
-            "Click 'Benchmark Methods' above to run LOO separately "
-            "for each single-method configuration and compare against "
-            "the full consensus. Tests whether the consensus actually "
-            "improves reproducibility over its parts.")
-        bench_lay = borderless(QVBoxLayout)
-        self.bench_box.add_layout(bench_lay)
-        self.benchmark_status = SecondaryLabel(_DEFAULT_BENCH_STATUS)
-        self.benchmark_status.setWordWrap(True)
-        self.benchmark_status.setTextInteractionFlags(_selectable)
-        bench_lay.addWidget(self.benchmark_status)
-
-        self.benchmark_table = ResultsTable()
-        self.benchmark_table.setSelectionBehavior(
-            QAbstractItemView.SelectionBehavior.SelectRows)
-        self.benchmark_table.setSortingEnabled(True)
-        self.benchmark_table.setAlternatingRowColors(True)
-        self.benchmark_table.setMaximumHeight(200)
-        bench_lay.addWidget(self.benchmark_table)
-        lay.addWidget(self.bench_box)
-
     # -- public API ----------------------------------------------------
 
     @property
@@ -211,9 +132,6 @@ class LOOTab(QWidget):
     def set_headline(self, text: str) -> None:
         self.headline_label.setText(text)
 
-    def set_benchmark_status(self, text: str) -> None:
-        self.benchmark_status.setText(text)
-
     def clear(self) -> None:
         """Reset everything to the empty state (called on dataset reload)."""
         self._result = None
@@ -221,12 +139,9 @@ class LOOTab(QWidget):
         self.fold_table.setColumnCount(0)
         self.gene_table.setRowCount(0)
         self.gene_table.setColumnCount(0)
-        self.benchmark_table.setRowCount(0)
-        self.benchmark_table.setColumnCount(0)
         self.set_status(_DEFAULT_STATUS)
         self.set_headline("")
         self.gene_label.setText(_DEFAULT_GENE_PROMPT)
-        self.set_benchmark_status(_DEFAULT_BENCH_STATUS)
 
     def populate(self, result: dict) -> None:
         """Render the LOO result into the headline + per-fold table."""
@@ -237,76 +152,6 @@ class LOOTab(QWidget):
         mode_label = REPLICATION_LABELS.get(
             result['replication_mode'], result['replication_mode'])
         is_hypothesis = self._mode_getter() == 'hypothesis'
-
-        # -- Per-method top-N fair-comparison summary (discovery only).
-        tn_summary = result.get('top_n_per_method', {})
-        tn_size = result.get('top_n', 1000)
-        tn_lines = ""
-        if tn_summary and not is_hypothesis:
-            tn_parts = []
-            for mkey, stats in tn_summary.items():
-                auc_z = stats.get('mean_auc_sum_of_z', float('nan'))
-                auc_u = stats.get('mean_auc_ucell', float('nan'))
-                auc_suffix = ""
-                # Only show AUC if it was computed (pseudobulk available).
-                # 'x == x' filters NaN without importing numpy.
-                if auc_z == auc_z or auc_u == auc_u:
-                    parts = []
-                    if auc_z == auc_z:
-                        parts.append(f"AUCz {auc_z:.2f}")
-                    if auc_u == auc_u:
-                        parts.append(f"AUCu {auc_u:.2f}")
-                    auc_suffix = f", {' / '.join(parts)}"
-                tn_parts.append(
-                    f"{mkey}: {stats['mean_replication_pct']:.1f}% "
-                    f"(wd {stats['mean_wrong_dir_pct']:.1f}%{auc_suffix})"
-                )
-            tn_lines = (
-                f"\nPer-method top-{tn_size} (fair comparison, fixed gene-set "
-                f"size):  " + "  |  ".join(tn_parts)
-            )
-
-        # -- Consensus-level AUC line.
-        auc_line = ""
-        avg_auc_z = result.get('avg_auc_sum_of_z', float('nan'))
-        avg_auc_u = result.get('avg_auc_ucell', float('nan'))
-        if avg_auc_z == avg_auc_z or avg_auc_u == avg_auc_u:
-            parts = []
-            if avg_auc_z == avg_auc_z:
-                parts.append(
-                    f"AUC (sum-of-signed-z): {avg_auc_z:.3f} "
-                    f"(range {result['min_auc_sum_of_z']:.3f}-"
-                    f"{result['max_auc_sum_of_z']:.3f})"
-                )
-            if avg_auc_u == avg_auc_u:
-                parts.append(
-                    f"AUC (UCell-rank): {avg_auc_u:.3f} "
-                    f"(range {result['min_auc_ucell']:.3f}-"
-                    f"{result['max_auc_ucell']:.3f})"
-                )
-            auc_line = (
-                "\nHeld-out case/control prediction on the consensus gene "
-                "list:  " + "  |  ".join(parts))
-
-        # -- Per-method SOLO meta-discovery counts.
-        solo_sum = result.get('solo_per_method', {})
-        solo_line = ""
-        if solo_sum and not is_hypothesis:
-            parts = []
-            for mkey, s in solo_sum.items():
-                n_meta = s.get('mean_n_meta_discovered', 0.0)
-                n_total = s.get('mean_n_total', 0.0)
-                meta_dir = s.get('mean_meta_direction_pct', 0.0)
-                if n_meta >= 0.5:
-                    parts.append(
-                        f"{mkey}: {n_meta:.0f}/{n_total:.0f} meta "
-                        f"(dir {meta_dir:.1f}%)"
-                    )
-                else:
-                    parts.append(f"{mkey}: 0/{n_total:.0f} meta")
-            solo_line = (
-                "\nPer-method SOLO meta-discoveries (FDR<0.05 standalone, "
-                "not intersection):  " + "  |  ".join(parts))
 
         # -- Meta-discovered vs obvious partition.
         part_obvious = result.get('partition_obvious', {})
@@ -362,7 +207,7 @@ class LOOTab(QWidget):
             f"{result['max_replication_pct_direction']:.1f}%)\n"
             f"Drill-down (per-gene) reasons reflect the selected primary "
             f"mode: {mode_label}"
-            + auc_line + solo_line + tn_lines + part_line + by_n_line)
+            + part_line + by_n_line)
 
         # -- Per-fold table.
         n_methods = self._n_methods_getter()
@@ -404,33 +249,6 @@ class LOOTab(QWidget):
                    "when individual studies are underpowered."),
         ]
 
-        # Append AUC columns if any fold computed them.
-        any_auc_z = any(
-            (f.get('auc_consensus') or {}).get('auc_sum_of_z', float('nan'))
-            == (f.get('auc_consensus') or {}).get('auc_sum_of_z', float('nan'))
-            for f in result['folds'])
-        any_auc_u = any(
-            (f.get('auc_consensus') or {}).get('auc_ucell', float('nan'))
-            == (f.get('auc_consensus') or {}).get('auc_ucell', float('nan'))
-            for f in result['folds'])
-        if any_auc_z:
-            cols.append(Column('AUC (z)', '_auc_z', '.3f',
-                "Held-out case/control AUC using sum-of-signed-z module "
-                "score on the consensus gene list. Higher = consensus "
-                "genes distinguish disease from control in the held-out "
-                "study. AUC < 0.5 = inverse predictor (sign-flip pathology)."))
-        if any_auc_u:
-            cols.append(Column('AUC (UCell)', '_auc_u', '.3f',
-                "Held-out case/control AUC using rank-based UCell-style "
-                "module score. Provided for direct parity with SumRank "
-                "paper's validation. Non-parametric, ignores effect "
-                "magnitude."))
-
-        # Flatten fold dicts to a DataFrame so the widget can iterate.
-        for f in result['folds']:
-            au = f.get('auc_consensus') or {}
-            f['_auc_z'] = au.get('auc_sum_of_z', float('nan'))
-            f['_auc_u'] = au.get('auc_ucell', float('nan'))
         folds_df = pd.DataFrame(result['folds'])
 
         def _decorate(item, row, col_i):
@@ -439,74 +257,12 @@ class LOOTab(QWidget):
             if col_i == 0 and 'fold_index' in row.index:
                 item.setData(Qt.ItemDataRole.UserRole + 1,
                              int(row['fold_index']))
-            # AUC cols carry '-' for missing instead of the default 'N/A'
-            # (folds without pseudobulk can't compute AUC).
-            if cols[col_i].key in ('_auc_z', '_auc_u') \
-                    and item.text() == 'N/A':
-                item.setText('-')
 
         self.fold_table.set_schema(cols)
         self.fold_table.set_data(folds_df, decorate=_decorate)
         # Auto-select the first row to populate the drill-down.
         if self.fold_table.rowCount() > 0:
             self.fold_table.selectRow(0)
-
-    def populate_benchmark(self, results: list) -> None:
-        """
-        Render the per-config comparison table: one row per method
-        configuration, columns for each replication mode's avg / range
-        and the consensus gene count.
-        """
-
-        def _format_states(states):
-            if not states:
-                return ''
-            return ' / '.join(
-                states.get(b, '-') for b in _BENCHMARK_BASE_METHODS)
-
-        rows_data = []
-        for r in results:
-            lr = r['loo_result']
-            n_folds = max(1, len(lr['folds']))
-            avg_n = sum(f['consensus_size'] for f in lr['folds']) / n_folds
-            rows_data.append({
-                'config_label': r['config_label'],
-                'n_methods':    r.get('n_methods', len(r.get('method_keys', []))),
-                'states_str':   _format_states(r.get('states')),
-                'avg_genes':    avg_n,
-                'strict_avg':   lr['avg_replication_pct_strict'],
-                'strict_range': (
-                    f"{lr['min_replication_pct_strict']:.0f}-"
-                    f"{lr['max_replication_pct_strict']:.0f}%"),
-                'loose_avg':    lr['avg_replication_pct_loose'],
-                'direction_avg': lr['avg_replication_pct_direction'],
-            })
-
-        self.benchmark_table.set_schema([
-            Column('Config',          'config_label',  's',
-                   "Method configuration tested in this row."),
-            Column('N',               'n_methods',     'd',
-                   "Number of methods in this configuration."),
-            Column('States',          'states_str',    's',
-                   "Per-method state: '-' (off), 'all' (all-studies), "
-                   "'top50'. Order: DL / SumRank / gwOP."),
-            Column('Avg #genes',      'avg_genes',     'd',
-                   "Mean consensus size (genes passing FDR < 0.05) "
-                   "across the K folds."),
-            Column('Strict avg %',    'strict_avg',    '.1f',
-                   "Mean held-out replication under STRICT mode "
-                   "(held-out FDR<0.05 + same direction). Testable "
-                   "denominator excludes missing genes."),
-            Column('Strict range',    'strict_range',  's',
-                   "min-max across the K folds under strict mode."),
-            Column('Loose avg %',     'loose_avg',     '.1f',
-                   "Mean held-out replication under LOOSE mode "
-                   "(held-out p<0.05 + same direction)."),
-            Column('Direction avg %', 'direction_avg', '.1f',
-                   "Mean held-out replication under DIRECTION-ONLY mode "
-                   "(same sign of log2FC, no p-value test)."),
-        ])
-        self.benchmark_table.set_data(pd.DataFrame(rows_data))
 
     # -- internal: drill-down ------------------------------------------
 

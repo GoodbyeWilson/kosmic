@@ -43,7 +43,7 @@ from kosmic.numerical import bh_fdr  # noqa: E402
 
 ROOT = Path(os.environ.get("KOSMIC_DCM_PROJECT", "D:/!!_KOSMICDATA2/New_QC_DecontX"))
 STUDIES = ["Chaffin", "Guo", "Koenig", "Reichart", "Youness"]
-METHODS = ["dl", "reml", "sumrank", "sumrank_top50", "gwop", "fisher", "stouffer"]
+METHODS = ["reml", "sumrank", "sumrank_top50", "stouffer"]
 MIN_STUDIES = 3
 
 

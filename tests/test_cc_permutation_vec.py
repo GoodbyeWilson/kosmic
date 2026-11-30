@@ -62,9 +62,8 @@ def _run(studies, observed, engine, n_perms, resume_dir=None, **kw):
 
 
 def test_the_engine_has_its_own_name():
-    assert cc.normalise_de_method('deseq2_vec') == 'deseq2_vec'
+    assert cc.CC_ENGINE_VEC == 'deseq2_vec'
     assert cc.CC_ENGINE_VEC in cc._REFIT_ENGINES and cc.CC_ENGINE_EXACT in cc._REFIT_ENGINES
-    assert cc.CC_ENGINE_FAST not in cc._REFIT_ENGINES
 
 
 def test_a_vectorised_permuted_fit_equals_the_exact_permuted_fit(studies):
@@ -86,7 +85,7 @@ def test_a_vectorised_run_gives_the_exact_runs_null(studies, observed, tmp_path)
     out, msgs = _run(studies, observed, 'deseq2_vec', 3, resume_dir=tmp_path / 'vec')
     info = out['reml'].attrs['cc_permutation']
     assert info['engine'] == 'deseq2_vec' and info['stratified'] is True
-    assert info['approximation'] is False and info['failed_study_fits'] == 0
+    assert info['failed_study_fits'] == 0
     assert info['n_permutations'] == 3
     assert any('vectorised' in m for m in msgs)
     for i in range(3):

@@ -72,11 +72,27 @@ def test_page_name_matches_the_nav_label(app):
     assert ws._stack_page_name(ws.PAGE_VALIDATION) == "Validation"
 
 
-def test_existing_page_indices_are_unchanged(app):
-    """New pages were appended; saved projects reference the old ones."""
-    assert MetaAnalysisWorkspace.PAGE_SELECT == 0
-    assert MetaAnalysisWorkspace.PAGE_GENE_MA == 4
-    assert MetaAnalysisWorkspace.PAGE_METHODS_RES == 6
+def test_each_page_constant_indexes_its_page(app):
+    """The PAGE_* constants are stack indices (nothing saves them); each
+    must point at its page, and Consensus Overview's pages are gone."""
+    ws = MetaAnalysisWorkspace()
+    stack = ws._master_stack
+    assert stack.count() == 8
+    assert stack.widget(ws.PAGE_PATHWAY_MA) is ws._pw_ma_page
+    assert stack.widget(ws.PAGE_GENE_MA) is ws._gene_ma_page
+    assert stack.widget(ws.PAGE_ENRICHMENT) is ws._enrichment_page
+    assert stack.widget(ws.PAGE_VALIDATION) is ws._validation_page
+    assert stack.widget(ws.PAGE_METHODS) is ws._methods_page
+    assert not hasattr(ws, '_methods_comparison_page')
+    assert not hasattr(MetaAnalysisWorkspace, '_COMPARISON_MAP')
+
+
+def test_the_mode_chooser_offers_two_modes(app):
+    ws = MetaAnalysisWorkspace()
+    assert [o.key for o in ws._choose_mode_page._options] == ['hypothesis', 'exploratory']
+    # An unknown mode, such as the removed 'comparison', gets the first steps only.
+    assert (MetaAnalysisWorkspace.steps_for_mode('comparison')
+            == MetaAnalysisWorkspace.STEPS_INITIAL)
 
 
 # -- enrichment is the DE page, not a copy ----------------------------
@@ -230,7 +246,7 @@ def test_loo_guard_counts_pooled_studies_not_loaded_ones(app, meta_df):
     p = ValidationPage()
     p.set_studies([{"name": "S1", "df": meta_df},
                    {"name": "S2", "df": meta_df}])
-    p.set_run_context({"meta_df": meta_df, "method_keys": ["dl"],
+    p.set_run_context({"meta_df": meta_df, "method_keys": ["reml"],
                        "params": {"calibration": "analytical"},
                        "de_dfs": [meta_df] * 3,
                        "labels": ["S1", "S2", "S3"]})
@@ -248,9 +264,9 @@ def test_pooling_run_feeds_both_downstream_steps(app, meta_df):
     ws = MetaAnalysisWorkspace()
     g = ws._gene_ma_page
     g._meta_df = meta_df
-    g._method_keys = ["dl"]
+    g._method_keys = ["reml"]
     g._last_consensus_params = {"calibration": "analytical",
-                                "method_keys": ["dl"]}
+                                "method_keys": ["reml"]}
     g._last_consensus_de_dfs = [meta_df] * 3
     g._last_consensus_labels = ["S1", "S2", "S3"]
     ws._on_gene_ma_analysis_complete()

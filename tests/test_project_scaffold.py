@@ -127,7 +127,7 @@ def test_study_status_reflects_actual_files(tmp_path):
 
     (raw_data_dir(study) / "GSE12345_RAW.tar").write_bytes(b"x")
     (study / "processed_data" / "clustered.h5ad").write_bytes(b"x")
-    de_result_path(study, "GSE12345", "deseq2_fast").write_text("gene\n")
+    de_result_path(study, "GSE12345", "deseq2").write_text("gene\n")
     pseudobulk_path(study, "GSE12345").write_text("gene\n")
 
     assert study_status(study) == {

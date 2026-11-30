@@ -32,14 +32,6 @@ def test_reml_i2_matches_metafor_dat_bcg():
     assert r['heterogeneity_i2'] == pytest.approx(0.9222, abs=5e-5)
 
 
-def test_dl_i2_matches_metafor_dat_bcg():
-    """method='DL': tau² 0.3088, I² 92.12%, which for DL is (Q - df) / Q."""
-    from kosmic.meta_analysis.pooling.dl import dl_fast
-    r = dl_fast(_bcg_datasets(), min_studies=2).iloc[0]
-    assert r['tau_squared'] == pytest.approx(0.3088, abs=5e-5)
-    assert r['heterogeneity_i2'] == pytest.approx(0.9212, abs=5e-5)
-
-
 def test_reml_i2_zero_when_no_heterogeneity():
     from kosmic.meta_analysis.pooling.reml import reml_fast
     ds = [pd.DataFrame({'names': ['g'], 'logfoldchanges': [0.5], 'se': [0.2],

@@ -1,16 +1,12 @@
 # Choose Mode
 
-Discovery (genome-wide), hypothesis (pre-specified pathways), or Consensus Overview (the meta-analysis methods compared with each other).
+Discovery (genome-wide) or hypothesis (pre-specified pathways). To compare the meta-analysis methods with merged pseudobulk, use the [Methods Comparison](../comparison/index.md) workspace.
 
 ## Discovery mode
 
 *TODO.*
 
 ## Hypothesis mode
-
-*TODO.*
-
-## Consensus Overview
 
 *TODO.*
 

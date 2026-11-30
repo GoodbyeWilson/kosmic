@@ -4,9 +4,11 @@ Which pathways change in disease, tested with preranked GSEA.
 
 ## What it does
 
-Every tested gene is ranked by its test statistic: in the DE workspace DESeq2's Wald statistic, the log2 fold change divided by its standard error; in the meta-analysis Enrichment step the pooled z-statistic. For each gene set in the chosen library, preranked GSEA (Subramanian et al., *PNAS* 2005, as implemented by GSEApy) asks whether its genes gather towards the top of the ranking (up in disease) or the bottom (down), and gives a normalised enrichment score (NES), a p-value and an FDR. Every gene is used, so no significance cut-off is needed.
+Every tested gene is ranked by its test statistic: in the DE workspace DESeq2's Wald statistic, the log2 fold change divided by its standard error; in the meta-analysis Enrichment step a pooling method's z-statistic (see below). For each gene set in the chosen library, preranked GSEA (Subramanian et al., *PNAS* 2005, as implemented by GSEApy) asks whether its genes gather towards the top of the ranking (up in disease) or the bottom (down), and gives a normalised enrichment score (NES), a p-value and an FDR. Every gene is used, so no significance cut-off is needed.
 
 Ranking by the test statistic, rather than the fold change alone, is the usual choice for DESeq2 results: a gene measured with little precision, such as one with few counts, has a large standard error, so a noisy fold change does not carry it to either end of the ranking. A DE result saved by a version of KOSMIC that did not keep the test statistic cannot be ranked; run the DE again.
+
+In the meta-analysis Enrichment step, each pooling method gives its own z-statistic: REML's is the pooled log2 fold change divided by its standard error, Stouffer's is the combined Z, and SumRank's is its p-value expressed as a z, signed by direction. After a run with one method, the genes are ranked by that method's z. After a run with several, **Rank genes by** chooses which; each choice is a separate GSEA, saved under the run's name with the method added (`<run>_gsea_<method>_<library>.csv`). Vote counting gives a whole-number vote count, not a ranking, so it is not offered. The line under the settings names the ranking used.
 
 The page has three settings: the library, the gene-set size, and the FDR below which a set is called significant.
 

@@ -87,11 +87,93 @@ def test_a_result_without_the_statistic_is_not_ranked_by_something_else(app, mon
     assert page._run_btn.isEnabled()
 
 
-def test_the_meta_step_ranks_by_the_pooled_z(app):
+def test_the_meta_step_ranks_by_a_methods_z(app):
     from kosmic.gui.meta_analysis.pages.enrichment_step import MetaEnrichmentPage
     p = MetaEnrichmentPage()
     assert p._rank_by() == 'z_stat'
-    assert 'pooled z-statistic' in p._about.text()
+    assert 'Rank genes by' in p._about.text()
+
+
+def _tables():
+    """A consensus run's merged table (REML's z) and each method's own."""
+    z = {'reml': [1.0, -6.0, 4.0], 'sumrank': [5.0, -2.0, 0.5],
+         'stouffer': [2.0, -3.0, 3.5], 'vote_count': [1, -3, 2]}
+    dfs = {k: DE.assign(z_stat=v) for k, v in z.items()}
+    return dfs['reml'], dfs
+
+
+def test_a_single_method_run_names_its_ranking_and_keeps_its_file_name(app, monkeypatch, tmp_path):
+    from kosmic.gui.meta_analysis.pages.enrichment_step import MetaEnrichmentPage
+    seen = _capture(monkeypatch)
+    merged, dfs = _tables()
+    p = MetaEnrichmentPage()
+    p.set_project_folder(tmp_path, selection='decontX_counts/Cardiomyocyte')
+    p.set_meta_results(dfs['stouffer'], run_stem='consensus_stouffer_analytical',
+                       method_dfs={'stouffer': dfs['stouffer']}, method_keys=['stouffer'])
+    assert p._rank_combo.isHidden()
+    assert p._ranking_label.text().startswith("Ranked by Stouffer's combined Z.")
+    p._run_gsea()
+    assert seen['rank'] == {'A': 2.0, 'B': -3.0, 'C': 3.5}
+    assert p._gsea_results_path().name == 'consensus_stouffer_analytical_gsea_MSigDB_Hallmark_2026.2_Hs.csv'
+    assert p._enrichment_params()['rank_method'] == 'stouffer'
+
+
+def test_a_consensus_run_lets_you_pick_the_ranking(app, monkeypatch, tmp_path):
+    from kosmic.gui.meta_analysis.pages.enrichment_step import MetaEnrichmentPage
+    seen = _capture(monkeypatch)
+    merged, dfs = _tables()
+    keys = ['sumrank', 'stouffer', 'reml', 'vote_count']
+    p = MetaEnrichmentPage()
+    p.set_project_folder(tmp_path, selection='decontX_counts/Cardiomyocyte')
+    stem = 'consensus_sumrank_stouffer_reml_vote_count_analytical'
+    p.set_meta_results(merged, run_stem=stem, method_dfs=dfs, method_keys=keys)
+    # REML first, then the run's order; vote counting is not offered.
+    combo = [p._rank_combo.itemData(i) for i in range(p._rank_combo.count())]
+    assert combo == ['reml', 'sumrank', 'stouffer']
+    assert not p._rank_combo.isHidden()
+    assert "REML's pooled z" in p._ranking_label.text()
+
+    p._rank_combo.setCurrentIndex(combo.index('sumrank'))
+    assert "SumRank's z" in p._ranking_label.text()
+    p._run_gsea()
+    assert seen['rank'] == {'A': 5.0, 'B': -2.0, 'C': 0.5}
+    assert p._gsea_results_path().name == f'{stem}_gsea_sumrank_MSigDB_Hallmark_2026.2_Hs.csv'
+    assert p._enrichment_params()['rank_method'] == 'sumrank'
+
+
+def test_the_merged_table_stands_in_for_the_base_methods_own(app, monkeypatch):
+    from kosmic.gui.meta_analysis.pages.enrichment_step import MetaEnrichmentPage
+    seen = _capture(monkeypatch)
+    merged, _ = _tables()
+    p = MetaEnrichmentPage()
+    p.set_meta_results(merged, run_stem='consensus_reml_analytical',
+                       method_dfs=None, method_keys=['reml'])
+    p._run_gsea()
+    assert seen['rank'] == {'A': 1.0, 'B': -6.0, 'C': 4.0}
+
+
+def test_a_vote_counting_run_is_not_ranked(app, monkeypatch):
+    from kosmic.gui.meta_analysis.pages.enrichment_step import MetaEnrichmentPage
+    seen = _capture(monkeypatch)
+    _, dfs = _tables()
+    p = MetaEnrichmentPage()
+    p.set_meta_results(dfs['vote_count'], run_stem='consensus_vote_count_analytical',
+                       method_dfs={'vote_count': dfs['vote_count']},
+                       method_keys=['vote_count'])
+    assert 'Vote counting' in p._ranking_label.text()
+    p._run_gsea()
+    assert 'rank' not in seen
+
+
+def test_the_run_context_hands_over_each_methods_table(app):
+    from kosmic.gui.meta_analysis.pages.gene_ma_page import GeneMAPage
+    page = GeneMAPage()
+    ctx = page.get_run_context()
+    assert ctx['run_method_keys'] is None and ctx['method_dfs'] is None
+    merged, dfs = _tables()
+    page._meta_df, page._method_keys, page._method_dfs = merged, ['reml', 'sumrank'], dfs
+    ctx = page.get_run_context()
+    assert ctx['run_method_keys'] == ['reml', 'sumrank'] and ctx['method_dfs'] is dfs
 
 
 def test_the_meta_step_saves_gsea_under_the_run_it_ranked(app, tmp_path):

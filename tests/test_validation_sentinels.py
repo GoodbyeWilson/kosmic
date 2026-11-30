@@ -61,7 +61,7 @@ def test_loo_replicates_planted_signal(three_studies_with_planted_signal):
     must still call it consensus-replicated in the remaining 2.
     Conversely, a null gene must not replicate."""
     params = {
-        'method_keys': ['dl'],
+        'method_keys': ['reml'],
         'calibration': 'analytical',
         'min_studies': 2,
     }

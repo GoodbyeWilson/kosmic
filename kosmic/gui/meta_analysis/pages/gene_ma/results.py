@@ -56,8 +56,9 @@ class ResultsTab(QWidget):
         self.conflict_only_cb.setToolTip(
             "Genes that are significant (study FDR < 0.05) with a positive "
             "log2FC in at least one study and a negative log2FC in "
-            "another. P-value methods such as Fisher's can call these "
-            "genes significant because they do not use the sign.")
+            "another. SumRank over the best share of studies can call "
+            "these genes significant because the studies it leaves out "
+            "do not count.")
         self.conflict_only_cb.toggled.connect(self._apply_filter)
         self.conflict_only_cb.setEnabled(False)
         lay.addWidget(self.conflict_only_cb)

@@ -77,11 +77,6 @@ def test_the_permutation_gets_the_gene_set_and_the_refilter_choice(page):
         'cc_gene_universe': ["C11orf58", "NPPA", "TTN"], 'cc_refilter': False}
 
 
-def test_an_engine_that_does_not_refit_keeps_refiltering(page):
-    page._cc_refilter_check.setChecked(True)
-    assert page._cc_gene_set_params('cc_perm', 'deseq2_fast')['cc_refilter'] is True
-
-
 def test_inconsistently_merged_genes_are_left_out_and_unchecked_studies_named(page, tmp_path):
     import anndata as ad
     import numpy as np

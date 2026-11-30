@@ -3,8 +3,8 @@
 # Two functions:
 #   'get_analytical_pool_fn(key, min_studies)' returns a callable that
 #   runs one pooling method. Used by both single-method and consensus
-#   gene-level MA ('gene_ma_page'), pathway MA ('pathway_ma_page'),
-#   the Consensus Overview mode ('methods_comparison_page'), and LOO validation.
+#   gene-level MA ('gene_ma_page'), pathway MA ('pathway_ma_page') and
+#   LOO validation.
 #   Every result carries the per-study direction columns added by
 #   'kosmic.meta_analysis.direction.annotate_direction' (n_up, n_down,
 #   direction_conflict), whichever method produced it.
@@ -14,12 +14,14 @@
 #   Only used in consensus mode.
 #
 #   'describe_pooling_method(key, n_studies)' states in words what a key
-#   runs, for the methods text; 'hksj_smallest_p(n_studies)' is the
-#   smallest p-value the HKSJ t-test can give with that many studies.
+#   runs, for the methods text.
+#
+# The methods: REML random effects ('reml'), SumRank ('sumrank', or
+# 'sumrank_top<NN>' for each gene's best NN% of studies), Stouffer's Z
+# ('stouffer') and vote counting ('vote_count').
 
 from __future__ import annotations
 
-import math
 import re
 from typing import Callable, Dict, List, Optional
 
@@ -33,13 +35,9 @@ import pandas as pd
 RULE_METHODS = {'vote_count': 'vote_pass'}
 
 _METHOD_NAMES = {
-    'dl': 'DerSimonian-Laird random effects',
     'reml': 'REML random effects',
     'sumrank': 'SumRank',
-    'gwop': 'gwOP',
-    'fisher': "Fisher's method",
     'stouffer': "Stouffer's Z",
-    'stouffer_weighted': "weighted Stouffer's Z",
     'vote_count': 'vote counting',
 }
 
@@ -65,10 +63,8 @@ def sumrank_key(percent: int) -> str:
 def describe_pooling_method(key: str, n_studies: Optional[int] = None) -> str:
     """The pooling a key runs, in words, for the methods text.
 
-    The Top 50% modifier does different things by method: SumRank sums
-    each gene's best ceil(k/2) study ranks and tests that sum against the
-    top-r null; DL and REML pool each gene's ceil(k/2) most precise
-    studies (smallest standard error, at least 2).
+    SumRank over each gene's best share of studies sums its best r study
+    ranks, r = ceil(k x share), and tests that sum against the top-r null.
     """
     prop = sumrank_proportion(key)
     if prop is not None and prop < 1.0:
@@ -78,35 +74,7 @@ def describe_pooling_method(key: str, n_studies: Optional[int] = None) -> str:
              if n_studies else "")
         return (f"SumRank over the best {pct}% of each gene's study ranks "
                 f"(top-r sum{r})")
-    hksj = key.endswith('_hksj')
-    base = key.removesuffix('_hksj')
-    top50 = base.endswith('_top50')
-    base = base.removesuffix('_top50')
-    text = _METHOD_NAMES.get(base, base)
-    if top50 and base == 'sumrank':
-        r = (f", r = {math.ceil(n_studies / 2)} of k = {n_studies}"
-             if n_studies else "")
-        text = f"SumRank over the best ceil(k/2) study ranks per gene (top-r sum{r})"
-    elif top50:
-        text += (" on the ceil(k/2) most precise studies per gene "
-                 "(smallest standard error, at least 2)")
-    if hksj:
-        text += (" with the Hartung-Knapp-Sidik-Jonkman adjustment "
-                 "(t-test on k - 1 degrees of freedom)")
-    return text
-
-
-def hksj_smallest_p(n_studies: int, t_max: float = 20.0) -> float:
-    """Two-sided p-value of the HKSJ t-test at 't_max' with k - 1 df.
-
-    With few studies even the strongest gene cannot reach the p-value a
-    genome-wide FDR needs: at k = 5 a t of 20 gives p of about 4e-5,
-    while Benjamini-Hochberg over 11,000 genes needs about 4e-6.
-    """
-    from scipy.stats import t
-    if n_studies < 2:
-        return 1.0
-    return float(2 * t.sf(t_max, df=n_studies - 1))
+    return _METHOD_NAMES.get(key, key)
 
 
 def get_analytical_pool_fn(pooling_key: str,
@@ -114,39 +82,25 @@ def get_analytical_pool_fn(pooling_key: str,
                            min_votes: Optional[int] = None) -> Callable:
     """Return 'fn(datasets, min_studies=...)' for the given pooling key.
 
-    Keys must match the UI's method list (see METHOD_FAMILIES) plus the
-    Top50 / HKSJ modifier combinations exposed by the consensus sidebar.
+    Keys: 'reml', 'sumrank', 'sumrank_top<NN>' (NN from 1 to 99),
+    'stouffer', 'vote_count'.
     'min_votes' is the vote-counting threshold (default: every study).
     The returned table has the columns added by 'annotate_direction'.
     """
     from kosmic.meta_analysis.direction import annotate_direction
-    from kosmic.meta_analysis.pooling.dl import dl_fast
     from kosmic.meta_analysis.pooling.reml import reml_fast
     from kosmic.meta_analysis.pooling.sumrank import sumrank_fast
-    from kosmic.meta_analysis.pooling.fisher import fisher_fast
     from kosmic.meta_analysis.pooling.stouffer import stouffer_fast
-    from kosmic.meta_analysis.pooling.gwop import gwop_fast
     from kosmic.meta_analysis.pooling.vote_count import vote_count_fast
 
     _ms = min_studies
     # Each lambda accepts an optional min_studies override; defaults to
     # the value captured when the dispatcher was constructed.
     dispatch = {
-        'dl':               lambda ds, min_studies=_ms: dl_fast(ds, min_studies=min_studies),
-        'dl_top50':         lambda ds, min_studies=_ms: dl_fast(ds, min_studies=min_studies, proportion_top=0.5),
-        'dl_hksj':          lambda ds, min_studies=_ms: dl_fast(ds, min_studies=min_studies, hksj=True),
-        'dl_top50_hksj':    lambda ds, min_studies=_ms: dl_fast(ds, min_studies=min_studies, proportion_top=0.5, hksj=True),
-        'reml':             lambda ds, min_studies=_ms: reml_fast(ds, min_studies=min_studies),
-        'reml_top50':       lambda ds, min_studies=_ms: reml_fast(ds, min_studies=min_studies, proportion_top=0.5),
-        'reml_hksj':        lambda ds, min_studies=_ms: reml_fast(ds, min_studies=min_studies, hksj=True),
-        'reml_top50_hksj':  lambda ds, min_studies=_ms: reml_fast(ds, min_studies=min_studies, proportion_top=0.5, hksj=True),
-        'sumrank':          lambda ds, min_studies=_ms: sumrank_fast(ds, min_studies=min_studies),
-        'sumrank_top50':    lambda ds, min_studies=_ms: sumrank_fast(ds, min_studies=min_studies, proportion_top=0.5),
-        'gwop':             lambda ds, min_studies=_ms: gwop_fast(ds, min_studies=min_studies),
-        'fisher':           lambda ds, min_studies=_ms: fisher_fast(ds, min_studies=min_studies),
-        'stouffer':         lambda ds, min_studies=_ms: stouffer_fast(ds, min_studies=min_studies),
-        'stouffer_weighted': lambda ds, min_studies=_ms: stouffer_fast(ds, min_studies=min_studies, weighted=True),
-        'vote_count':       lambda ds, min_studies=_ms: vote_count_fast(ds, min_studies=min_studies, min_votes=min_votes),
+        'reml':       lambda ds, min_studies=_ms: reml_fast(ds, min_studies=min_studies),
+        'sumrank':    lambda ds, min_studies=_ms: sumrank_fast(ds, min_studies=min_studies),
+        'stouffer':   lambda ds, min_studies=_ms: stouffer_fast(ds, min_studies=min_studies),
+        'vote_count': lambda ds, min_studies=_ms: vote_count_fast(ds, min_studies=min_studies, min_votes=min_votes),
     }
     prop = sumrank_proportion(pooling_key)
     if pooling_key not in dispatch and prop is not None:
@@ -176,9 +130,9 @@ def merge_consensus_methods(method_keys: List[str],
 
     The base method's columns (logfoldchanges, ci_lower, ci_upper,
     heterogeneity_i2, n_studies, etc.) are preserved on the merged
-    output. The base method is the first 'dl'-prefixed key if any
-    (DerSimonian-Laird and its HKSJ variants populate the standard
-    effect-size columns); otherwise the first key in 'method_keys'.
+    output. The base method is 'reml' when it is among the keys (it
+    populates the standard effect-size columns); otherwise the first key
+    in 'method_keys'.
 
     Parameters
     ----------
@@ -220,11 +174,7 @@ def merge_consensus_methods(method_keys: List[str],
                 f"len={len(mdf)}). Check the pooling function for "
                 f"this method.")
 
-    base_key = method_keys[0]
-    for k in method_keys:
-        if k.startswith('dl'):
-            base_key = k
-            break
+    base_key = 'reml' if 'reml' in method_keys else method_keys[0]
 
     base_df = method_dfs[base_key].set_index('names')
     consensus = base_df.copy()

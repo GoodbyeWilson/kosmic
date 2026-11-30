@@ -207,7 +207,6 @@ def test_methods_is_the_last_step_of_both_modes(app):
 @pytest.mark.parametrize("mode,attr", [
     ("exploratory", "_EXPLORATORY_MAP"),
     ("hypothesis", "_HYPOTHESIS_MAP"),
-    ("comparison", "_COMPARISON_MAP"),
 ])
 def test_step_list_and_page_map_stay_in_step(app, mode, attr):
     from kosmic.gui.meta_analysis.workspace import MetaAnalysisWorkspace

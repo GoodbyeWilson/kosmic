@@ -17,29 +17,22 @@ any departure from it is either removed or shown to the user and documented.
 | d26f396 (#117) | The Enrichment page runs preranked GSEA only (library, gene-set size, FDR threshold). Over-representation analysis is removed from it, which settles its background problem (it counted genes DESeq2 never tested); so are the log2FC ranking choice and the detection filter that recomputed the FDR after DE. |
 | f4192f2 (#118) | (Workflow fixes; no method changes.) |
 | 5a0bdba (#119) | Pathway DE scores each donor with DESeq2-normalised log2 expression averaged over the pathway's genes and compares groups with Welch's t-test; the seven other scores (VST, z-scored VST, CPM and four per-cell scores chosen by Shapiro / Levene pre-tests, which wrote Cohen's d as log2FC) are removed, settling item 7. Size factors (`deseq2_fast._compute_size_factors`, used by the pathway scores, the plots' normalised counts and the fast permutation engine) are now pydeseq2's own median-of-ratios; the hand-written version treated zeros as missing and fell back to total counts. The pathway plot no longer draws mean expression for a pathway it could not score. The pathway GSEA ranks by the Wald statistic with 15-500 genes per set and lists the pathways it could not test, settling item 11. |
-| (with this) | Pathway meta-analysis pools each study's Pathway DE effects (per-donor score, Welch) with REML / DL, and only tables made with that score and test (recorded beside each table); 'DESeq2 + VIF' (fixed rho 0.1, silent fallback to Welch) and the unused helpers that put p = 0.5 in place of an unusable p-value are removed, settling item 2. |
+| #120 | Pathway meta-analysis pools each study's Pathway DE effects (per-donor score, Welch) by REML, and only tables made with that score and test (recorded beside each table); 'DESeq2 + VIF' (fixed rho 0.1, silent fallback to Welch) and the unused helpers that put p = 0.5 in place of an unusable p-value are removed, settling item 2. |
+| #121 and after (2026-11-27) | The meta-analysis has four methods: REML, SumRank (with its best-N%-of-studies setting), Stouffer and vote counting. DerSimonian-Laird, Fisher, gwOP, rOP, wOP, the sign test, HKSJ and the effect-size Top 50% are removed from the code (REML keeps the method-of-moments tau² only as its starting value). CC permutation has the exact and the vectorised engines only; the approximate (fixed-dispersion) engine and the Welch engines are removed, and an unknown engine is refused. Leave-one-study-out uses analytical p-values. Settles items 3 (HKSJ removed), 4 (gwOP removed), 6 (fast and Welch permutation engines removed) and 12 (the DESeq2 engine's Welch fallback removed with them). |
 
 ## Still to fix (Kirk to decide how)
 
-Rule: no substitution. Where a method cannot be computed, KOSMIC stops with a clear message or leaves the value blank; it never falls back to another method or a made-up value. Items 9 and 12 contain such fallbacks, to be removed.
+Rule: no substitution. Where a method cannot be computed, KOSMIC stops with a clear message or leaves the value blank; it never falls back to another method or a made-up value. Item 9 contains such a fallback, to be removed.
 
 None of these is used in the DCM paper.
 
 | # | Area | Where | Problem | Textbook version |
 |---|---|---|---|---|
-| 3 | HKSJ option | `kosmic/meta_analysis/pooling/pooling_core.py:256` | Truncates q at 1, which is metafor's `test="adhoc"`, while the code and labels say `knha`. | Either plain HKSJ (`knha`), or keep the truncation and call it the ad hoc variant (Knapp & Hartung 2003). |
-| 4 | gwOP | `kosmic/meta_analysis/pooling/gwop.py:61-165` | The per-gene weights cancel out. The null CDF lookup grid (10,001 points, clipped at 1e-15) makes the strongest p-values about 10^17 times too small. The permutation engine's gwOP differs from the analytical one. | Li & Tseng 2011 adaptively weighted / ordered p as published, with an exact or permutation null. |
-| 6 | Fast and Welch permutation engines | `kosmic/meta_analysis/cc_permutation.py` | Donors marked "exclude" are shuffled into the comparison (the exact engine leaves them out). | Permute disease / control labels among included donors only. |
 | 9 | Imported tables | `methods_page.py:981-985`, `enrichment_step.py:53`, `reproducibility.py:49` | Missing raw p-values silently fall back to adjusted ones. edgeR (`PValue`, `FDR`, `logFC`) and limma (`P.Value`, `adj.P.Val`) column names are not recognised. | Map the column names; refuse a table with no raw p. |
 | 10 | Consensus FDR scope | `kosmic/meta_analysis/pooling_dispatch.py:213-222` | Each method's consensus FDR is computed over the first method's genes; genes the method did not test count as p = 1. (The Methods Comparison has its own FDR over the genes each method tested, and is what the paper uses.) | BH over the genes each method tested. |
-| 12 | Permutation calibration, DESeq2 engine | `kosmic/meta_analysis/cc_permutation.py` (around 1517) | When a permutation's PyDESeq2 fit fails it silently falls back to a Welch t-test on log-CPM, so the null can mix two different tests. Check before the paper's supplement calibration. | Skip and count the failed permutation, or stop; never substitute another test. |
 | 13 | pandas 3 deprecations | across `kosmic/` (`inplace=`, `mode.chained_assignment`) | Work today but are removed in pandas 4; the test suite shows about 3,000 warnings under pandas 3.1. | Replace before pandas 4. |
 
 ## Meanwhile in the app
 
-- Pathway meta-analysis: "DESeq2 + VIF (KOSMIC's own, under review)", no longer
-  "recommended"; the tooltip gives the fixed correlation of 0.1.
-- HKSJ: the tooltip says it is the ad hoc (truncated) variant.
-- Empirical Bayes moderation (t-test): the tooltip says it is not limma's.
-- gwOP: not relabelled (its label is also its lookup key in the method
-  registry); covered by this list.
+- (Pathway DE + VIF, HKSJ, the t-test's empirical Bayes moderation and gwOP,
+  listed here before, are removed from the app.)

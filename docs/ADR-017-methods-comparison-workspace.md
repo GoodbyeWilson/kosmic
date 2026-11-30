@@ -216,6 +216,12 @@ new workspace answers a different question. The two overlap for the
 four shared methods. Whether to retire the older mode is left to a later
 decision.
 
+Amendment (2026-11-30): Consensus Overview is removed, with its two pages,
+its per-method LOO worker and its help pages. This workspace is the one
+place where methods are compared. The held-out AUC went with it: only the
+per-method LOO supplied the pseudobulk it needs, so the Validation step's
+LOO had not computed it since it became analytical-only.
+
 ### 8. Amendment (2026-11-26): the gene set, FDR over the genes compared, and genes by method group
 
 Three changes, so the comparison follows the rules a meta-analysis run

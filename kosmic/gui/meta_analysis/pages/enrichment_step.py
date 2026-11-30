@@ -2,7 +2,8 @@
 #
 # This IS the DE workspace's EnrichmentPage (preranked GSEA), subclassed
 # rather than reimplemented, so the two cannot drift apart. It ranks the
-# pooled genes by their pooled z-statistic.
+# pooled genes by a pooling method's z-statistic; after a run with several
+# methods, 'Rank genes by' picks which.
 #
 # EnrichmentPage reads four things off its "workspace": the DE table, a
 # progress bar, log/status signals, and a writable gsea_library_name.
@@ -56,23 +57,81 @@ class _MetaEnrichmentContext(QObject):
         self.gene_de_genome_wide = df
 
 
+#: What each pooling method's 'z_stat' is, as the ranking GSEA uses.
+_RANK_TEXT = {
+    'reml': "REML's pooled z (the pooled log2 fold change / its SE)",
+    'stouffer': "Stouffer's combined Z",
+    'sumrank': "SumRank's z (its p-value as a z, signed by direction)",
+}
+
+
+def rank_text(key: str) -> str:
+    """'REML's pooled z (...)' for a method key; SumRank's best-N% keys
+    ('sumrank_top50') name their share of studies."""
+    if key.startswith('sumrank_top'):
+        from kosmic.meta_analysis.pooling_dispatch import sumrank_proportion
+        pct = round(sumrank_proportion(key) * 100)
+        return (f"SumRank's z over the best {pct}% of studies "
+                "(its p-value as a z, signed by direction)")
+    return _RANK_TEXT.get(key, f"{key}'s z")
+
+
+def rankable(key: str) -> bool:
+    """Whether a method's 'z_stat' can rank genes for GSEA. Vote counting's
+    is a whole-number vote count, so most genes would tie."""
+    return key != 'vote_count'
+
+
 class MetaEnrichmentPage(EnrichmentPage):
     """The DE enrichment page, fed by the pooled meta-analysis table."""
 
     help_id = "meta/enrichment"
 
-    # Rank preranked GSEA by the pooled z-statistic rather than the
-    # pooled log2FC: z divides the effect by its pooled SE, so a large
-    # effect resting on one noisy study does not outrank a
-    # well-estimated smaller one.
+    # Rank preranked GSEA by a pooling method's z-statistic rather than
+    # the pooled log2FC: REML's z divides the effect by its pooled SE, so
+    # a large effect resting on one noisy study does not outrank a
+    # well-estimated smaller one. A run with several methods has one z
+    # per method; the user picks which ('Rank genes by').
     rank_column = 'z_stat'
-    rank_description = "the pooled z-statistic (the pooled effect / its pooled SE)"
+    rank_description = ("the z-statistic of the pooling method chosen under "
+                        "'Rank genes by'")
 
     def __init__(self, parent: Optional[QWidget] = None):
         self._ctx = _MetaEnrichmentContext()
         self._project_folder = None
         self._selection = None
+        self._run_stem = None
+        self._rank_tables = {}       # method key -> its pooled table
+        self._run_keys = None        # the run's methods, when known
         super().__init__(self._ctx)
+        self._add_rank_choice()
+
+    def _add_rank_choice(self):
+        """'Rank genes by', under the page's description: one entry per
+        method of the run that gives a ranking."""
+        from PyQt6.QtWidgets import QLabel
+        from kosmic.gui.shared.theme import NoScrollComboBox
+        lay = self.sidebar_layout
+        at = lay.indexOf(self._about) + 1
+        self._rank_label = QLabel("Rank genes by:")
+        self._rank_combo = NoScrollComboBox()
+        self._rank_combo.setToolTip(
+            "Which pooling method's z-statistic orders the genes. Each gives "
+            "its own GSEA; the results file is named after it.")
+        lay.insertWidget(at, self._rank_label)
+        lay.insertWidget(at + 1, self._rank_combo)
+        self._rank_combo.currentIndexChanged.connect(self._on_rank_changed)
+        self._show_rank_choice()
+
+    def _show_rank_choice(self):
+        """The choice is shown only when there is more than one method."""
+        many = self._rank_combo.count() > 1
+        self._rank_label.setVisible(many)
+        self._rank_combo.setVisible(many)
+
+    def rank_method(self) -> Optional[str]:
+        """The method whose z ranks the genes, or None when not known."""
+        return self._rank_combo.currentData()
 
     def set_project_folder(self, folder, selection=None):
         """Where the run's provenance sidecar and outputs live.
@@ -100,12 +159,79 @@ class MetaEnrichmentPage(EnrichmentPage):
     def progress_bar(self, bar):
         self._ctx.progress_bar = bar
 
-    def set_meta_results(self, meta_df, run_stem=None):
+    def set_meta_results(self, meta_df, run_stem=None, method_dfs=None,
+                         method_keys=None):
         """Hand over the pooled table after a discovery run, with the file
-        stem of the saved run it is ('consensus_reml_analytical'), when known."""
-        self._ctx.set_meta_results(meta_df)
+        stem of the saved run it is ('consensus_reml_analytical'), when known.
+
+        *method_keys* are the run's methods and *method_dfs* each one's
+        pooled table: each method that gives a ranking is offered under
+        'Rank genes by', REML first when the run has it. The merged table
+        *meta_df* carries the effect columns of its base method (REML when
+        present, else the first), so it stands in for that method's table
+        when *method_dfs* lacks it. Without *method_keys*, the merged
+        table's z is used and the method is not named.
+        """
         self._run_stem = run_stem
+        self._run_keys = list(method_keys) if method_keys else None
+        tables = {}
+        if self._run_keys and meta_df is not None and not meta_df.empty:
+            base = 'reml' if 'reml' in self._run_keys else self._run_keys[0]
+            for key in self._run_keys:
+                if not rankable(key):
+                    continue
+                df = (method_dfs or {}).get(key)
+                if df is None and key == base:
+                    df = meta_df
+                if df is not None and not df.empty:
+                    tables[key] = df
+        self._rank_tables = tables
+
+        self._rank_combo.blockSignals(True)
+        self._rank_combo.clear()
+        for key in sorted(tables, key=lambda k: (k != 'reml', self._run_keys.index(k))):
+            self._rank_combo.addItem(rank_text(key).split(' (')[0], key)
+        self._rank_combo.blockSignals(False)
+        self._show_rank_choice()
+
+        if self._run_keys is None:
+            self._ctx.set_meta_results(meta_df)
+        else:
+            self._ctx.set_meta_results(tables.get(self.rank_method()))
         self._refresh_ranking_note()
+
+    def _on_rank_changed(self, *_):
+        self._ctx.set_meta_results(self._rank_tables.get(self.rank_method()))
+        self._refresh_ranking_note()
+
+    def _refresh_ranking_note(self):
+        """Which method's z ranks the genes, and how many; or why nothing
+        can be ranked."""
+        if self._run_keys is not None and not self._rank_tables:
+            self._ranking_label.setText(
+                "Vote counting gives each gene a whole-number vote count, not a "
+                "ranking, so GSEA cannot run on it. Run the pooling with REML, "
+                "Stouffer or SumRank ticked.")
+            return
+        super()._refresh_ranking_note()
+        key = self.rank_method()
+        if key is not None and self._ranking_table() is not None:
+            self._ranking_label.setText(
+                f"Ranked by {rank_text(key)}. {self._ranking_label.text()}")
+
+    def _run_gsea(self):
+        if self._run_keys is not None and not self._rank_tables:
+            self._refresh_ranking_note()
+            self._status_label.setText("No ranking to run GSEA on.")
+            return
+        super()._run_gsea()
+
+    def _enrichment_params(self, method='gsea') -> dict:
+        """The DE page's record, plus the pooling method whose z ranked the
+        genes (None when not known)."""
+        params = super()._enrichment_params(method)
+        params['rank_method'] = self.rank_method()
+        return params
 
     # -- provenance ----------------------------------------------------
     #
@@ -130,8 +256,10 @@ class MetaEnrichmentPage(EnrichmentPage):
         and library: '<run>_gsea_<library>.csv', where <run> is the saved
         run's stem ('consensus_reml_analytical'), so a GSEA of REML's ranking
         and one of Stouffer's are kept apart and each is read with its own
-        run (kosmic.meta_analysis.saved). Without a known run, the name of
-        earlier versions, one file per library.
+        run (kosmic.meta_analysis.saved). A run with more than one method to
+        rank by adds the one chosen: '<run>_gsea_<method>_<library>.csv'.
+        Without a known run, the name of earlier versions, one file per
+        library.
 
         The DE page's location is a study folder; the project root is not
         one, and a single file name let each library's run replace the
@@ -144,7 +272,9 @@ class MetaEnrichmentPage(EnrichmentPage):
         folder = meta_output_dir(self._project_folder, self._selection)
         run_stem = getattr(self, '_run_stem', None)
         if run_stem:
-            return folder / f"{run_stem}_gsea_{self._gsea_library_id}.csv"
+            ranked = (f"{self.rank_method()}_" if len(self._rank_tables) > 1
+                      else "")
+            return folder / f"{run_stem}_gsea_{ranked}{self._gsea_library_id}.csv"
         stem = Path(GSEA_LIBRARY_RESULTS_FILE).stem
         return folder / f"{stem}_{self._gsea_library_id}.csv"
 
@@ -164,4 +294,5 @@ class MetaEnrichmentPage(EnrichmentPage):
         record_meta_stage(
             self._project_folder, 'meta_enrichment', params,
             selection=self._selection,
-            replace_matching={'method': method, 'library': params['library']})
+            replace_matching={'method': method, 'library': params['library'],
+                              'rank_method': params.get('rank_method')})

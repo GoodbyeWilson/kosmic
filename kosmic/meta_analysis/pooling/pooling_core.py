@@ -1,16 +1,15 @@
 # Shared vectorised helpers for gene-level meta-analysis pooling.
 #
-# Per-method entry points live in their own files ('dl.py', 'reml.py',
-# 'sumrank.py', 'rop.py', 'fisher.py', 'stouffer.py') and import
-# the four shared cores defined here:
+# Per-method entry points live in their own files ('reml.py',
+# 'sumrank.py', 'stouffer.py', 'vote_count.py') and import the shared
+# cores defined here:
 #
 # - '_build_effect_matrices': list of DataFrames → gene × study matrices
-# - '_vectorized_dl': DerSimonian-Laird τ² + pooled estimate
-# - '_hksj_se': Hartung-Knapp-Sidik-Jonkman SE correction
+# - '_prediction_interval': random-effects prediction interval
 # - '_build_result_df': assemble the standard output DataFrame
 #
-# '_vectorized_reml' lives in 'reml.py' (only REML uses it; it calls
-# '_vectorized_dl' from here as a warm-start).
+# '_vectorized_reml' lives in 'reml.py'; Stouffer and vote counting call
+# it for the pooled effect they display.
 
 import numpy as np
 import pandas as pd
@@ -69,7 +68,7 @@ def _build_effect_matrices(datasets):
             ds_name = f'Study_{ds_i + 1}'
         dataset_names.append(ds_name)
 
-        # Raw per-study p-values: Fisher, Stouffer and the permutation
+        # Raw per-study p-values: Stouffer, SumRank and the permutation
         # null all assume p-values that are uniform under the null, which
         # adjusted ones are not (ADR-018). 'pvals_adj' only stands in for a
         # table that has no raw column.
@@ -146,125 +145,6 @@ def _build_effect_matrices(datasets):
             pathway_map, study_info, dataset_names, pval_matrix)
 
 
-# Vectorized DerSimonian-Laird core
-
-def _vectorized_dl(effects_matrix, var_matrix, valid_mask):
-    """Vectorized DerSimonian-Laird for all genes at once.
-
-    Parameters
-    ----------
-    effects_matrix : ndarray (n_genes, n_datasets), NaN where absent
-    var_matrix : ndarray (n_genes, n_datasets), NaN where absent
-    valid_mask : ndarray bool (n_genes, n_datasets)
-
-    Returns
-    -------
-    pooled : ndarray (n_genes,)
-    se_pooled : ndarray (n_genes,)
-    tau2 : ndarray (n_genes,)
-    I2 : ndarray (n_genes,)  -- fractional [0, 1], NOT percentage
-    weights_re : ndarray (n_genes, n_datasets)
-    Q : ndarray (n_genes,)  -- heterogeneity statistic
-    """
-    # Replace invalid entries: 0 effect, inf variance -> zero weight
-    eff = np.where(valid_mask, effects_matrix, 0.0)
-    var = np.where(valid_mask, var_matrix, np.inf)
-
-    weights_fe = np.where(valid_mask, 1.0 / var, 0.0)
-    sum_w = weights_fe.sum(axis=1)
-
-    # Fixed-effects pooled estimate
-    pooled_fe = np.where(sum_w > 0,
-                         (weights_fe * eff).sum(axis=1) / sum_w,
-                         0.0)
-
-    # Q statistic
-    resid = np.where(valid_mask, eff - pooled_fe[:, None], 0.0)
-    Q = (weights_fe * resid ** 2).sum(axis=1)
-
-    k = valid_mask.sum(axis=1).astype(float)
-    df = k - 1
-
-    # C for tau^2 estimation
-    sum_w2 = (weights_fe ** 2).sum(axis=1)
-    C = sum_w - np.where(sum_w > 0, sum_w2 / sum_w, 0.0)
-
-    # tau^2 -- gate the divide at the operation, not at the surrounding
-    # np.where, so we don't trip a RuntimeWarning on the C == 0 rows.
-    tau2 = np.zeros_like(Q)
-    np.divide(Q - df, C, out=tau2, where=(C > 0) & (df > 0))
-    np.maximum(0, tau2, out=tau2)
-
-    # Random-effects weights and pooled estimate
-    weights_re = np.where(valid_mask,
-                          1.0 / (var + tau2[:, None]),
-                          0.0)
-    sum_w_re = weights_re.sum(axis=1)
-
-    pooled = np.where(sum_w_re > 0,
-                      (weights_re * eff).sum(axis=1) / sum_w_re,
-                      pooled_fe)
-    se_pooled = np.where(sum_w_re > 0,
-                         np.sqrt(1.0 / sum_w_re),
-                         0.0)
-
-    # I^2 (fractional, 0 to 1) -- gate the divide as above.
-    I2 = np.zeros_like(Q)
-    np.divide(Q - df, Q, out=I2, where=Q > 0)
-    np.maximum(0, I2, out=I2)
-
-    return pooled, se_pooled, tau2, I2, weights_re, Q
-
-
-def _hksj_se(pooled, effects_matrix, weights_re, valid_mask):
-    """Hartung-Knapp-Sidik-Jonkman variance correction.
-
-    Replaces the standard DL/REML SE with a corrected version that
-    accounts for uncertainty in the between-study variance estimate.
-    Should be used with a t-distribution (k-1 df) instead of normal.
-
-    Parameters
-    ----------
-    pooled : ndarray (n_genes,)
-        Pooled effect estimates.
-    effects_matrix : ndarray (n_genes, n_datasets)
-        Per-study effects (0 where absent).
-    weights_re : ndarray (n_genes, n_datasets)
-        Random-effects weights (0 where absent).
-    valid_mask : ndarray bool (n_genes, n_datasets)
-
-    Returns
-    -------
-    se_hksj : ndarray (n_genes,)
-        HKSJ-corrected standard errors.
-    """
-    eff = np.where(valid_mask, effects_matrix, 0.0)
-    k = valid_mask.sum(axis=1).astype(float)
-    df = k - 1
-
-    # Weighted residual sum of squares
-    resid = np.where(valid_mask, eff - pooled[:, None], 0.0)
-    q_hk = np.where(df > 0,
-                     (weights_re * resid ** 2).sum(axis=1) / df,
-                     0.0)
-
-    # Truncation: q_hk must be >= 1 to prevent the HKSJ SE from being
-    # smaller than the standard DL/REML SE. Without this, genes with
-    # very consistent effects across studies get artificially small SEs,
-    # leading to anti-conservative p-values. This is the ad hoc variant
-    # (Knapp & Hartung 2003; metafor test="adhoc"), not plain HKSJ
-    # (metafor test="knha", which does not truncate). Under review.
-    q_hk = np.maximum(q_hk, 1.0)
-
-    # HKSJ SE: sqrt(q_hk / sum(w_i))
-    sum_w = weights_re.sum(axis=1)
-    se_hksj = np.where(sum_w > 0,
-                       np.sqrt(q_hk / sum_w),
-                       0.0)
-
-    return se_hksj
-
-
 def _prediction_interval(pooled, se_pooled, tau2, k, level=0.95):
     """Prediction interval for the effect in a new study (random effects).
 
@@ -302,7 +182,7 @@ def _prediction_interval(pooled, se_pooled, tau2, k, level=0.95):
 
 def _build_result_df(gene_names, pooled, se_pooled, I2, k_arr,
                      valid_mask, pathway_map, study_info,
-                     min_studies, hksj=False, pooling_method=None,
+                     min_studies, pooling_method,
                      k_filter=None):
     """Build the standard output DataFrame from vectorized arrays.
 
@@ -311,21 +191,17 @@ def _build_result_df(gene_names, pooled, se_pooled, I2, k_arr,
     gene_names : list of str
     pooled, se_pooled, I2 : ndarray (n_genes,)
     k_arr : ndarray (n_genes,) int
-        Number of studies actually pooled for this gene. Drives the
-        'n_studies' output column and the HKSJ t-test degrees of freedom.
-        Under Top 50% this is the post-selection count.
+        Number of studies pooled for this gene ('n_studies' column).
     valid_mask : ndarray bool (n_genes, n_datasets)
     pathway_map : dict
     study_info : dict gene -> list of dicts
     min_studies : int
-    hksj : bool
-        If True, use t-distribution with k-1 df instead of normal.
-        se_pooled should already be HKSJ-corrected.
+    pooling_method : str
+        The method key written to the 'pooling_method' column.
     k_filter : ndarray (n_genes,) int, optional
         If provided, used for the 'k >= min_studies' admission filter
-        instead of 'k_arr'. Top 50% paths pass the raw per-gene count
-        here so admission is decided on "gene appeared in ≥ N studies"
-        rather than on the post-selection pool size.
+        instead of 'k_arr' (the number of studies that report the gene,
+        where a method counts fewer of them, e.g. those with a p-value).
 
     Returns
     -------
@@ -347,27 +223,12 @@ def _build_result_df(gene_names, pooled, se_pooled, I2, k_arr,
     se_idx = se_pooled[indices]
     pooled_idx = pooled[indices]
 
-    if hksj:
-        # Hartung-Knapp: t-distribution with k-1 degrees of freedom
-        df_t = k_arr[indices].astype(float) - 1
-        z_stat = np.where(se_idx > 0, pooled_idx / se_idx, 0.0)
-        # Two-sided p-value from t-distribution
-        pvals = np.where(df_t > 0,
-                         2 * scipy_stats.t.sf(np.abs(z_stat), df_t),
-                         1.0)
-        # CI using t critical values per gene (varies with k)
-        t_crit = np.where(df_t > 0,
-                          scipy_stats.t.ppf(0.975, df_t),
-                          1.96)
-        ci_lower = pooled_idx - t_crit * se_idx
-        ci_upper = pooled_idx + t_crit * se_idx
-    else:
-        # Standard: normal distribution
-        z_stat = np.where(se_idx > 0, pooled_idx / se_idx, 0.0)
-        pvals = np.clip(2 * scipy_stats.norm.sf(np.abs(z_stat)),
-                        1e-300, 1.0)
-        ci_lower = pooled_idx - 1.96 * se_idx
-        ci_upper = pooled_idx + 1.96 * se_idx
+    # Wald test against the normal distribution.
+    z_stat = np.where(se_idx > 0, pooled_idx / se_idx, 0.0)
+    pvals = np.clip(2 * scipy_stats.norm.sf(np.abs(z_stat)),
+                    1e-300, 1.0)
+    ci_lower = pooled_idx - 1.96 * se_idx
+    ci_upper = pooled_idx + 1.96 * se_idx
 
     results = []
     for j, i in enumerate(indices):
@@ -384,7 +245,7 @@ def _build_result_df(gene_names, pooled, se_pooled, I2, k_arr,
             'pathways': pathway_map.get(gene),
             'study_effects': study_info.get(gene, []),
             'heterogeneity_i2': float(I2[i]),
-            'pooling_method': pooling_method or 'dl',
+            'pooling_method': pooling_method,
         })
 
     return pd.DataFrame(results)
