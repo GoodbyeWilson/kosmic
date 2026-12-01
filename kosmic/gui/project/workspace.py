@@ -279,7 +279,11 @@ class ProjectWorkspace(QWidget):
         project_menu = QMenu(self)
         project_menu.addAction("Refresh", self.refresh_requested.emit)
         project_menu.addAction("Open project folder", self.open_project_folder_requested.emit)
-        self._project_more_btn = more_button(project_menu, "More project actions")
+        project_menu.addSeparator()
+        project_menu.addAction("New project...", self.new_project_requested.emit)
+        project_menu.addAction("Open another project...", self.choose_project_to_open)
+        self._project_more_btn = more_button(
+            project_menu, "Refresh, open the folder, or start or open another project")
         head_row.addWidget(self._project_more_btn)
         layout.addLayout(head_row)
 

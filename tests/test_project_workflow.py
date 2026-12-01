@@ -232,6 +232,21 @@ def test_the_page_shows_the_project_its_studies_and_the_next_action(qapp, projec
     ws.deleteLater()
 
 
+def test_the_page_menu_starts_or_opens_another_project(qapp, project):
+    """New project is reachable from the Project page itself, not only from
+    the top bar."""
+    from kosmic.gui.project.workspace import ProjectWorkspace
+    ws = ProjectWorkspace()
+    ws.show_project(project, None)
+    asked = []
+    ws.new_project_requested.connect(lambda: asked.append("new"))
+    actions = {a.text(): a for a in ws._project_more_btn.menu().actions() if a.text()}
+    assert {"New project...", "Open another project..."} <= set(actions)
+    actions["New project..."].trigger()
+    assert asked == ["new"]
+    ws.deleteLater()
+
+
 def test_a_rows_menu_acts_on_its_study(qapp, project):
     from kosmic.gui.project.workspace import ProjectWorkspace
     ws = ProjectWorkspace()

@@ -1077,6 +1077,16 @@ def get_stylesheet() -> str:
     QToolButton[role="top_bar"]::menu-indicator {{
         image: none;
     }}
+    /* The project menu looks like a button: outlined, with room for the
+       down arrow the button draws. */
+    QToolButton[role="top_bar"][project_menu="true"] {{
+        background-color: {c['button_bg']};
+        border-color: {c['button_border']};
+        padding-right: 24px;
+    }}
+    QToolButton[role="top_bar"][project_menu="true"]:hover {{
+        background-color: {c['button_hover']};
+    }}
 
     /* === Compact list-item button used by setup/download dataset cards
            -- same shape but slightly roomier padding, different active state */

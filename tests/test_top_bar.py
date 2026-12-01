@@ -50,6 +50,8 @@ def test_the_project_button_names_the_project(bar):
     bar.set_project_name('x' * 200, 'D:/projects/' + 'x' * 200)
     assert bar._project_btn.text().endswith('…')
     assert bar._project_btn.toolTip().startswith('D:/projects/')
+    # It looks like a menu button: outlined, with a down arrow.
+    assert bar._project_btn.property('project_menu') is True
 
 
 def test_the_tabs_drop_their_labels_when_the_window_is_narrow(bar):

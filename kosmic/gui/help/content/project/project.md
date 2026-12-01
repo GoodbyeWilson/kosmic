@@ -6,13 +6,16 @@ copy it and you have copied the project.
 
 ## Open, create, switch
 
-The project menu at the top right of the window (it shows the open
-project's name) has:
+The project menu is the button with the open project's name and a down
+arrow, at the top right of the window. It has:
 
 - **Open project…** — pick an existing project folder.
 - **New project…** — opens the New project wizard (below).
 - **Recent projects** — one click reopens a project you have used
   before. The same list is on the welcome page when nothing is open.
+
+The Project page's **…** menu, next to **Add study**, also has
+**New project…** and **Open another project…**.
 
 KOSMIC reopens the last project automatically when it starts. Use the
 project menu to switch projects.

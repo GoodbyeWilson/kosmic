@@ -10,6 +10,26 @@ from kosmic.gui.shared.theme import get_color
 from kosmic.gui.shared.icon_provider import make_icon, render_svg_to_painter
 
 
+class _ProjectButton(QToolButton):
+    """The project menu: an outlined button with a down arrow, so it reads
+    as the place to open, create or switch project."""
+
+    ARROW_SPACE = 18
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen = QPen(QColor(get_color('fg_secondary')), 1.6)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        cx, cy = self.width() - self.ARROW_SPACE / 2 - 3, self.height() / 2
+        p.drawPolyline([QPointF(cx - 4, cy - 2), QPointF(cx, cy + 2),
+                        QPointF(cx + 4, cy - 2)])
+        p.end()
+
+
 class _Tab(QWidget):
     """One workspace tab: icon + label, filled with the accent colour when
     active. Compact (icon only, the label as tooltip) when the window is too
@@ -240,7 +260,8 @@ class TopBar(QWidget):
 
         self.project_menu = QMenu(self)
         self._project_btn = self._menu_button("folder", "No project open",
-                                              self.project_menu)
+                                              self.project_menu, _ProjectButton)
+        self._project_btn.setProperty("project_menu", True)
         self._project_btn.setToolTip("Open, create or switch project")
         self._project_btn.setToolButtonStyle(
             Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
@@ -276,8 +297,9 @@ class TopBar(QWidget):
                          "circle-help": self._help_btn}
         self.refresh_theme()
 
-    def _menu_button(self, icon: str, text: str, menu: QMenu) -> QToolButton:
-        btn = QToolButton()
+    def _menu_button(self, icon: str, text: str, menu: QMenu,
+                     cls=QToolButton) -> QToolButton:
+        btn = cls()
         btn.setProperty("role", "top_bar")
         btn.setText(text)
         btn.setMenu(menu)
