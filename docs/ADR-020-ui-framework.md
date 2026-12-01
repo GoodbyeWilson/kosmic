@@ -59,7 +59,7 @@ fixed rules for where things go.
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
-│ Top bar: logo · workspace tabs · project ▾ · settings · help · ─ □ × │
+│ Top bar: logo · project ▾ | workspace tabs · settings · help · ─ □ × │
 ├──────────────┬───────────────────────────────────────────────────────┤
 │ Dataset      │ Page header: title · one-line purpose · status chip   │
 │ context      ├──────────────────┬────────────────────────────────────┤
@@ -78,7 +78,7 @@ Each region has one job:
 
 | Region | Shows | Component |
 |---|---|---|
-| Top bar | Workspaces, project, settings, help, window buttons | `TopBar` (done) |
+| Top bar | The project menu after the logo, then the workspace tabs; settings, help, window buttons | `TopBar` (done) |
 | Dataset context | Project · study, cells × genes, the DE run where there is one | `DatasetContext` (new) |
 | Workflow steps | The workspace's steps in groups, with done ticks; hidden where a workspace has no steps | `WorkflowSidebar` (done) |
 | Open study folder | Opens the study's (or project's) folder in the file manager; no file tree | `WorkflowSidebar` (done) |
@@ -339,6 +339,28 @@ or "import your data" in front of them.
 4. Whether to merge #130's **cross-app fixes** on their own first (button
    fill and border, the 6-studies count), so they are not held up by the
    redesign. Recommendation: yes.
+
+All four were agreed and built (#130, #131, #132).
+
+### 5b. Projects live on Home; the Project tab is the Overview
+
+Two things were both called "project" at different levels: the project
+menu, which picks *which* project is open, and the Project tab, which
+shows *this* project's studies. Users could not tell which one made a
+new project. Agreed:
+
+- **Home is the place for projects** (the usual start screen of desktop
+  software): *New project…* (the wizard), *Open project…*, and the
+  recent projects with the folders they are in, above the "How does
+  KOSMIC work?" walkthroughs. KOSMIC opens on Home when no project is
+  open; the logo always goes there.
+- **The Project tab is renamed Overview.** It is the open project's
+  studies, atlas and readiness. With no project open it says so and
+  offers New and Open, and points to Home for recent projects.
+- **The project menu sits after the logo**, before the tabs, so the
+  project's name reads as the level above them. It keeps Recent (folders
+  that still exist, at most five), Open and New, and adds *All
+  projects…*, which goes to Home.
 
 ## Migration
 

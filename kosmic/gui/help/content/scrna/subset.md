@@ -9,7 +9,7 @@ differential expression and the meta-analysis usually run on.
 A per-cell-type meta-analysis needs, for each study, a DE result *for
 that cell type*. Making the endothelial cells of `GSE183852` a study of
 their own — `GSE183852_ECs` — gives them their own folder, their own
-DE results and their own provenance, and lets the Project table show
+DE results and their own provenance, and lets the Overview's studies table show
 their progress as a row. The parent study is untouched and can be
 subset again for another cell type.
 
@@ -54,7 +54,7 @@ the forest plots and the results tables.
   you want a UMAP of it — for DE you do not need to.
 
 The subset's provenance points back at the parent's h5ad, so Methods
-for the subset includes the parent's processing, and the Project page
+for the subset includes the parent's processing, and the Overview
 shows it as *Subset of GSE183852*.
 
 ## Subset to New Study

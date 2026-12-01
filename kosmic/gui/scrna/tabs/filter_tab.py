@@ -601,7 +601,7 @@ class FilterTab(SidebarPage):
         if project_dir is None:
             dialogs.warning(
                 self, "No Project",
-                "Open a project in the Project tab before subsetting."
+                "Open a project before subsetting."
             )
             return
 

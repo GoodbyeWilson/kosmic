@@ -4,7 +4,7 @@ The scRNA workspace is the single-dataset pipeline: it takes **one
 study** from an imported file to a QC'd, clustered, annotated dataset
 ready for differential expression. For a single-dataset analysis it
 is most of the work; for a meta-analysis you run it once per study.
-It opens on the study selected in the Project table, and everything
+It opens on the study selected in the Overview's studies table, and everything
 it does is written back to that study's `processed_data/` h5ad — so
 when you return to Project, the ticks have moved.
 

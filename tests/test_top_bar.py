@@ -23,7 +23,7 @@ def bar(app):
 
 def test_the_tabs_are_the_workspaces_in_order(bar):
     assert [t.label for t in bar._tabs.values()] == [
-        'Project', 'Single-cell analysis', 'Differential expression',
+        'Overview', 'Single-cell analysis', 'Differential expression',
         'Meta-analysis', 'Methods comparison', 'Figures']
 
 
@@ -90,7 +90,8 @@ texts = lambda menu: [a.text() for a in menu.actions() if a.text()]
 assert texts(bar.settings_menu) == ['Plot settings...', 'Dark theme'], texts(bar.settings_menu)
 assert texts(bar.help_menu) == ['Help on this page', 'Offline help browser',
                                 'Start tutorial', 'Output log', 'About KOSMIC'], texts(bar.help_menu)
-assert texts(bar.project_menu) == ['Open project...', 'New project...'], texts(bar.project_menu)
+assert texts(bar.project_menu) == ['Open project...', 'New project...',
+                                   'All projects...'], texts(bar.project_menu)
 shortcuts = {{a.shortcut().toString() for a in win.actions()}}
 assert {{'Ctrl+O', 'Ctrl+,', 'F1', 'Ctrl+Q'}} <= shortcuts, shortcuts
 
@@ -102,7 +103,8 @@ win.set_project_directory(str(second))
 assert bar._project_btn.text() == 'Second project'
 win._fill_project_menu()
 assert texts(bar.project_menu) == ['Recent', 'First project',
-                                   'Open project...', 'New project...'], texts(bar.project_menu)
+                                   'Open project...', 'New project...',
+                                   'All projects...'], texts(bar.project_menu)
 # Folders that are gone are left out; a name used twice shows its parent.
 other = tmp / 'elsewhere' / 'First project'
 other.mkdir(parents=True)
@@ -111,7 +113,7 @@ win.settings.setValue('kosmic/recent_projects', recents)
 win._fill_project_menu()
 assert texts(bar.project_menu) == [
     'Recent', f'First project  ({{other.parent}})', f'First project  ({{tmp}})',
-    'Open project...', 'New project...'], texts(bar.project_menu)
+    'Open project...', 'New project...', 'All projects...'], texts(bar.project_menu)
 
 dark = win._is_dark
 win._dark_theme_action.trigger()
@@ -167,7 +169,7 @@ def test_the_bars_empty_space_is_the_title_bar(app):
     lay.setContentsMargins(0, 0, 0, 0)
     lay.addWidget(bar)
     lay.addWidget(QWidget(), 1)
-    win.resize(2000, 800)
+    win.resize(2400, 800)
     win.show()
     app.processEvents()
     frame = window_frame.WindowsFrame.__new__(window_frame.WindowsFrame)
@@ -180,6 +182,6 @@ def test_the_bars_empty_space_is_the_title_bar(app):
     assert frame.hit_test(at(bar._logo, 5, 5)) == window_frame._HTCLIENT
     assert frame.hit_test(at(win, 500, 2)) == window_frame._HTTOP
     assert frame.hit_test(at(win, 2, 400)) == window_frame._HTLEFT
-    assert frame.hit_test(at(win, 1998, 798)) == window_frame._HTBOTTOMRIGHT
+    assert frame.hit_test(at(win, win.width() - 2, 798)) == window_frame._HTBOTTOMRIGHT
     assert frame.hit_test(at(win, 900, 500)) == window_frame._HTCLIENT
     win.close()

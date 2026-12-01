@@ -112,9 +112,9 @@ KOSMIC says what is missing rather than failing at startup.
 
 ## Checking it works
 
-Launch with `python main.py`. The window opens on the Home page; the
-Project workspace is where an analysis starts — see
-[The Project workspace](project/index.md).
+Launch with `python main.py`. The window opens on Home, where you start or
+open a project; the Overview is where an analysis starts — see
+[The Overview](project/index.md).
 
 If you intend to contribute, install the development extras instead
 (`pip install -e ".[dev,docs]"`) and see `CONTRIBUTING.md` in the

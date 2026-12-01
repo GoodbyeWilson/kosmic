@@ -1,25 +1,29 @@
-# Home workspace -- KOSMIC's landing page.
+# Home workspace -- KOSMIC's start page, the place for projects.
 #
-# JetBrains-style hub:
-#   1. Open / New / Recent project actions at the top (always visible).
+#   1. Projects: New project (the New project wizard), Open project, and
+#      the recent projects with their folders.
 #   2. Expandable "How does KOSMIC work?" walkthroughs (collapsed by
 #      default) for users who want orientation.
 #   3. Tutorial / help quick links in the footer.
-# Reached via the KOSMIC logo at the left of the top bar.
+# Shown at start when no project is open, and reached from the KOSMIC logo
+# at the left of the top bar (and "All projects..." in the project menu).
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from typing import Optional
 
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QCursor, QFont
+from PyQt6.QtGui import QCursor, QFontMetrics
 from PyQt6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
     QToolButton, QVBoxLayout, QWidget,
 )
 
+from kosmic.gui.shared import tokens as T
 from kosmic.gui.shared.icon_provider import make_icon
 from kosmic.gui.shared.theme import get_color
-from kosmic.gui.shared.widgets import SecondaryLabel
+from kosmic.gui.shared.widgets import PrimaryButton, SecondaryButton, SecondaryLabel
 
 
 _WORKFLOWS = (
@@ -46,7 +50,7 @@ _WORKFLOWS = (
             'For each study: run pseudobulk DE in the DE workspace.',
             'Run Meta-Analysis across the per-study DE result CSVs to '
             'get consensus DEGs.',
-            'Render publication-quality figures from Figure Export.',
+            'Make publication figures in Figures.',
         ),
     },
     {
@@ -70,17 +74,17 @@ _WORKFLOWS = (
         ),
         'steps': (
             'Open or create a project with one folder per study.',
-            'Click "Combine studies..." on the project page. Select '
-            'studies, map condition values to disease / control roles, '
-            'build the master h5ad.',
-            'Activate the _master row and run the scRNA pipeline on it '
-            '-- one clustering + annotation pass covers all studies.',
-            'Back on the project page, propagate the master\'s labels '
-            'to every per-study h5ad ("Propagate labels..." in the '
-            '_master row\'s menu).',
+            'On the Overview, click "Create atlas" on the Shared atlas '
+            'line. Select studies, map condition values to disease / '
+            'control roles, build the atlas.',
+            'Open the atlas in Single-cell analysis (Manage > "Open in '
+            'single-cell analysis") and run the pipeline on it -- one '
+            'clustering + annotation pass covers all studies.',
+            'Back on the Overview, copy the atlas labels to every study '
+            '(Manage > "Propagate labels to the studies...").',
             'For each study: run pseudobulk DE -- now with harmonised '
             'cell-type labels across studies.',
-            'Meta-Analysis pools the DE results; Figure Export renders.',
+            'Meta-analysis pools the DE results; Figures renders them.',
         ),
     },
     {
@@ -101,7 +105,7 @@ _WORKFLOWS = (
             'Drop each study\'s DE result CSV into '
             '{study}/results/de_analysis/statistics/ with the naming '
             'convention {accession}_DE_{method}.csv.',
-            'Open Meta-Analysis. Select studies, choose pooling methods '
+            'Open Meta-analysis. Select studies, choose pooling methods '
             '(REML / SumRank / Stouffer / vote counting), '
             'run consensus + LOO validation.',
         ),
@@ -110,33 +114,84 @@ _WORKFLOWS = (
         'id': 'D',
         'title': 'Make publication figures from existing data',
         'summary': (
-            'Already finished analysis elsewhere? Use Figure Export to '
+            'Already finished analysis elsewhere? Use Figures to '
             'render publication-quality volcanos, UMAPs, heatmaps and '
             'forest plots from existing processed h5ads + DE results.'
         ),
         'flow': (
             ('folder-open', 'Project'),
-            ('image',       'Figure Export'),
+            ('image',       'Figures'),
         ),
         'steps': (
             'Open or create a project with your processed h5ads in '
             '{study}/processed_data/ and DE results in '
             '{study}/results/de_analysis/statistics/.',
-            'Activate a study and open Figure Export. Pick a figure '
+            'Make a study active and open Figures. Pick a figure '
             'type from the sidebar; controls vary per figure.',
         ),
     },
 )
 
 
-class HomeWorkspace(QWidget):
-    """KOSMIC landing page: workflow overview + tutorial / help links."""
+class _RecentProject(QPushButton):
+    """One recent project: its name, and the folder it is in."""
 
+    _PATH_WIDTH = 560
+
+    def __init__(self, path: str, current: bool):
+        super().__init__()
+        self.path = path
+        self.setProperty("role", "recent_project")
+        self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.setToolTip(path)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(T.SPACE_MD, T.SPACE_SM, T.SPACE_MD, T.SPACE_SM)
+        lay.setSpacing(T.SPACE_MD)
+        self._icon = QLabel()
+        self._icon.setFixedSize(20, 20)
+        lay.addWidget(self._icon)
+        text = QVBoxLayout()
+        text.setSpacing(0)
+        self.name_label = QLabel(Path(path).name)
+        self.name_label.setProperty("role", "recent_project_name")
+        text.addWidget(self.name_label)
+        self.folder_label = QLabel(QFontMetrics(self.font()).elidedText(
+            str(Path(path).parent), Qt.TextElideMode.ElideMiddle, self._PATH_WIDTH))
+        self.folder_label.setProperty("role", "recent_project_folder")
+        text.addWidget(self.folder_label)
+        lay.addLayout(text, 1)
+        self.current_label = QLabel("Open now")
+        self.current_label.setProperty("role", "recent_project_folder")
+        self.current_label.setVisible(current)
+        lay.addWidget(self.current_label)
+        for child in (self._icon, self.name_label, self.folder_label, self.current_label):
+            child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.refresh_theme()
+
+    def refresh_theme(self) -> None:
+        self._icon.setPixmap(make_icon("folder", get_color('accent_primary'), 20)
+                             .pixmap(20, 20))
+
+
+def _same_folder(a: str, b: str) -> bool:
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+class HomeWorkspace(QWidget):
+    """KOSMIC's start page: new, open and recent projects, then the
+    workflow overview and tutorial / help links."""
+
+    new_project_clicked = pyqtSignal()
+    open_project_clicked = pyqtSignal()
+    recent_project_clicked = pyqtSignal(str)    # absolute path
     tutorial_clicked = pyqtSignal()
     help_clicked = pyqtSignal()
 
+    RECENT_LIMIT = 8
+
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
+        self._recent_rows: list[_RecentProject] = []
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -148,39 +203,61 @@ class HomeWorkspace(QWidget):
         body = QWidget()
         scroll.setWidget(body)
 
-        outer = QVBoxLayout(body)
-        outer.setContentsMargins(48, 36, 48, 36)
-        outer.setSpacing(16)
+        # One centred column, no wider than reads well.
+        page = QHBoxLayout(body)
+        page.setContentsMargins(T.SPACE_XL, T.SPACE_XL, T.SPACE_XL, T.SPACE_XL)
+        page.addStretch(1)
+        column = QWidget()
+        column.setMaximumWidth(820)
+        page.addWidget(column, 100)
+        page.addStretch(1)
+        outer = QVBoxLayout(column)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(T.SPACE_MD)
 
-        # ---- Header --------------------------------------------------------
-        title = QLabel("KOSMIC")
-        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        title_font = QFont("Segoe UI", 22)
-        title_font.setBold(True)
-        title.setFont(title_font)
-        outer.addWidget(title)
+        # ---- Projects ------------------------------------------------------
+        projects = QLabel("Projects")
+        projects.setProperty("role", "section_heading")
+        outer.addWidget(projects)
+        outer.addWidget(SecondaryLabel(
+            "A project is a folder with one subfolder per study."))
+        buttons = QHBoxLayout()
+        buttons.setSpacing(T.SPACE_SM)
+        self.new_btn = PrimaryButton("New project...")
+        self.new_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.new_btn.clicked.connect(self.new_project_clicked.emit)
+        buttons.addWidget(self.new_btn)
+        self.open_btn = SecondaryButton("Open project...")
+        self.open_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.open_btn.clicked.connect(self.open_project_clicked.emit)
+        buttons.addWidget(self.open_btn)
+        buttons.addStretch()
+        outer.addLayout(buttons)
 
-        subtitle = SecondaryLabel(
-            "Single-cell RNA-seq pipeline + cross-study meta-analysis."
-        )
-        subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        outer.addWidget(subtitle)
-        outer.addSpacing(20)
+        outer.addSpacing(T.SPACE_SM)
+        recent_title = QLabel("Recent")
+        recent_title.setProperty("role", "card_subtitle")
+        outer.addWidget(recent_title)
+        self._recent_list = QFrame()
+        self._recent_list.setProperty("role", "recent_projects")
+        self._recent_layout = QVBoxLayout(self._recent_list)
+        self._recent_layout.setContentsMargins(T.SPACE_XS, T.SPACE_XS, T.SPACE_XS, T.SPACE_XS)
+        self._recent_layout.setSpacing(2)
+        outer.addWidget(self._recent_list)
+        self._no_recents = SecondaryLabel("No recent projects yet.")
+        outer.addWidget(self._no_recents)
+        self.set_recent_projects([])
+        outer.addSpacing(T.SPACE_XL)
 
         # ---- "How does KOSMIC work?" expandable walkthroughs --------------
         wf_header = QLabel("How does KOSMIC work?")
-        wf_header.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        wh_font = wf_header.font()
-        wh_font.setBold(True)
-        wh_font.setPointSize(12)
-        wf_header.setFont(wh_font)
+        wf_header.setProperty("role", "card_title")
         outer.addWidget(wf_header)
 
         wf_hint = SecondaryLabel(
             "Pick the workflow that fits your data, click to expand "
             "for the step-by-step."
         )
-        wf_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         outer.addWidget(wf_hint)
         outer.addSpacing(4)
 
@@ -317,8 +394,30 @@ class HomeWorkspace(QWidget):
         flow.addStretch()
         return wrap
 
+    def set_recent_projects(self, paths, current: Optional[str] = None) -> None:
+        """The recent projects: folders that still exist, newest first, the
+        open one marked."""
+        for row in self._recent_rows:
+            row.deleteLater()
+        self._recent_rows = []
+        shown: list[str] = []
+        for path in paths:
+            if not path or not Path(path).is_dir():
+                continue
+            if any(_same_folder(path, p) for p in shown):
+                continue
+            shown.append(str(path))
+        for path in shown[: self.RECENT_LIMIT]:
+            row = _RecentProject(path, bool(current) and _same_folder(path, current))
+            row.clicked.connect(lambda _c=False, p=path: self.recent_project_clicked.emit(p))
+            self._recent_layout.addWidget(row)
+            self._recent_rows.append(row)
+        self._recent_list.setVisible(bool(self._recent_rows))
+        self._no_recents.setVisible(not self._recent_rows)
+
     def refresh_theme(self) -> None:
-        pass
+        for row in self._recent_rows:
+            row.refresh_theme()
 
     def iter_completed_steps(self):
         return iter(())

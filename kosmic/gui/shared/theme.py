@@ -732,6 +732,36 @@ def get_stylesheet() -> str:
         margin: {T.SPACE_XS}px {T.SPACE_SM}px;
     }}
 
+    /* === Home: recent projects ============================== */
+
+    QFrame[role="recent_projects"] {{
+        background-color: {c['bg_card']};
+        border: 1px solid {c['border']};
+        border-radius: {T.RADIUS_LG}px;
+    }}
+    QPushButton[role="recent_project"] {{
+        min-height: 54px;
+        padding: 0px;
+        background-color: transparent;
+        border: none;
+        border-radius: {T.RADIUS_MD}px;
+        text-align: left;
+    }}
+    QPushButton[role="recent_project"]:hover {{
+        background-color: {c['bg_active']};
+    }}
+    QLabel[role="recent_project_name"] {{
+        font-size: 14px;
+        font-weight: 600;
+        color: {c['fg_primary']};
+        background: transparent;
+    }}
+    QLabel[role="recent_project_folder"] {{
+        font-size: 12px;
+        color: {c['fg_secondary']};
+        background: transparent;
+    }}
+
     /* === Tooltips ========================================= */
 
     QToolTip {{

@@ -316,11 +316,17 @@ def test_show_empty_returns_to_welcome(qapp, project):
     ws.deleteLater()
 
 
-def test_recent_projects_render_on_the_welcome_page(qapp, tmp_path):
+def test_with_no_project_the_overview_offers_new_open_and_home(qapp):
     from kosmic.gui.project.workspace import ProjectWorkspace
     ws = ProjectWorkspace()
-    ws.set_recent_projects([str(tmp_path), str(tmp_path / "missing")])
-    assert ws._recents_layout.count() == 1
+    ws.show_empty()
+    asked = []
+    ws.new_project_requested.connect(lambda: asked.append("new"))
+    ws.home_requested.connect(lambda: asked.append("home"))
+    buttons = {b.text(): b for b in ws.findChildren(type(ws._next_btn).__mro__[1])}
+    buttons["New project..."].click()
+    buttons["Recent projects are on Home"].click()
+    assert asked == ["new", "home"] and "Open project..." in buttons
     ws.deleteLater()
 
 

@@ -1121,7 +1121,7 @@ class DownloadTab(TabbedPage):
         if detected is None:
             accession = Path(self.project_dir).name
             self.data_status_changed.emit(
-                "No data registered — add data from the Project page."
+                "No data registered — add data from the Overview."
             )
             self._tab_status_label.setText("No data registered")
             self._loaded_frame.hide()
@@ -1130,7 +1130,7 @@ class DownloadTab(TabbedPage):
             self._import_title.setText(accession)
             self._import_subtitle.setText(
                 "No data is registered for this study yet. Use "
-                "'Add Data...' on the Project page to import a local "
+                "'Add Data...' on the Overview to import a local "
                 "file, download from GEO, or assemble from parts.")
             self._import_section.show()
             self._update_forward_nav()
