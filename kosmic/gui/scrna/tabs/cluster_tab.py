@@ -2048,6 +2048,12 @@ class ClusterTab(SidebarPage):
         for key, btn in (('pca', self.run_pca_btn), ('clustering', self.run_cluster_btn),
                          ('annotate', self._annot_go), ('subcluster', self.focus_run_btn)):
             self._pager.add_action(key, btn, primary=True)
+        # Your own relabels: Undo and Save beside Annotate. Continue waits
+        # until they are saved.
+        self._pager.add_action('annotate', a.undo_annot_btn, primary=False)
+        self._pager.add_action('annotate', a.save_annot_btn, primary=False)
+        self._pager.hold_when(a.has_unsaved_edits)
+        a.edits_changed.connect(self._pager.refresh)
         self._pager.finish()
         self._pager.on_show(self._on_stage_shown)
         self._pager.show('pca')
@@ -3087,6 +3093,7 @@ class ClusterTab(SidebarPage):
         self._focus = focus
         self._focus_source = SubsetSource(focus.adata)
         self.annotate_tab.set_source(self._focus_source)
+        self._pager.want(self.annotate_tab.save_annot_btn, False)
         self._umap_widget.set_selectable(False)
         # The population is subclustered and annotated on its own; the
         # study's PCA and clustering wait until the focus closes.
@@ -3100,6 +3107,7 @@ class ClusterTab(SidebarPage):
         self._focus_source = None
         self._focus_requested = {}
         self.annotate_tab.set_source(None)
+        self._pager.want(self.annotate_tab.save_annot_btn, True)
         self._umap_widget.set_selectable(True)
         for key in ('pca', 'clustering'):
             self._step_bar.set_enabled(key, True)

@@ -147,15 +147,22 @@ want to name more finely by hand.
 *Run ORA* on the marker methods adds an over-representation test per
 cluster, which is more robust than a raw score when a cluster is small.
 
-The cluster table underneath shows each cluster's assigned type and
-lets you change it by hand — pick from the dropdown, **Save Changes**.
+The cluster table shows each cluster's cell type, how sure the method
+is, and any flags, in that order, with the evidence after them; columns
+with nothing in them are hidden. The line above it counts the flagged
+clusters. **Show top genes** opens the selected cluster's top
+differential genes under the table. Change a label by hand by
+double-clicking it, or right-click a row to rename, merge or mark it
+Unknown; then **Save changes**, beside Annotate, writes it to the file.
+**Undo my changes** goes back to the labels the last annotation gave.
+Continue stays plain while there are unsaved changes.
 Once a study has been subclustered, the table lists the subclusters
 (`7.0`, `7.1`, …) in place of the clusters they were split from, with
 every other cluster under its own number, so each subcluster can be
 checked and relabelled on its own; its top genes are ranked against the
 other rows the first time you click one.
 When the file came with the authors' own labels (kept in
-`obs['cell_type_author']`), the *Author Type* column shows the label
+`obs['cell_type_author']`), the *Authors' label* column shows the label
 that dominates each cluster and the share of the cluster's labelled
 cells it covers; hover for the full breakdown. The line above the table
 gives the overall figure: the percentage of author-labelled cells that
@@ -166,8 +173,8 @@ a combined atlas each study's authors named the types their own way, so
 the comparison is made within each study: a cell agrees when it carries
 the most common label of its own study in its cluster, and the hover
 text lists that label for each study.
-**Use existing cell_type** keeps labels that came with the dataset and
-skips annotation.
+Labels that came with the dataset are kept until you annotate; the
+line at the top of the methods says so. Annotating replaces them.
 
 The **Flags** column is where to look first. The QC step filters cells
 one at a time, and a doublet or a damaged nucleus passes every per-cell
@@ -261,7 +268,7 @@ labels. A population needs at least 50 cells, and Harmony is skipped
 when its cells come from a single batch. Running clustering on the whole
 study again removes `leiden_sub`, because its ids name the old clusters;
 the cell types it gave are kept. An automated annotation of the whole
-study, or *Undo Changes*, replaces those cell types too, and asks first.
+study, or *Undo my changes*, replaces those cell types too, and asks first.
 
 ## What is saved
 

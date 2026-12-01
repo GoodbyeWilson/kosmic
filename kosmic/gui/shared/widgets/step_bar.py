@@ -229,6 +229,7 @@ class StagePager(QObject):
         self._data_id = None
         self.current = self._order[0]
         self._shown_hooks: list = []
+        self._holds: list = []
         self.next_btn = PrimaryButton("")
         self.next_btn.clicked.connect(self.go_next)
         self.next_btn.hide()
@@ -261,6 +262,16 @@ class StagePager(QObject):
     def want(self, btn, wanted: bool) -> None:
         """Whether 'btn' shows when its stage is shown."""
         self._wanted[btn] = bool(wanted)
+        if btn in self._actions.get(self.current, ()):
+            btn.setVisible(bool(wanted))
+
+    def hold_when(self, test) -> None:
+        """Keep Continue plain while test() is true (unsaved edits)."""
+        self._holds.append(test)
+
+    def refresh(self) -> None:
+        """Re-apply Next and Continue after something test()s changed."""
+        self._sync_next()
 
     def on_show(self, hook) -> None:
         """Call hook(key) each time a stage is shown."""
@@ -321,7 +332,8 @@ class StagePager(QObject):
         # step) is the one blue button.
         required_done = all(self._done[k] for k in self._order if not self._optional[k])
         emphasise(self.next_btn, not required_done)
-        self._page.action_bar.hold_continue(not required_done)
+        self._page.action_bar.hold_continue(
+            not required_done or any(test() for test in self._holds))
 
     def go_next(self) -> None:
         nxt = self._next_stage()
