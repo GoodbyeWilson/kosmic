@@ -35,7 +35,7 @@ def app():
 
 
 def test_right_click_unknown_updates_obs_and_the_table(app):
-    from kosmic.gui.scrna.tabs.annotate_tab import AnnotateTab
+    from kosmic.gui.scrna.tabs.annotate_tab import _TYPE_COL, AnnotateTab
 
     class MW:
         current_adata = None
@@ -54,12 +54,13 @@ def test_right_click_unknown_updates_obs_and_the_table(app):
     t.adata = a
     t._populate_cluster_table()
     tbl = t.cluster_table
-    assert tbl.item(1, 3).text() == 'Fibroblast'
+    assert tbl.item(1, _TYPE_COL).text() == 'Fibroblast'
 
     t._apply_cluster_reannotation(1, 'Unknown')       # what "Mark as Unknown" calls
     assert (a.obs.loc[a.obs['leiden'] == '1', 'cell_type'] == 'Unknown').all()
     assert (a.obs.loc[a.obs['leiden'] == '0', 'cell_type'] == 'Cardiomyocyte').all()
-    assert tbl.item(1, 3).text() == 'Unknown'          # visible without any other refresh
+    assert tbl.item(1, _TYPE_COL).text() == 'Unknown'  # visible without any other refresh
+    assert t.has_unsaved_edits() and t.undo_annot_btn.isEnabled()
     assert t.save_annot_btn.isEnabled()
     assert a.uns['cluster_type_source'] == {'1': 'manual'}
 

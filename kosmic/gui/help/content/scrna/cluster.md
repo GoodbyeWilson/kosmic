@@ -1,14 +1,22 @@
 # Cluster
 
-Turns a normalised matrix into cell types, in three stages the sidebar
-shows as cards: **PCA**, **Clustering**, **Annotate**. A fourth card,
-**Subcluster**, refines the labels of one population at a time. The
-UMAP fills the screen; the *Elbow Plot* tab sits beside it, and a strip
-of resolution thumbnails runs underneath. Each card says what it did
-once it has run; the study's methods record is in its **Details** on the
-Overview, under **Methods**.
+Turns a normalised matrix into cell types, in three stages chosen from
+the bar across the top: **PCA**, **Clustering**, **Annotate**. A fourth,
+**Subcluster** (optional), refines the labels of one population at a
+time. Each stage has its own screen, built around what you decide from,
+with its settings beside it: PCA shows the elbow plot; Clustering shows
+the UMAP with a strip of resolution thumbnails underneath; Annotate
+shows the cluster table; Subcluster shows the UMAP again. The stage's
+action is at the foot of its settings (**Run PCA**, **Run clustering**,
+**Annotate with CellTypist**, **Subcluster selection**); it is blue
+while the stage still needs doing. When you arrive, the next stage to do
+is shown; after a stage runs it stays on screen so you can look at the
+result, and **Next**, in the bar at the bottom of the page, takes you on.
+Subcluster is reached from the stage bar only; once Annotate is done,
+**Continue** goes to Marker Check. The study's methods record is in its
+**Details** on the Overview, under **Methods**.
 
-![Cluster: PCA, Clustering and Annotate cards; the UMAP coloured by cell type; Elbow Plot and Annotate tabs above it](img/cluster.png)
+![Cluster: the stage bar across the top; the UMAP coloured by cell type with the clustering settings beside it](img/cluster.png)
 
 ## PCA
 
@@ -34,7 +42,7 @@ Two options that matter more than they look:
   dataset costs more memory than everything else together. HVG
   selection has already removed most of what scaling would help with.
 
-**Run PCA**, then look at the **Elbow Plot**. KOSMIC marks the elbow —
+**Run PCA**, then look at the elbow plot beside the settings. KOSMIC marks the elbow —
 the knee of the variance curve on a log scale, which is where the decay
 slows rather than the corner of the first few PCs' steep drop — with a
 floor of 10, and puts it in *PCs to use*; you can change it. On the DCM
@@ -139,15 +147,22 @@ want to name more finely by hand.
 *Run ORA* on the marker methods adds an over-representation test per
 cluster, which is more robust than a raw score when a cluster is small.
 
-The cluster table underneath shows each cluster's assigned type and
-lets you change it by hand — pick from the dropdown, **Save Changes**.
+The cluster table shows each cluster's cell type, how sure the method
+is, and any flags, in that order, with the evidence after them; columns
+with nothing in them are hidden. The line above it counts the flagged
+clusters. **Show top genes** opens the selected cluster's top
+differential genes under the table. Change a label by hand by
+double-clicking it, or right-click a row to rename, merge or mark it
+Unknown; then **Save changes**, beside Annotate, writes it to the file.
+**Undo my changes** goes back to the labels the last annotation gave.
+Continue stays plain while there are unsaved changes.
 Once a study has been subclustered, the table lists the subclusters
 (`7.0`, `7.1`, …) in place of the clusters they were split from, with
 every other cluster under its own number, so each subcluster can be
 checked and relabelled on its own; its top genes are ranked against the
 other rows the first time you click one.
 When the file came with the authors' own labels (kept in
-`obs['cell_type_author']`), the *Author Type* column shows the label
+`obs['cell_type_author']`), the *Authors' label* column shows the label
 that dominates each cluster and the share of the cluster's labelled
 cells it covers; hover for the full breakdown. The line above the table
 gives the overall figure: the percentage of author-labelled cells that
@@ -158,8 +173,8 @@ a combined atlas each study's authors named the types their own way, so
 the comparison is made within each study: a cell agrees when it carries
 the most common label of its own study in its cluster, and the hover
 text lists that label for each study.
-**Use existing cell_type** keeps labels that came with the dataset and
-skips annotation.
+Labels that came with the dataset are kept until you annotate; the
+line at the top of the methods says so. Annotating replaces them.
 
 The **Flags** column is where to look first. The QC step filters cells
 one at a time, and a doublet or a damaged nucleus passes every per-cell
@@ -212,26 +227,27 @@ neighbour graph, UMAP and Leiden clusters, because the genes and
 components chosen over every cell are the ones that separate the major
 cell types, not the states within one of them.
 
-1. Colour the UMAP by the column that defines the population, usually
-   `leiden` or `cell_type`, and click a cell of it, or its row in the
-   legend. The other groups turn grey, the selected rows in the legend
-   turn bold, and a bar above the plot names the selection and its cell
-   count. Ctrl-click adds or removes groups of the same column, so two
-   clusters of one cell type can be subclustered together. Clicking
-   empty space clears the selection. The legend is the easier way to
-   pick a small cluster, or one that overlaps others on the plot; with
-   many clusters it scrolls.
-2. Check the settings in the **Subcluster** card. They start from how
-   the study itself was embedded and clustered: HVG count, Harmony and
-   its batch key, PCs, neighbours and resolution. Click **Subcluster** in
-   the bar.
-3. The plot and the Annotate controls now show only the population,
-   and the bar reads *All cells › …*. PCA and Clustering are greyed out,
-   because they act on the whole study. Name the subclusters as you would
-   name clusters: from the top differential genes, by hand, or with any
-   of the annotation methods. **Re-run** with only a new resolution keeps
-   the population's UMAP and the labels given so far; changing any other
-   setting subclusters it afresh.
+1. On the **Subcluster** screen, colour the UMAP by the column that
+   defines the population, usually `leiden` or `cell_type`, and click a
+   cell of it, or its row in the legend. The other groups turn grey, the
+   selected rows in the legend turn bold, and the top of the settings
+   says what is selected and how many cells. Ctrl-click adds or removes
+   groups of the same column, so two clusters of one cell type can be
+   subclustered together; **Clear**, or clicking empty space, clears the
+   selection. The legend is the easier way to pick a small cluster, or
+   one that overlaps others on the plot; with many clusters it scrolls.
+   Groups are picked only on this screen.
+2. Check the settings. They start from how the study itself was
+   embedded and clustered: HVG count, Harmony and its batch key, PCs,
+   neighbours and resolution. Click **Subcluster selection**.
+3. The plot and the Annotate screen now show only the population, and
+   the top of the settings names it. PCA and Clustering are greyed out
+   in the stage bar, because they act on the whole study. Name the
+   subclusters as you would name clusters: from the top differential
+   genes, by hand, or with any of the annotation methods. **Re-run with
+   these settings** with only a new resolution keeps the population's
+   UMAP and the labels given so far; changing any other setting
+   subclusters it afresh.
 4. **Apply** writes the result onto the study and saves it. **Discard**
    closes the population and leaves the study as it was. Switching study
    or closing KOSMIC with a population open asks which.
@@ -253,7 +269,7 @@ labels. A population needs at least 50 cells, and Harmony is skipped
 when its cells come from a single batch. Running clustering on the whole
 study again removes `leiden_sub`, because its ids name the old clusters;
 the cell types it gave are kept. An automated annotation of the whole
-study, or *Undo Changes*, replaces those cell types too, and asks first.
+study, or *Undo my changes*, replaces those cell types too, and asks first.
 
 ## What is saved
 

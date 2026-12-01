@@ -8,9 +8,9 @@ from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QLabel, QPushButton, QLineEdit, QCompleter,
     QCheckBox, QFrame,
-    QScrollArea, QTabWidget,
+    QScrollArea,
 )
-from PyQt6.QtCore import Qt, pyqtSignal, QTimer
+from PyQt6.QtCore import QEvent, QObject, Qt, pyqtSignal, QTimer
 from PyQt6.QtGui import QPixmap, QFont, QColor
 from pathlib import Path
 from typing import Optional
@@ -23,7 +23,7 @@ from kosmic.gui.shared.theme import get_color, style_pg_plot, NoScrollComboBox, 
 from kosmic.gui.shared.plots import InteractivePlot
 from kosmic.gui.shared.widgets import (
     BaseWorker, SidebarPage, SecondaryLabel, SectionHeader, PrimaryButton,
-    SecondaryButton, StageAccordion, StageSummaryCard,
+    SecondaryButton, StagePager, StatusLabel, emphasise, settings_panel, stage_screen,
 )
 from kosmic.paths import processed_data_dir, processed_h5ad_path
 from kosmic.gui.shared import borderless, dialogs, run_worker
@@ -1565,6 +1565,19 @@ class _SweepStrip(QWidget):
 # ClusterTab
 # ---------------------------------------------------------------------------
 
+class _EnabledWatch(QObject):
+    """Calls back when a watched widget is enabled or disabled."""
+
+    def __init__(self, callback, parent=None):
+        super().__init__(parent)
+        self._callback = callback
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.EnabledChange:
+            self._callback()
+        return False
+
+
 class ClusterTab(SidebarPage):
     """Preview-first clustering tab with integrated PCA, interactive UMAP, and sweep strip."""
 
@@ -1603,36 +1616,12 @@ class ClusterTab(SidebarPage):
         self._setup_ui()
 
     def _setup_ui(self):
-        # Sidebar lives on self.sidebar_layout (provided by SidebarPage).
-        left_layout = self.sidebar_layout
-
-        # ═══ Analysis summary: one card per stage; each card expands in
-        # place (accordion) to show that stage's settings. ═══
-        left_layout.addWidget(SectionHeader("ANALYSIS SUMMARY"))
-        self._accordion = StageAccordion(left_layout)
-
-        self._pca_card = StageSummaryCard("PCA", icon="bar-chart-2")
-        self._pca_card.set_summary(["Not run yet"])
-        left_layout.addWidget(self._pca_card)
-        self._accordion.add_card('pca', self._pca_card)
-
-        self._cluster_card = StageSummaryCard("Clustering", icon="umap")
-        self._cluster_card.set_summary(["Not run yet"])
-        left_layout.addWidget(self._cluster_card)
-        self._accordion.add_card('clustering', self._cluster_card)
-
-        self._annot_card = StageSummaryCard("Annotate", icon="cells")
-        self._annot_card.set_summary(["Not run yet"])
-        left_layout.addWidget(self._annot_card)
-        self._accordion.add_card('annotate', self._annot_card)
-
-        self._focus_card = StageSummaryCard("Subcluster", icon="microscope")
-        self._focus_card.set_summary(["Click a group on the UMAP"])
-        left_layout.addWidget(self._focus_card)
-        self._accordion.add_card('subcluster', self._focus_card)
-
-        left_layout.addStretch()
-        self._accordion.finalize()
+        # One screen per stage, each built around its picture with the
+        # stage's settings beside it: the elbow plot for PCA, the UMAP for
+        # Clustering and Subcluster, the cluster table for Annotate. A step
+        # bar on top switches stage; the stage's action is in the action
+        # bar. No side panel.
+        self.splitter.widget(0).hide()
 
         # ═══ Drawer page: PCA settings ═══
         pca_page = QWidget()
@@ -1716,11 +1705,10 @@ class ClusterTab(SidebarPage):
         self.run_cluster_btn.setEnabled(False)
         cluster_page_layout.addWidget(self.run_cluster_btn)
 
-        cluster_elbow_link = QPushButton("View elbow plot")
+        cluster_elbow_link = QPushButton("See the elbow plot (PCA)")
         cluster_elbow_link.setProperty("role", "link_accent")
         cluster_elbow_link.setCursor(Qt.CursorShape.PointingHandCursor)
-        cluster_elbow_link.clicked.connect(
-            lambda: self._right_tabs.setCurrentIndex(0))
+        cluster_elbow_link.clicked.connect(lambda: self._pager.show('pca'))
         cluster_page_layout.addWidget(
             cluster_elbow_link, alignment=Qt.AlignmentFlag.AlignLeft)
 
@@ -1814,13 +1802,6 @@ class ClusterTab(SidebarPage):
         self.batch_status_label.setVisible(False)
         pca_page_layout.addWidget(self.batch_status_label)
 
-        pca_elbow_link = QPushButton("View elbow plot")
-        pca_elbow_link.setProperty("role", "link_accent")
-        pca_elbow_link.setCursor(Qt.CursorShape.PointingHandCursor)
-        pca_elbow_link.clicked.connect(
-            lambda: self._right_tabs.setCurrentIndex(0))
-        pca_page_layout.addWidget(
-            pca_elbow_link, alignment=Qt.AlignmentFlag.AlignLeft)
         pca_page_layout.addStretch()
 
         # ── Clustering drawer page: resolution tools ──
@@ -1877,15 +1858,15 @@ class ClusterTab(SidebarPage):
         focus_layout.setSpacing(8)
 
         focus_hint = SecondaryLabel(
-            "Click a cluster or cell type on the UMAP or in its legend to "
-            "select it; Ctrl-click adds groups of the same column. The selection gets "
-            "its own genes, PCA, graph, UMAP and clusters, and is annotated "
-            "on its own. The study is not changed until you apply the "
-            "result.")
+            "Click a cluster or cell type on the UMAP or in its legend; "
+            "Ctrl-click adds more of the same column. The selection gets its "
+            "own genes, PCA, graph, UMAP and clusters, and is annotated on "
+            "its own. The study is not changed until you apply the result.")
         focus_hint.setWordWrap(True)
         focus_layout.addWidget(focus_hint)
 
-        self._focus_sel_label = SecondaryLabel("No selection")
+        # What is selected, or the population open (and its subclusters).
+        self._focus_sel_label = StatusLabel("Nothing selected yet.")
         self._focus_sel_label.setWordWrap(True)
         focus_layout.addWidget(self._focus_sel_label)
 
@@ -1945,18 +1926,21 @@ class ClusterTab(SidebarPage):
         focus_layout.addWidget(self.focus_run_btn)
         focus_layout.addStretch()
 
-        # ═══ Install the settings pages into their summary cards ═══
-        self._pca_card.set_settings_widget(pca_page)
-        self._cluster_card.set_settings_widget(cluster_page)
-        self._annot_card.set_settings_widget(self.annotate_tab.controls_widget)
-        self._focus_card.set_settings_widget(focus_page)
-
-        # ---- Right: preview area (tabbed: UMAP | Elbow Plot) ----
+        # ---- The stages ----
         right_layout = self.content_layout
+        stages = (('pca', 'bar-chart-2', "PCA", False),
+                  ('clustering', 'umap', "Clustering", False),
+                  ('annotate', 'cells', "Annotate", False),
+                  ('subcluster', 'microscope', "Subcluster", True))
+        self._pager = StagePager(self, stages, landing='clustering')
+        self._step_bar = self._pager.bar
+        top = QHBoxLayout()
+        top.addWidget(self._step_bar)
+        top.addStretch(1)
+        right_layout.addLayout(top)
+        right_layout.addWidget(self._pager.stack, 1)
 
-        self._right_tabs = QTabWidget()
-
-        # Tab 1: Elbow Plot (shown first — PCA is the first step)
+        # PCA: the elbow plot, the PCA settings beside it.
         elbow_container = QWidget()
         elbow_layout = borderless(QVBoxLayout, elbow_container)
 
@@ -1975,28 +1959,17 @@ class ClusterTab(SidebarPage):
         self._elbow_info_label.setVisible(False)
         elbow_layout.addWidget(self._elbow_info_label)
 
-        self._right_tabs.addTab(elbow_container, "Elbow Plot")
+        self._pager.add_screen('pca', stage_screen(elbow_container, settings_panel(pca_page)))
 
-        # Tab 2: UMAP + sweep strip
+        # Clustering and Subcluster: the UMAP (with the resolution sweep
+        # under it), moved to whichever of the two is shown.
         umap_container = QWidget()
         umap_container_layout = borderless(QVBoxLayout, umap_container)
         self._umap_widget.tsne_computed.connect(self._on_tsne_ready)
         self._umap_widget.selection_changed.connect(self._update_focus_bar)
 
-        # Focus bar: the selected groups, then the open focus (ADR-008)
-        self._focus_bar = QFrame()
-        self._focus_bar.setObjectName("info_panel")
-        focus_bar_layout = QHBoxLayout(self._focus_bar)
-        focus_bar_layout.setContentsMargins(12, 6, 12, 6)
-        focus_bar_layout.setSpacing(8)
-        self._focus_bar_label = QLabel("")
-        self._focus_bar_label.setWordWrap(True)
-        focus_bar_layout.addWidget(self._focus_bar_label, 1)
-        self._focus_go_btn = PrimaryButton("Subcluster")
-        self._focus_go_btn.setToolTip(
-            "Subcluster the selection with the settings under Subcluster\n"
-            "in the sidebar (taken from how this study was clustered).")
-        self._focus_go_btn.clicked.connect(self._run_focus)
+        # The Subcluster panel's buttons (ADR-008): Clear the selection;
+        # with a population open, Discard or Apply it.
         self._focus_clear_btn = SecondaryButton("Clear")
         self._focus_clear_btn.clicked.connect(self._umap_widget.clear_selection)
         self._focus_apply_btn = PrimaryButton("Apply")
@@ -2008,11 +1981,6 @@ class ClusterTab(SidebarPage):
         self._focus_discard_btn.setToolTip(
             "Close the population without changing the study.")
         self._focus_discard_btn.clicked.connect(self._discard_focus)
-        for btn in (self._focus_go_btn, self._focus_clear_btn,
-                    self._focus_apply_btn, self._focus_discard_btn):
-            focus_bar_layout.addWidget(btn)
-        self._focus_bar.setVisible(False)
-        umap_container_layout.addWidget(self._focus_bar)
 
         # Visualization toolbar sits above the plot
         umap_container_layout.addWidget(self._umap_widget.build_toolbar())
@@ -2032,12 +2000,50 @@ class ClusterTab(SidebarPage):
         self._umap_stats_bar.setVisible(False)
         umap_container_layout.addWidget(self._umap_stats_bar)
 
-        self._right_tabs.addTab(umap_container, "UMAP")
+        self._umap_container = umap_container
+        self._umap_slots: dict[str, QVBoxLayout] = {}
+        for key, page in (('clustering', cluster_page), ('subcluster', focus_page)):
+            slot = QWidget()
+            self._umap_slots[key] = borderless(QVBoxLayout, slot)
+            if key == 'clustering':
+                slot.layout().addWidget(umap_container)
+            self._pager.add_screen(key, stage_screen(slot, settings_panel(page)))
 
-        # Tab 3: Annotate (table only — controls are in the drawer)
-        self._right_tabs.addTab(self.annotate_tab, "Annotate")
+        # Annotate: the cluster table, the annotation methods beside it.
+        self._pager.add_screen('annotate', stage_screen(
+            self.annotate_tab, settings_panel(self.annotate_tab.controls_widget)))
 
-        right_layout.addWidget(self._right_tabs, 1)
+        # The stage's actions, at the foot of its settings: the existing
+        # Run buttons move there; Annotate's runs the chosen method.
+        a = self.annotate_tab
+        self._annot_methods = (a.run_celltypist_btn, a.run_ref_btn,
+                               a.run_cm2_btn, a.run_annot_btn)
+        self._annot_watch = _EnabledWatch(self._mirror_annot_go_safe, self)
+        for btn in self._annot_methods:
+            btn.hide()
+            btn.installEventFilter(self._annot_watch)
+        self._annot_go = PrimaryButton("Annotate")
+        self._annot_go.clicked.connect(
+            lambda: self._annot_methods[a.method_combo.currentIndex()].click())
+        a.method_combo.currentIndexChanged.connect(lambda _i: self._sync_stages())
+        self.run_pca_btn.setText("Run PCA")
+        self.run_cluster_btn.setText("Run clustering")
+        for key, btn in (('pca', self.run_pca_btn), ('clustering', self.run_cluster_btn),
+                         ('annotate', self._annot_go), ('subcluster', self.focus_run_btn)):
+            self._pager.add_action(key, btn, primary=True)
+        self._pager.add_action('subcluster', self._focus_clear_btn, primary=False)
+        self._pager.add_action('subcluster', self._focus_discard_btn, primary=False)
+        self._pager.add_action('subcluster', self._focus_apply_btn, primary=True)
+        # Your own relabels: Undo and Save beside Annotate. Continue waits
+        # until they are saved.
+        self._pager.add_action('annotate', a.undo_annot_btn, primary=False)
+        self._pager.add_action('annotate', a.save_annot_btn, primary=False)
+        self._pager.hold_when(a.has_unsaved_edits)
+        a.edits_changed.connect(self._pager.refresh)
+        self._pager.finish()
+        self._pager.on_show(self._on_stage_shown)
+        self._pager.show('pca')
+        self._sync_stages()
 
         # Side panel progress bar — assigned by main.py
         self.progress_bar = None
@@ -2071,18 +2077,14 @@ class ClusterTab(SidebarPage):
         self._focus_source = None
         self._focus_requested = {}
         self._focus_target = None
-        self._umap_widget.set_selectable(True)
-        for card in (self._pca_card, self._cluster_card):
-            card.setEnabled(True)
+        self._sync_selectable()
+        for key in ('pca', 'clustering'):
+            self._step_bar.set_enabled(key, True)
         # Reset UI
         self._umap_widget.clear_plot()
         self._elbow_plot.clear_plot_items()
         self._elbow_plot.show_unavailable_message()
         self._sweep_strip.clear()
-        for card in (self._pca_card, self._cluster_card, self._annot_card):
-            card.set_completed(False)
-            card.set_summary(["Not run yet"])
-        self._accordion.collapse_all()
         self._update_state()
         # Reset annotate tab too
         if hasattr(self, 'annotate_tab'):
@@ -2157,31 +2159,67 @@ class ClusterTab(SidebarPage):
                 _refresh_style(self.pca_status)
                 # Auto-fill spinbox from existing PCA
                 self.pca_compute_spin.setValue(n_pcs)
-                self._pca_card.set_completed(True)
-                self._pca_card.set_summary([f"{n_pcs} PCs computed"])
             else:
                 self.pca_status.setText("")
                 self.pca_status.setProperty("role", "secondary")
                 _refresh_style(self.pca_status)
-                self._pca_card.set_completed(False)
-                self._pca_card.set_summary(["Not run yet"])
 
             # Auto-detect pre-existing clustering and mark step complete
             if has_umap and has_leiden:
-                self._right_tabs.setCurrentIndex(1)  # UMAP tab
                 self.main_window.mark_step_complete(4)  # Cluster step
-                self._cluster_card.set_completed(True)
-                n_cl = self.adata.obs['leiden'].nunique()
-                self._cluster_card.set_summary([f"{n_cl} Leiden clusters"])
-            else:
-                self._cluster_card.set_completed(False)
-                self._cluster_card.set_summary(["Not run yet"])
+        self._sync_stages()
 
-            # Auto-detect pre-existing annotation
-            if 'cell_type' in self.adata.obs.columns:
-                n_types = self.adata.obs['cell_type'].nunique()
-                self._annot_card.set_completed(True)
-                self._annot_card.set_summary([f"{n_types} cell types"])
+    def _sync_stages(self) -> None:
+        """The step bar's ticks, the header's count and the Annotate
+        action's name. StagePager shows the next stage to do on new data,
+        and keeps a stage shown after it runs."""
+        a = self.adata
+        obs = a.obs.columns if a is not None else ()
+        done = {
+            'pca': a is not None and 'X_pca' in a.obsm,
+            'clustering': a is not None and 'X_umap' in a.obsm and 'leiden' in obs,
+            'annotate': 'cell_type' in obs,
+            'subcluster': SUBCLUSTER_COLUMN in obs,
+        }
+        method = self.annotate_tab.method_combo.currentText()
+        self._annot_go.setText(f"Annotate with {method}")
+        self._mirror_annot_go()
+        # The stage's action is blue until the stage is done.
+        for key, btn in (('pca', self.run_pca_btn), ('clustering', self.run_cluster_btn),
+                         ('annotate', self._annot_go)):
+            emphasise(btn, not done[key])
+        page_header = getattr(self, 'page_header', None)
+        if page_header is not None:          # the workspace frames the page
+            required = [k for k in done if k != 'subcluster']
+            n = sum(done[k] for k in required)
+            page_header.set_status('completed' if n == len(required) else 'not_run',
+                                   f"{n} of {len(required)} done")
+        path = self.file_path or getattr(self.main_window, 'current_h5ad_path', None)
+        self._pager.update(done, data_id=str(path) if a is not None else None)
+
+    def _mirror_annot_go_safe(self) -> None:
+        if hasattr(self, '_annot_go'):
+            self._mirror_annot_go()
+
+    def _mirror_annot_go(self) -> None:
+        """Annotate is enabled when the chosen method's own Run would be."""
+        btn = self._annot_methods[self.annotate_tab.method_combo.currentIndex()]
+        self._annot_go.setEnabled(btn.isEnabled())
+
+    def _sync_selectable(self) -> None:
+        """Groups are picked on the UMAP only on the Subcluster screen, and
+        not while a population is open."""
+        self._umap_widget.set_selectable(
+            self._pager.current == 'subcluster' and self._focus is None)
+
+    def _on_stage_shown(self, key: str) -> None:
+        """Clustering and Subcluster share the UMAP: it moves to the one shown."""
+        self._sync_selectable()
+        if key in self._umap_slots and self._umap_container.parent() is not None:
+            slot = self._umap_slots[key]
+            if slot.indexOf(self._umap_container) < 0:
+                slot.addWidget(self._umap_container)
+                self._umap_container.show()
 
     def _update_preview(self):
         """Update the interactive embedding with current data."""
@@ -2244,7 +2282,6 @@ class ClusterTab(SidebarPage):
         if self._focus is not None:
             # The population was annotated; the study is untouched.
             self._show_embedding(self._focus.adata, 'cell_type')
-            self._right_tabs.setCurrentIndex(1)
             return
         # Pull updated adata from annotate tab
         if self.annotate_tab.adata is not None:
@@ -2255,14 +2292,7 @@ class ClusterTab(SidebarPage):
             self._last_adata_version = self.main_window._adata_version
         # Switch color-by to cell_type and refresh
         self._update_preview()
-        # Update the Annotate summary card
-        if self.adata is not None and 'cell_type' in self.adata.obs.columns:
-            n_types = self.adata.obs['cell_type'].nunique()
-            method = self.annotate_tab.method_combo.currentText()
-            self._annot_card.set_completed(True)
-            self._annot_card.set_summary([method, f"{n_types} cell types"])
-        # Switch to UMAP tab to show annotated results
-        self._right_tabs.setCurrentIndex(1)
+        self._sync_stages()
 
     def _update_umap_info_label(self):
         """Update the stats footer below the UMAP with cluster/annotation summary."""
@@ -2383,13 +2413,7 @@ class ClusterTab(SidebarPage):
         self._update_state()
         self._update_preview()
         self._log_resolution_guidance(adata)
-        self._cluster_card.set_completed(True)
-        self._cluster_card.set_summary([
-            f"{self.n_pcs_spin.value()} PCs · k={self.neighbors_spin.value()}",
-            f"resolution {self.resolution_spin.value():.2f}",
-        ])
         # Switch to UMAP tab to show results
-        self._right_tabs.setCurrentIndex(1)  # UMAP is tab index 1
         dialogs.info(self, "Clustering Complete", message)
         self.clustering_complete.emit(str(self.h5ad_path))
 
@@ -2832,10 +2856,6 @@ class ClusterTab(SidebarPage):
             self.n_pcs_spin.setValue(self._suggested_pcs)
 
         # Switch to Elbow Plot tab to show the result
-        self._right_tabs.setCurrentIndex(0)
-        self._pca_card.set_completed(True)
-        self._pca_card.set_summary([
-            f"{self.hvg_spin.value():,} HVGs · {self.pca_compute_spin.value()} PCs"])
 
         # Update Harmony status label
         if 'X_pca_harmony' in adata.obsm:
@@ -2921,10 +2941,6 @@ class ClusterTab(SidebarPage):
         self.pca_status.setText(f"{verdict} ({cum_at_suggested:.0f}% variance)")
         self.pca_status.setProperty("role", "status_success")
         _refresh_style(self.pca_status)
-        self._pca_card.set_summary([
-            f"{self.hvg_spin.value():,} HVGs · {self.pca_compute_spin.value()} PCs",
-            f"elbow at PC {suggested}",
-        ])
 
     # ------------------------------------------------------------------
     # Focus mode: subcluster a population (ADR-008)
@@ -3070,22 +3086,24 @@ class ClusterTab(SidebarPage):
         self._focus = focus
         self._focus_source = SubsetSource(focus.adata)
         self.annotate_tab.set_source(self._focus_source)
-        self._umap_widget.set_selectable(False)
-        self._accordion.collapse_all()
-        for card in (self._pca_card, self._cluster_card):
-            card.setEnabled(False)
-        self._accordion.toggle('annotate')
+        self._pager.want(self.annotate_tab.save_annot_btn, False)
+        self._sync_selectable()
+        # The population is subclustered and annotated on its own; the
+        # study's PCA and clustering wait until the focus closes.
+        for key in ('pca', 'clustering'):
+            self._step_bar.set_enabled(key, False)
+        self._pager.show('subcluster')
         self._show_embedding(focus.adata, 'leiden')
-        self._right_tabs.setCurrentIndex(1)
 
     def _exit_focus(self, color: Optional[str] = None):
         self._focus = None
         self._focus_source = None
         self._focus_requested = {}
         self.annotate_tab.set_source(None)
-        self._umap_widget.set_selectable(True)
-        for card in (self._pca_card, self._cluster_card):
-            card.setEnabled(True)
+        self._pager.want(self.annotate_tab.save_annot_btn, True)
+        self._sync_selectable()
+        for key in ('pca', 'clustering'):
+            self._step_bar.set_enabled(key, True)
         if self.adata is not None:
             self._show_embedding(self.adata, color or (
                 'cell_type' if 'cell_type' in self.adata.obs.columns else 'leiden'))
@@ -3232,39 +3250,34 @@ class ClusterTab(SidebarPage):
         return True
 
     def _update_focus_bar(self):
-        """Show the selection, a subclustering in progress, or the open focus."""
+        """The Subcluster panel: the selection, a subclustering in progress,
+        or the open population, and the buttons that go with each."""
         running, saving = self._focus_running, self._saving
         focus = self._focus
         selection = self._umap_widget.selection() if focus is None else None
-        if focus is not None:
+        if running:
+            text, state = self._focus_running_text, 'info'
+        elif focus is not None:
             n_sub = focus.adata.obs['leiden'].nunique()
-            text = (f"All cells  ›  {focus.column} {', '.join(focus.groups)}"
-                    f"  ·  {focus.adata.n_obs:,} cells  ·  "
-                    f"{n_sub} subclusters")
-            summary = [f"{focus.column} {', '.join(focus.groups)}",
-                       f"{n_sub} subclusters · resolution "
-                       f"{focus.settings.get('resolution', 0):g}"]
+            text = (f"Open: {focus.column} {', '.join(focus.groups)}, "
+                    f"{focus.adata.n_obs:,} cells in {n_sub} subclusters. "
+                    "Name them on Annotate, then Apply.")
+            state = 'success'
         elif selection is not None:
             column, groups, n = selection
-            text = f"Selected {column} {', '.join(groups)}  ·  {n:,} cells"
-            summary = [f"Selected: {column} {', '.join(groups)}", f"{n:,} cells"]
+            text, state = f"Selected: {column} {', '.join(groups)}, {n:,} cells.", 'info'
         else:
-            text = ""
-            summary = ["Click a group on the UMAP"]
-        if running:
-            text = self._focus_running_text
-        self._focus_bar_label.setText(text)
-        self._focus_bar.setVisible(bool(text))
-        self._focus_go_btn.setVisible(focus is None)
-        self._focus_clear_btn.setVisible(focus is None)
-        self._focus_apply_btn.setVisible(focus is not None)
-        self._focus_discard_btn.setVisible(focus is not None)
-        for btn in (self._focus_go_btn, self._focus_clear_btn,
-                    self._focus_apply_btn, self._focus_discard_btn):
+            text, state = "Nothing selected yet.", 'info'
+        self._focus_sel_label.setText(text)
+        self._focus_sel_label.set_state(state)
+        self._pager.want(self._focus_clear_btn, focus is None and selection is not None)
+        self._pager.want(self._focus_apply_btn, focus is not None)
+        self._pager.want(self._focus_discard_btn, focus is not None)
+        for btn in (self._focus_clear_btn, self._focus_apply_btn, self._focus_discard_btn):
             btn.setEnabled(not running and not saving)
-        self._focus_card.set_summary(summary)
-        self._focus_sel_label.setText(summary[0])
-        self.focus_run_btn.setText("Re-run" if focus is not None
+        # One blue button: Subcluster until a population is open, then Apply.
+        emphasise(self.focus_run_btn, focus is None)
+        self.focus_run_btn.setText("Re-run with these settings" if focus is not None
                                    else "Subcluster selection")
         self.focus_run_btn.setEnabled(
             not running and not saving

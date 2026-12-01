@@ -2,7 +2,9 @@
 
 from kosmic.gui.shared.widgets.copyable_table import CopyableTableWidget
 from kosmic.gui.shared.widgets.dataset_overview import DatasetOverview
-from kosmic.gui.shared.widgets.step_bar import StepBar
+from kosmic.gui.shared.widgets.step_bar import (
+    StagePager, StepBar, emphasise, settings_panel, stage_screen,
+)
 from kosmic.gui.shared.widgets.base_worker import BaseWorker
 from kosmic.gui.shared.widgets.image_preview import ImagePreviewWidget
 from kosmic.gui.shared.widgets.results_table import Column, ResultsTable
@@ -55,7 +57,11 @@ __all__ = [
     "sync_continue_emphasis",
     "PageHeader",
     "DatasetOverview",
+    "StagePager",
     "StepBar",
+    "emphasise",
+    "settings_panel",
+    "stage_screen",
     "SidebarPage",
     "SidebarTabbedPage",
     "SimplePage",

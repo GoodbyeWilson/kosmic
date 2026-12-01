@@ -203,8 +203,12 @@ def test_qc_shows_one_stage_at_a_time(app, tmp_path):
     qc.adata.obs['pct_counts_mt'] = rng.uniform(0, 4, 40)
     qc.adata.obs['total_counts'] = rng.integers(1000, 20000, 40).astype(float)
     qc._update_controls()
-    assert qc._step_bar.current() == 'doublets' and qc._step_bar.state('filter') == 'done'
+    # Filter has run: it stays shown (its result), and Next takes you on.
+    assert qc._step_bar.current() == 'filter' and qc._step_bar.state('filter') == 'done'
     assert not qc._data_note.isHidden() and "at least" in qc._data_note.text()
+    assert not qc._pager.next_btn.isHidden() and qc._pager.next_btn.text() == "Next: Doublets"
+    qc._pager.next_btn.click()
+    assert qc._step_bar.current() == 'doublets'
     qc._doublet_skip.click()
     assert qc._step_bar.current() == 'normalise' and qc._step_bar.state('doublets') == 'skipped'
     assert qc.page_header.chip.text() == "2 of 3 done"
@@ -216,3 +220,57 @@ def test_qc_shows_one_stage_at_a_time(app, tmp_path):
     assert "already normalised" in qc._data_note.text()
     qc._show_stage('normalise')
     assert qc._norm_preview.text().split("<br>")[1].startswith("Normalised")
+
+
+def test_cluster_shows_one_stage_at_a_time(app, tmp_path):
+    """Cluster: a step bar over one screen per stage (PCA, Clustering,
+    Annotate, Subcluster), the next stage to do shown; each stage's action
+    in the action bar; Annotate's names the chosen method."""
+    import anndata
+    import numpy as np
+    from kosmic.gui.scrna.workspace import ScRNAWorkspace
+    ws = ScRNAWorkspace()
+    cl = ws.cluster_tab
+    assert cl._pager.order == ('pca', 'clustering', 'annotate', 'subcluster')
+    rng = np.random.default_rng(0)
+    a = anndata.AnnData(rng.poisson(2, (50, 20)).astype(np.float32))
+    cl.set_data(a, str(tmp_path / "s.h5ad"))
+    assert cl._step_bar.current() == 'pca' and not cl.run_pca_btn.isHidden()
+    assert cl.run_cluster_btn.isHidden()                      # another stage's action
+    assert cl.page_header.chip.text() == "0 of 3 done"
+    # PCA and clustering done (new data): on to Annotate.
+    b = a.copy()
+    b.obsm['X_pca'] = rng.normal(size=(50, 5))
+    b.obsm['X_umap'] = rng.normal(size=(50, 2))
+    b.obs['leiden'] = (np.arange(50) % 3).astype(str)
+    cl.set_data(b, str(tmp_path / "t.h5ad"))
+    assert cl._step_bar.current() == 'annotate' and cl.page_header.chip.text() == "2 of 3 done"
+    assert not cl._annot_go.isHidden() and cl._annot_go.text() == "Annotate with CellTypist"
+    cl.annotate_tab.method_combo.setCurrentIndex(3)
+    assert cl._annot_go.text() == "Annotate with PanglaoDB"
+    assert all(btn.isHidden() for btn in cl._annot_methods)  # one Run, in the action bar
+    # Clustering and Subcluster share the UMAP.
+    cl._pager.show('subcluster')
+    assert cl._umap_slots['subcluster'].indexOf(cl._umap_container) >= 0
+    cl._pager.show('clustering')
+    assert cl._umap_slots['clustering'].indexOf(cl._umap_container) >= 0
+    assert cl._pager.next_btn.text() == "Next: Annotate"
+    # Annotated: Subcluster (optional, after the last required stage) is
+    # reached from the step bar, not by Next; Continue is the way on.
+    b.obs['cell_type'] = 'T cell'
+    cl._sync_stages()
+    cl._pager.show('annotate')
+    assert cl._pager.next_btn.isHidden()
+    assert not cl.action_bar._continue_held
+    # A stage's action sits at the foot of its settings, not in the action bar.
+    assert cl._annot_go.parentWidget() is not cl.action_bar
+    assert cl.run_pca_btn.parentWidget() is not cl.action_bar
+
+
+def test_staged_pages_reset_when_the_study_closes(app):
+    """Closing the study resets QC and Cluster without error."""
+    from kosmic.gui.scrna.workspace import ScRNAWorkspace
+    ws = ScRNAWorkspace()
+    ws.qc_tab.reset_state()
+    ws.cluster_tab.reset_state()
+    assert ws.cluster_tab.page_header.chip.text() == "0 of 3 done"

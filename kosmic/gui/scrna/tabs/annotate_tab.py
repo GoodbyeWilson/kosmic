@@ -43,6 +43,16 @@ _FOCUS_PRESET_QSETTING_KEY = 'annotate/last_focus_preset'
 # re-clustered. An automated pass or Undo replaces the labels they gave.
 _MANUAL_EDIT_KEYS = ('manual_relabels', EARLIER_EDITS_KEY)
 
+#: The cluster table's columns, by their position in the schema.
+_TYPE_COL = 3          # Cell type (the label; editable)
+#: The order the columns are shown in: cluster, cells, cell type,
+#: confidence, flags, then the evidence (authors' label, runner-up, fine
+#: type, score, ORA).
+_VIEW_ORDER = (0, 1, _TYPE_COL, 7, 9, 2, 8, 5, 4, 6)
+#: Columns hidden when no cluster has a value in them.
+_OPTIONAL_COLS = {2: 'author', 4: 'score_text', 5: 'detail_text',
+                  6: 'ora_text', 8: 'runner_text'}
+
 
 # ---------------------------------------------------------------------------
 # Workers
@@ -640,6 +650,8 @@ class AnnotateTab(QWidget):
 
     log_message = pyqtSignal(str)
     annotation_complete = pyqtSignal(str)  # emitted with status message
+    #: Hand edits went unsaved, or were saved or undone.
+    edits_changed = pyqtSignal()
 
     def __init__(self, main_window, embedded=True):
         # AnnotateTab is structurally embedded: ClusterTab mounts
@@ -678,6 +690,7 @@ class AnnotateTab(QWidget):
         self.ref_worker = None
         self._source = WorkspaceSource(self.main_window)
         self.save_annot_btn.setVisible(True)
+        self._set_unsaved(False)
         self.adata = None
         self.h5ad_path = None
         self._last_adata_version = -1
@@ -699,10 +712,6 @@ class AnnotateTab(QWidget):
         self.annot_status = StatusLabel("")
         self.annot_status.setWordWrap(True)
         left_layout.addWidget(self.annot_status)
-
-        self.use_existing_check = QCheckBox("Use existing cell_type")
-        self.use_existing_check.setChecked(True)
-        left_layout.addWidget(self.use_existing_check)
 
         left_layout.addWidget(QLabel("Method"))
         self.method_combo = NoScrollComboBox()
@@ -999,7 +1008,7 @@ class AnnotateTab(QWidget):
         right_layout = QVBoxLayout(right_widget)
         right_layout.setContentsMargins(0, 0, 0, 0)
 
-        summary_group = SettingsGroup("Cluster Summary")
+        summary_group = SettingsGroup("Clusters")
         summary_layout = QVBoxLayout()
         summary_layout.setContentsMargins(0, 0, 0, 0)
         summary_layout.setSpacing(6)
@@ -1009,18 +1018,34 @@ class AnnotateTab(QWidget):
         self.cluster_table.set_schema([
             Column("Cluster",      "cluster",     "s"),
             Column("Cells",        "count",       ",d"),
-            Column("Author Type",  "author",      "s"),
-            Column("Assigned Type", "assigned",   "s"),
-            Column("Score",        "score_text",  "s"),
-            Column("Fine Type",    "detail_text", "s"),
-            Column("ORA p-val",    "ora_text",    "s", na_text="—"),
+            Column("Authors' label", "author",    "s",
+                   tooltip="The authors' label that most of the cluster's "
+                           "cells carry, and the share that carry it."),
+            Column("Cell type",    "assigned",    "s",
+                   tooltip="The cluster's label. Double-click or right-click to change it."),
+            Column("Score",        "score_text",  "s",
+                   tooltip="The method's score for the type it chose: the mean "
+                           "probability (CellTypist), the correlation with the "
+                           "reference (Reference Atlas) or the marker score "
+                           "(CellMarker, PanglaoDB)."),
+            Column("Fine type",    "detail_text", "s"),
+            Column("ORA p-val",    "ora_text",    "s", na_text="—",
+                   tooltip="Over-representation test of the cluster's markers "
+                           "(marker methods with Run ORA only)."),
             Column("Confidence",   "conf",        "s"),
             Column("Runner-up",    "runner_text", "s"),
-            Column("Flags",        "flags_text",  "s"),
+            Column("Flags",        "flags_text",  "s",
+                   tooltip="Why a cluster needs checking. Hover a flag for details."),
         ])
         header = self.cluster_table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         header.setStretchLastSection(True)
+        # Shown in the order you check a cluster: its label, how sure, why
+        # to look, then the evidence. The code keeps the columns' own
+        # positions (_TYPE_COL etc.); only the view is reordered.
+        for visual, logical in enumerate(_VIEW_ORDER):
+            header.moveSection(header.visualIndex(logical), visual)
+        self.cluster_table.verticalHeader().setVisible(False)
         self.cluster_table.setHorizontalScrollMode(QTableWidget.ScrollMode.ScrollPerPixel)
         self.cluster_table.setToolTip("Right-click for options, double-click 'Assigned Type' to rename")
         self.cluster_table.cellDoubleClicked.connect(self._on_cluster_table_double_click)
@@ -1034,6 +1059,16 @@ class AnnotateTab(QWidget):
         self.author_agreement_label = HintLabel("")
         self.author_agreement_label.setWordWrap(True)
         self.author_agreement_label.setVisible(False)
+        above = QHBoxLayout()
+        self.flag_summary = StatusLabel("")
+        above.addWidget(self.flag_summary, 1)
+        self.top_genes_btn = QPushButton("Show top genes")
+        self.top_genes_btn.setObjectName("secondary_button")
+        self.top_genes_btn.setCheckable(True)
+        self.top_genes_btn.setToolTip("The selected cluster's top differential genes, under the table.")
+        self.top_genes_btn.toggled.connect(self._show_top_genes)
+        above.addWidget(self.top_genes_btn)
+        summary_layout.addLayout(above)
         summary_layout.addWidget(self.author_agreement_label)
         summary_layout.addWidget(self.cluster_table)
 
@@ -1046,20 +1081,24 @@ class AnnotateTab(QWidget):
         summary_layout.addWidget(hint_label)
 
         btn_layout = QHBoxLayout()
-        self.save_annot_btn = QPushButton("Save Changes")
-        self.save_annot_btn.setToolTip("Save current annotations to h5ad file")
+        self.save_annot_btn = QPushButton("Save changes")
+        self.save_annot_btn.setObjectName("secondary_button")
+        self.save_annot_btn.setToolTip("Write the labels you changed by hand to the study's file.")
         self.save_annot_btn.clicked.connect(self._save_annotations)
         self.save_annot_btn.setEnabled(False)
         btn_layout.addWidget(self.save_annot_btn)
 
-        self.undo_annot_btn = QPushButton("Undo Changes")
-        self.undo_annot_btn.setToolTip("Revert to the last automated annotation")
+        self.undo_annot_btn = QPushButton("Undo my changes")
+        self.undo_annot_btn.setObjectName("secondary_button")
+        self.undo_annot_btn.setToolTip("Go back to the labels the last annotation gave.")
         self.undo_annot_btn.clicked.connect(self._undo_annotation_changes)
         self.undo_annot_btn.setEnabled(False)
         btn_layout.addWidget(self.undo_annot_btn)
         summary_layout.addLayout(btn_layout)
 
-        top_genes_group = SettingsGroup("Top Differential Genes (selected cluster)")
+        top_genes_group = SettingsGroup("Top genes of the selected cluster")
+        self._top_genes_group = top_genes_group
+        top_genes_group.hide()             # until 'Show top genes'
         top_genes_layout = QVBoxLayout()
         top_genes_layout.setContentsMargins(0, 0, 0, 0)
         self._setup_top_genes_panel(top_genes_layout)
@@ -1100,6 +1139,7 @@ class AnnotateTab(QWidget):
         """
         self._source = source or WorkspaceSource(self.main_window)
         self.save_annot_btn.setVisible(self._source.writes_file)
+        self._set_unsaved(False)
         self._current_top_genes_cluster = None
         self._top_genes_table.setRowCount(0)
         self.cluster_table.setRowCount(0)
@@ -1172,7 +1212,7 @@ class AnnotateTab(QWidget):
     def _update_status(self):
         """Update button enable/disable based on current data."""
         if self.adata is None:
-            self.annot_status.setText("No data loaded. Run clustering first.")
+            self.annot_status.setText("No study loaded.")
             self.annot_status.set_state('warning')
             self.run_annot_btn.setEnabled(False)
             self.run_celltypist_btn.setEnabled(False)
@@ -1188,13 +1228,14 @@ class AnnotateTab(QWidget):
 
         if has_cell_type:
             n_types = self.adata.obs['cell_type'].nunique()
-            self.annot_status.setText(f"cell_type column exists ({n_types} types)")
+            self.annot_status.setText(
+                f"This study has {n_types} cell types. Annotating again replaces them.")
             self.annot_status.set_state('success')
         elif can_annotate:
-            self.annot_status.setText("Clusters found \u2014 ready for annotation")
+            self.annot_status.setText("Clusters found. Pick a method, then annotate.")
             self.annot_status.set_state('info')
         else:
-            self.annot_status.setText("No clusters found \u2014 run clustering first")
+            self.annot_status.setText("No clusters yet: run Clustering first.")
             self.annot_status.set_state('warning')
 
         self.run_annot_btn.setEnabled(can_annotate)
@@ -1415,16 +1456,15 @@ class AnnotateTab(QWidget):
         else:
             self.author_agreement_label.setVisible(False)
 
-        has_annotations = (ct_col is not None
-                           and 'cell_type_auto' in self.adata.obs.columns)
-        self.save_annot_btn.setEnabled(has_annotations)
-        self.undo_annot_btn.setEnabled(has_annotations)
+        self._show_flag_summary(df)
+        self._hide_empty_columns(df)
+        self._sync_edit_buttons()
 
         self._table_updating = False
 
     def _on_cluster_table_double_click(self, row, col):
         """Handle double-click on cluster table — open dropdown for cell type column."""
-        if col != 3:  # "Assigned Type" column
+        if col != _TYPE_COL:
             return
 
         available_types = ["Unknown"]
@@ -1459,7 +1499,7 @@ class AnnotateTab(QWidget):
         """Handle direct cell edits in the cluster table."""
         if getattr(self, '_table_updating', False):
             return
-        if col != 3:  # "Assigned Type" column
+        if col != _TYPE_COL:
             return
         item = self.cluster_table.item(row, col)
         if item:
@@ -1476,7 +1516,7 @@ class AnnotateTab(QWidget):
             cluster_item = self.cluster_table.item(row, 0)
             cluster_id = cluster_item.text() if cluster_item else ""
             current_type = ""
-            type_item = self.cluster_table.item(row, 3)
+            type_item = self.cluster_table.item(row, _TYPE_COL)
             if type_item:
                 current_type = type_item.text()
 
@@ -1490,7 +1530,7 @@ class AnnotateTab(QWidget):
             merge_menu = menu.addMenu("Merge with...")
             other_types = set()
             for r in range(self.cluster_table.rowCount()):
-                item = self.cluster_table.item(r, 3)
+                item = self.cluster_table.item(r, _TYPE_COL)
                 if item and item.text() and item.text() != current_type:
                     other_types.add(item.text())
             for t in sorted(other_types):
@@ -1549,11 +1589,61 @@ class AnnotateTab(QWidget):
         # The table shows what is in obs; redraw it so the change is visible
         # at once, and enable Save so it can be written.
         self._populate_cluster_table()
-        self.save_annot_btn.setEnabled(True)
+        self._set_unsaved(True)
 
     # ------------------------------------------------------------------
     # Top differential genes panel
     # ------------------------------------------------------------------
+
+    # ------------------------------------------------------------------
+    # The table's surroundings: flags, hidden columns, Save / Undo
+    # ------------------------------------------------------------------
+
+    def _show_flag_summary(self, df) -> None:
+        n = int((df['flags_text'].astype(str).str.len() > 0).sum()) if len(df) else 0
+        if not len(df):
+            self.flag_summary.setText("")
+        elif n:
+            self.flag_summary.setText(
+                f"{n} cluster{'s' if n > 1 else ''} flagged: check "
+                f"{'these' if n > 1 else 'it'} first (Flags column).")
+            self.flag_summary.set_state('warning')
+        else:
+            self.flag_summary.setText("No clusters flagged.")
+            self.flag_summary.set_state('success')
+
+    def _hide_empty_columns(self, df) -> None:
+        for col, key in _OPTIONAL_COLS.items():
+            values = df[key] if len(df) and key in df else []
+            empty = all(v is None or v != v or str(v).strip() in ('', '—')
+                        for v in values)
+            self.cluster_table.setColumnHidden(col, empty)
+
+    def _set_unsaved(self, unsaved: bool) -> None:
+        """Whether hand edits (or an undo) are not yet in the file."""
+        self._unsaved = unsaved
+        self._sync_edit_buttons()
+        self.edits_changed.emit()
+
+    def has_unsaved_edits(self) -> bool:
+        return getattr(self, '_unsaved', False)
+
+    def _sync_edit_buttons(self) -> None:
+        from kosmic.gui.shared.widgets.step_bar import emphasise
+        unsaved = self.has_unsaved_edits()
+        self.save_annot_btn.setEnabled(unsaved)
+        emphasise(self.save_annot_btn, unsaved)
+        a = self.adata
+        self.undo_annot_btn.setEnabled(
+            a is not None and 'cell_type_auto' in a.obs.columns
+            and any(a.uns.get(k) for k in _MANUAL_EDIT_KEYS))
+
+    def _show_top_genes(self, on: bool) -> None:
+        self._top_genes_group.setVisible(on)
+        self.top_genes_btn.setText("Hide top genes" if on else "Show top genes")
+        row = self.cluster_table.currentRow()
+        if on and row >= 0:
+            self._on_cluster_row_clicked(row, 0)
 
     def _setup_top_genes_panel(self, parent_layout):
         """
@@ -1607,6 +1697,8 @@ class AnnotateTab(QWidget):
             return
         cluster_id = cluster_item.text()
         self._current_top_genes_cluster = cluster_id
+        if self._top_genes_group.isHidden():
+            return                       # ranked when 'Show top genes' is on
 
         # A cached ranking is reused only when it ranked the clusters the
         # table lists; one made per 'leiden' cluster has no subclusters.
@@ -1738,6 +1830,7 @@ class AnnotateTab(QWidget):
             target.parent.mkdir(parents=True, exist_ok=True)
             save_h5ad(current, target, atomic=True)
             self._record_manual_relabels()
+            self._set_unsaved(False)
             self._on_status(f"Annotations saved to {target}")
             dialogs.info(self, "Saved", f"Annotations saved to:\n{target}")
         except Exception as e:
@@ -1792,6 +1885,7 @@ class AnnotateTab(QWidget):
             self.adata.uns.pop(key, None)
         self._last_adata_version = self._source.publish(self.adata)
         self._populate_cluster_table()
+        self._set_unsaved(True)
         self._on_status("Reverted to automated annotation")
 
 
@@ -1911,6 +2005,7 @@ class AnnotateTab(QWidget):
         self._last_adata_version = self._source.publish(adata)
         self._record_annotation(self._pending_annotation)
         self._update_status()
+        self._set_unsaved(False)
         self.annotation_complete.emit(message)
         dialogs.info(self, "Annotation Complete", message)
 
@@ -1969,6 +2064,7 @@ class AnnotateTab(QWidget):
         self._record_annotation({**self._pending_annotation,
                                  **adata.uns.get('celltypist_model', {})})
         self._update_status()
+        self._set_unsaved(False)
         self.annotation_complete.emit(message)
         dialogs.info(self, "Annotation Complete", message)
 
@@ -2175,6 +2271,7 @@ class AnnotateTab(QWidget):
         self._last_adata_version = self._source.publish(adata)
         self._record_annotation(self._pending_annotation)
         self._update_status()
+        self._set_unsaved(False)
         self.annotation_complete.emit(message)
         dialogs.info(self, "Annotation Complete", message)
 

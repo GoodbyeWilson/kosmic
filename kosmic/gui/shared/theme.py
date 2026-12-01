@@ -141,6 +141,15 @@ def get_colors() -> dict:
     return DARK_COLORS if _current_mode == ThemeMode.DARK else LIGHT_COLORS
 
 
+def _on_stage_card(widget) -> bool:
+    w = widget.parentWidget() if hasattr(widget, 'parentWidget') else None
+    while w is not None:
+        if w.property("role") == "stage_card":
+            return True
+        w = w.parentWidget()
+    return False
+
+
 def style_pg_plot(plot_widget, title: str = '', left_label: str = '',
                   bottom_label: str = ''):
     """Apply the current theme to a pyqtgraph PlotWidget.
@@ -151,7 +160,7 @@ def style_pg_plot(plot_widget, title: str = '', left_label: str = '',
     """
     from PyQt6.QtGui import QFont
 
-    bg = get_color('bg_primary')
+    bg = get_color('bg_secondary' if _on_stage_card(plot_widget) else 'bg_primary')
     fg = get_color('fg_primary')
     fg2 = get_color('fg_secondary')
     border = get_color('border')
@@ -1205,6 +1214,35 @@ def get_stylesheet() -> str:
         color: {c['fg_secondary']};
         font-size: 13px;
         background: transparent;
+    }}
+
+    /* === Stage screens (QC, Cluster): the picture and its settings, each
+       in an outline on the page's own colour (widgets/step_bar.py) ===== */
+    QFrame[role="stage_card"] {{
+        background-color: transparent;
+        border: 1px solid {c['border']};
+        border-radius: {T.RADIUS_LG}px;
+    }}
+    QFrame[role="stage_card"] QLabel,
+    QFrame[role="stage_card"] QCheckBox,
+    QFrame[role="stage_card"] QRadioButton,
+    QFrame[role="stage_card"] QScrollArea,
+    QFrame[role="stage_card"] .QWidget,
+    QFrame[role="stage_card"] QStackedWidget,
+    QFrame[role="stage_card"] QSplitter,
+    QWidget#stage_settings {{
+        background-color: transparent;
+    }}
+
+    /* A titled box on a card: the title heads the section, no second border. */
+    QFrame[role="stage_card"] QGroupBox {{
+        background-color: transparent;
+        border: none;
+    }}
+    QFrame[role="stage_card"] QGroupBox::title {{
+        background-color: transparent;
+        left: 0px;
+        padding: 0px;
     }}
 
     /* === Dataset overview (widgets/dataset_overview.py) =============== */
