@@ -5,7 +5,8 @@ shows as cards: **PCA**, **Clustering**, **Annotate**. A fourth card,
 **Subcluster**, refines the labels of one population at a time. The
 UMAP fills the screen; the *Elbow Plot* tab sits beside it, and a strip
 of resolution thumbnails runs underneath. Each card says what it did
-once it has run; *View full report* gives the numbers.
+once it has run; the study's methods record is in its **Details** on the
+Overview, under **Methods**.
 
 ![Cluster: PCA, Clustering and Annotate cards; the UMAP coloured by cell type; Elbow Plot and Annotate tabs above it](img/cluster.png)
 

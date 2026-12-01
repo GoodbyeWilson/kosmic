@@ -450,6 +450,7 @@ def get_stylesheet() -> str:
        'QPushButton:disabled', so without this a disabled primary
        button keeps its accent colour and reads as clickable. */
     QPushButton#primary_button:disabled,
+    QPushButton#secondary_button:disabled,
     QPushButton[role="primary"]:disabled {{
         background-color: {c['bg_secondary']};
         color: {c['fg_tertiary']};
@@ -1169,6 +1170,42 @@ def get_stylesheet() -> str:
     QPushButton[role="dataset_card"][active="true"] {{
         color: {c['fg_primary']};
         border: 2px solid {c['success']};
+    }}
+
+    /* === Stages of a page (widgets/step_bar.py) and their screens ===== */
+
+    QToolButton[role="step_pill"] {{
+        background: transparent;
+        border: 1px solid transparent;
+        border-radius: 15px;
+        padding: 5px 12px;
+        color: {c['fg_secondary']};
+        font-size: 13px;
+    }}
+    QToolButton[role="step_pill"]:hover {{
+        background-color: {c['bg_hover']};
+    }}
+    QToolButton[role="step_pill"]:checked {{
+        background-color: {tint(c['accent_primary'], 0.14)};
+        border-color: {tint(c['accent_primary'], 0.55)};
+        color: {c['fg_primary']};
+    }}
+    /* A fact about the data that changes what the page asks of you. */
+    QLabel[role="info_note"] {{
+        background-color: {tint(c['accent_primary'], 0.10)};
+        border: 1px solid {tint(c['accent_primary'], 0.35)};
+        border-radius: {T.RADIUS_MD}px;
+        padding: 8px 12px;
+        color: {c['fg_primary']};
+        font-size: 12px;
+    }}
+    /* What the stage's action would do, under its settings. */
+    QLabel[role="preview_count"] {{
+        border-top: 1px solid {c['border']};
+        padding-top: 8px;
+        color: {c['fg_secondary']};
+        font-size: 13px;
+        background: transparent;
     }}
 
     /* === Dataset overview (widgets/dataset_overview.py) =============== */

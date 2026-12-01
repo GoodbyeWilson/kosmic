@@ -86,7 +86,7 @@ def test_a_large_filtered_matrix_keeps_every_barcode(tmp_path, small_whitelist):
 
 
 def test_without_cells_only_every_barcode_is_read(tmp_path, small_whitelist):
-    """The SoupX raw-matrix read needs the empty droplets."""
+    """Off, every barcode is read, empty droplets included."""
     _write_10x(tmp_path)
     assert load_10x_folder(tmp_path).n_obs == 100
 

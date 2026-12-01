@@ -253,32 +253,3 @@ class StageAccordion:
         if self._stretch_idx is not None:
             any_open = any(c.is_expanded() for c in self._cards.values())
             self._layout.setStretch(self._stretch_idx, 0 if any_open else 1)
-
-
-def show_methods_report(parent, h5ad_path) -> None:
-    """Show the study's recorded methods (provenance methods.md) for the
-    working h5ad, or an info dialog when nothing is recorded yet."""
-    from pathlib import Path
-
-    from kosmic.gui.shared import dialogs
-
-    methods = None
-    if h5ad_path:
-        candidate = Path(h5ad_path).parent / "methods.md"
-        if candidate.exists():
-            methods = candidate.read_text(encoding="utf-8")
-    if not methods:
-        dialogs.info(
-            parent, "No Report Yet",
-            "No methods have been recorded for this study yet.\n"
-            "Run an analysis stage first.")
-        return
-    from PyQt6.QtWidgets import QDialog, QTextBrowser
-    dlg = QDialog(parent)
-    dlg.setWindowTitle("Analysis Report")
-    dlg.resize(560, 620)
-    dlg_layout = QVBoxLayout(dlg)
-    browser = QTextBrowser()
-    browser.setMarkdown(methods)
-    dlg_layout.addWidget(browser)
-    dlg.exec()

@@ -171,3 +171,48 @@ def test_every_workflow_page_leads_on(app):
     assert bar.continue_btn.objectName() == "primary_button"
     assert scrna.gene_names_tab._apply_btn.parent() is bar
     assert scrna.inspect_tab.save_setup_btn.parent() is scrna.inspect_tab.action_bar
+
+
+def test_qc_shows_one_stage_at_a_time(app, tmp_path):
+    """QC: a step bar over one screen per stage (filter, doublets,
+    normalise), the next stage to do shown; the stage's action in the action
+    bar says what it does; Skip on the optional stage; Normalise shows each
+    cell's total counts."""
+    import anndata
+    import numpy as np
+    import pandas as pd
+    from kosmic.gui.scrna.workspace import ScRNAWorkspace
+    ws = ScRNAWorkspace()
+    qc = ws.qc_tab
+    assert qc._stage_order == ('filter', 'doublets', 'normalise')
+    rng = np.random.default_rng(0)
+    counts = rng.poisson(5, (40, 30)).astype(np.float32) * 10
+    qc.adata = anndata.AnnData(counts)
+    qc.h5ad_path = tmp_path / "s.h5ad"
+    qc._update_controls()
+    assert qc._step_bar.current() == 'filter' and not qc._filter_go.isHidden()
+    assert qc._doublet_go.isHidden()                         # another stage's action
+    assert qc.page_header.chip.text() == "0 of 3 done"
+    # The histogram's live count names the action.
+    qc._qc_histogram.set_data(pd.DataFrame(
+        {'n_genes_by_counts': rng.integers(100, 3000, 40).astype(float)}))
+    qc._qc_histogram.set_threshold('n_genes_by_counts', 'min', 1000)
+    assert qc._filter_go.text().startswith("Remove ") and "would be removed" in qc._filter_preview.text()
+    # Filtered: on to the next stage, with its Skip.
+    qc.adata.obs['n_genes_by_counts'] = rng.integers(400, 3000, 40)
+    qc.adata.obs['pct_counts_mt'] = rng.uniform(0, 4, 40)
+    qc.adata.obs['total_counts'] = rng.integers(1000, 20000, 40).astype(float)
+    qc._update_controls()
+    assert qc._step_bar.current() == 'doublets' and qc._step_bar.state('filter') == 'done'
+    assert not qc._data_note.isHidden() and "at least" in qc._data_note.text()
+    qc._doublet_skip.click()
+    assert qc._step_bar.current() == 'normalise' and qc._step_bar.state('doublets') == 'skipped'
+    assert qc.page_header.chip.text() == "2 of 3 done"
+    # Normalise: each cell's total counts, and what normalising will do.
+    assert not qc._norm_go.isHidden()
+    assert "Normalising rescales every cell to" in qc._norm_preview.text()
+    qc.adata.X = np.log1p(qc.adata.X / 100)                  # normalised
+    qc._update_controls()
+    assert "already normalised" in qc._data_note.text()
+    qc._show_stage('normalise')
+    assert qc._norm_preview.text().split("<br>")[1].startswith("Normalised")

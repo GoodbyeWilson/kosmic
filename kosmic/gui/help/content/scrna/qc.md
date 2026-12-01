@@ -1,9 +1,25 @@
 # Quality Control
 
-Four stages, left to right in the sidebar: **Filter** low-quality
-cells, remove **Doublets**, optionally subtract **Ambient** RNA, then
-**Normalise**. Each stage's card shows what it did once it has run, and
-*View full report* gives the numbers in one place.
+Three stages in the standard order, chosen from the bar across the top:
+**Filter cells**, **Doublets** (optional), then **Normalise**. Doublet
+detection works on raw counts, so it comes before normalising. Each stage
+has its own screen, built around what you decide from: Filter shows the
+histogram with the thresholds beside it and a live count of the cells
+they would remove; Doublets shows each cell's doublet score; Normalise
+shows each cell's total counts, the spread normalising removes. The
+stage's action is in the bar at the foot and says what it does (**Remove
+2,121 cells**, **Remove 35 doublets**, **Normalise**); it is blue while
+the stage still needs doing. Doublets has **Skip**. When you arrive, the
+next stage to do is shown, and a note above the histogram says what the
+data already is (normalised; the fewest genes and highest mitochondrial
+share present).
+
+Ambient RNA is corrected in one place: the **Decontaminate** step
+(DecontX), after clustering, which writes corrected counts beside the
+originals for DE to use.
+
+The study's methods record (what every processing step ran with) is in
+its **Details** on the Overview, under **Methods**.
 
 The plot on the right is the thing to look at before you touch a
 number. It is a histogram of one QC metric per cell — genes per cell,
@@ -104,23 +120,9 @@ calls were removed and not only detected. Scores and calls stay in
 For a deposit whose authors have already removed doublets, Scrublet is
 not needed.
 
-## Ambient (SoupX)
-
-Optional, and unusual to need here — most ambient-RNA handling in KOSMIC
-happens after annotation in the [Decontaminate](decontx.md) step, which
-knows the cell types. SoupX at this stage is for datasets that arrive
-with an obvious soup problem before clustering.
-
-*Auto-estimate* derives the contamination fraction from cluster
-markers; *Manual fraction* applies a fixed one (0.05–0.20 is typical).
-The subtraction is the standard SoupX method, reimplemented so it runs
-in seconds rather than half an hour on a large dataset. It needs the
-raw 10x output to estimate the soup profile — **Browse…** to point at
-it.
-
 ## Normalise
 
-**Normalize & Save** rescales every cell to *Target sum* total counts
+**Normalise** rescales every cell to *Target sum* total counts
 (10,000, the scanpy convention) and applies log(1 + x). Before it does,
 it makes sure the counts are in `layers['counts']` (the Filter step
 puts them there) — that layer is what differential expression reads,

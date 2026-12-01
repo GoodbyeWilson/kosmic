@@ -276,7 +276,8 @@ def test_the_details_dialog_shows_a_study(qapp, project):
     dlg = StudyDetailsDialog(project / "GSE2_ECs", "subset", "GSE2")
     assert dlg.kind_label.text() == "Subset of GSE2"
     assert [dlg.tabs.tabText(i) for i in range(dlg.tabs.count())] == [
-        "Overview", "Data", "Mapping"]
+        "Overview", "Data", "Mapping", "Methods"]
+    assert dlg.methods_text.toPlainText().startswith("Nothing recorded yet")
     assert dlg.steps.rows["data"][1].property("done") is False   # no data yet
     opened = []
     dlg.open_in.connect(opened.append)

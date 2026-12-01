@@ -368,8 +368,8 @@ def load_10x_folder(folder, cells_only=False, progress=None):
     cells_only : bool
         Import mode: a matrix with more than large_10x.LARGE_BARCODES
         barcodes is read in chunks, and if it holds every whitelist barcode
-        only the cells are kept (see large_10x). Off for callers that need
-        the empty droplets, such as SoupX.
+        only the cells are kept (see large_10x). Off reads every barcode,
+        empty droplets included.
     progress : callable(str), optional
         Messages from the chunked reader.
 
