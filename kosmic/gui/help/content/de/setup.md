@@ -6,6 +6,9 @@ condition columns are set in single-cell analysis (Inspect); the link
 under the checks goes there. **Change study…** and **Import external
 dataset…** are at the foot of the page.
 
+Loading here frees single-cell analysis's copy of a study, and KOSMIC
+asks first; see [One dataset in memory](../scrna/load_data.md#one-dataset-in-memory).
+
 ## Input format
 
 KOSMIC expects an AnnData .h5ad file with raw counts in `layers['counts']` (what the scRNA QC step writes), or in `.raw` or `X` for a file from elsewhere. The file should already be QC-filtered and annotated with metadata columns in adata.obs.

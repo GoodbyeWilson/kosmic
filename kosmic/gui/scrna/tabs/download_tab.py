@@ -121,6 +121,16 @@ class DownloadTab(SimplePage):
         self._convert_btn.clicked.connect(self._auto_convert)
         self._convert_btn.hide()
 
+        # Offered when a load was declined because DE holds the study.
+        self._load_here_btn = PrimaryButton("Load it here")
+        self._load_here_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self._load_here_btn.clicked.connect(
+            lambda: self._load_and_set_adata(self._declined_path, confirmed=True))
+        self._load_here_btn.hide()
+        #: A load the user declined this visit; not asked again until they
+        #: click "Load it here" or open the workspace again.
+        self._declined_path = None
+
         # Top-left, at a width set by the window: nothing moves as the
         # page loads.
         row = QHBoxLayout()
@@ -580,8 +590,12 @@ class DownloadTab(SimplePage):
             # Raw copy already exists
             self.main_window.raw_h5ad_path = str(raw_copy)
 
-    def _load_and_set_adata(self, h5ad_path: str):
-        """Load the h5ad file in a background thread so the UI stays responsive."""
+    def _load_and_set_adata(self, h5ad_path: str, confirmed: bool = False):
+        """Load the h5ad file in a background thread so the UI stays responsive.
+
+        Loading frees differential expression's copy of a study (one
+        dataset in memory), so the user is asked first unless 'confirmed'.
+        """
         from pathlib import Path
 
         # If a load is already in progress, skip to avoid destroying the running thread
@@ -590,6 +604,20 @@ class DownloadTab(SimplePage):
 
         h5ad_path = str(h5ad_path)
         file_name = Path(h5ad_path).name
+        if not confirmed:
+            if h5ad_path == self._declined_path:
+                return
+            if not self.main_window.confirm_load(h5ad_path):
+                self._declined_path = h5ad_path
+                self._set_loading(False)
+                self._overview.show_message(
+                    f"{file_name} is not loaded here",
+                    "Differential expression has this study in memory. Load it "
+                    "here to continue; differential expression then frees its copy.",
+                    [self._load_here_btn])
+                self._update_forward_nav()
+                return
+        self._declined_path = None
 
         # The status bar and the page say what is happening now, not
         # whatever the page showed last ('No data registered' from the
@@ -604,9 +632,11 @@ class DownloadTab(SimplePage):
         except OSError:
             size = ""
         study = Path(self.project_dir).name if self.project_dir else ""
+        note = self.main_window.release_note
+        self.main_window.release_note = ""
         self._overview.show_loading(
-            f"Loading {file_name}",
-            " · ".join(t for t in (study, size) if t)
+            f"Reloading {file_name}" if note else f"Loading {file_name}",
+            " · ".join(t for t in (note, study, size) if t)
             + (" · large files take a few minutes" if "GB" in size else ""))
         self._set_loading(True)
 
@@ -1119,6 +1149,10 @@ class DownloadTab(SimplePage):
         if not self._overview.is_loading():
             header.set_status('completed' if loaded else 'not_run',
                               "Loaded" if loaded else "Not loaded")
+
+    def allow_load_prompt(self) -> None:
+        """Opening the workspace again asks again about a declined load."""
+        self._declined_path = None
 
     def is_loading(self) -> bool:
         """Loading or converting the study's dataset now."""

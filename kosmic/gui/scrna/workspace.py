@@ -82,6 +82,11 @@ class ScRNAWorkspace(QWidget):
         self.settings = QSettings("KOSMIC", "KOSMIC")
         self.current_project_dir = None
         self.current_adata = None
+        #: Asked before a load that would free another workspace's dataset;
+        #: AppWindow sets it. Returns False to not load.
+        self.confirm_load = lambda path: True
+        #: Why the dataset was freed, shown while it reloads; then cleared.
+        self.release_note = ""
         self.current_h5ad_path = None
         self.raw_h5ad_path = None
         self._adata_version = 0

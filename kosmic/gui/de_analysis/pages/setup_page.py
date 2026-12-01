@@ -138,6 +138,13 @@ class SetupPage(SimplePage):
         self._msg_scrna_btn = SecondaryButton("Go to single-cell analysis →")
         self._msg_scrna_btn.clicked.connect(self.ws.open_scrna_requested.emit)
         self._msg_scrna_btn.hide()
+        self._load_here_btn = SecondaryButton("Load it here")
+        self._load_here_btn.clicked.connect(
+            lambda: self._start_load(self._declined_path, confirmed=True))
+        self._load_here_btn.hide()
+        #: A load the user declined this visit; not asked again until they
+        #: click "Load it here" or open the workspace again.
+        self._declined_path = None
 
         layout = ov.extra_layout
 
@@ -267,6 +274,10 @@ class SetupPage(SimplePage):
             return
         self._restore_counts_choice(path)
         self._start_load(str(path))
+
+    def allow_load_prompt(self) -> None:
+        """Opening the workspace again asks again about a declined load."""
+        self._declined_path = None
 
     def _set_ready(self, ready: bool, status: str = "") -> None:
         """The header chip and Continue: loaded, or not (yet)."""
@@ -532,18 +543,37 @@ class SetupPage(SimplePage):
         """User picked a file: load it (in the background)."""
         self._start_load(str(path))
 
-    def _start_load(self, path: str) -> None:
+    def _start_load(self, path: str, confirmed: bool = False) -> None:
+        """Load 'path' in the background. Loading frees single-cell
+        analysis's copy of a study (one dataset in memory), so the user is
+        asked first unless 'confirmed'."""
         if self._load_worker is not None and self._load_worker.isRunning():
             return
+        path = str(path)
+        if not confirmed:
+            if path == self._declined_path:
+                return
+            if not self.ws.confirm_load(path):
+                self._declined_path = path
+                self._set_ready(False)
+                self._overview.show_message(
+                    f"{Path(path).name} is not loaded here",
+                    "Single-cell analysis has this study in memory. Load it here "
+                    "to run DE; single-cell analysis then frees its copy.",
+                    [self._load_here_btn])
+                return
+        self._declined_path = None
         self._config_frame.hide()
         try:
             size = file_size_text(Path(path).stat().st_size)
         except OSError:
             size = ""
         counts = dict(self._COUNTS_OPTIONS).get(self.ws.counts_choice, "")
+        note = self.ws.release_note
+        self.ws.release_note = ""
         self._overview.show_loading(
-            f"Loading {Path(path).name}",
-            " · ".join(t for t in (size, counts) if t))
+            f"Reloading {Path(path).name}" if note else f"Loading {Path(path).name}",
+            " · ".join(t for t in (note, size, counts) if t))
         self.page_header.set_status('running', "Loading")
         self.action_bar.set_continue_enabled(False, "Wait for the dataset to load.")
         self.ws.status_message.emit(f"DE: loading {Path(path).name}...")
