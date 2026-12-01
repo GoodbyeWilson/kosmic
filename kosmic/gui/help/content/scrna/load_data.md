@@ -13,6 +13,18 @@ same place. A study activated while another workspace is in front
 Expression) is not loaded here until you open this workspace, so only
 one dataset is held in memory at a time.
 
+## One dataset in memory
+
+KOSMIC keeps one dataset in memory at a time. Differential expression
+reads the study's counts from disk, so when it loads them single-cell
+analysis frees its copy; loading in single-cell analysis frees DE's.
+Before either happens KOSMIC asks, naming the file that would be freed:
+**Load** goes ahead, **Stay** keeps you where you were. Everything each
+step saved is kept, and the freed workspace reloads its dataset when you
+go back to it, saying why. The one thing a switch can lose is a change
+to the sample and condition setup in Inspect that has not been saved;
+the question says so and offers to take you to Inspect first.
+
 ![Load Data with a dataset loaded: the dataset's cells, genes and file size, then its checks](img/load_data.png)
 
 ## Reading the page

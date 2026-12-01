@@ -82,6 +82,11 @@ class DEWorkspace(QWidget):
         # auto cross-push must not clobber an explicit import).
         self._last_scrna_adata_version = None
         self._manual_load = False
+        #: Asked before a load that would free another workspace's dataset;
+        #: AppWindow sets it. Returns False to not load.
+        self.confirm_load = lambda path: True
+        #: Why the dataset was freed, shown while it reloads; then cleared.
+        self.release_note = ""
 
         # Config
         self.sample_col = ''

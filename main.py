@@ -591,6 +591,7 @@ class AppWindow(QMainWindow):
         # one dataset is in memory at a time. Re-detect with the workspace
         # visible and the deferred load starts.
         if ws.current_adata is None and ws.current_project_dir:
+            ws.download_tab.allow_load_prompt()
             ws.download_tab.on_tab_activated()
         active_tab = ws.stack.currentIndex()
         self._sidebar.set_active_step(active_tab)
@@ -599,6 +600,8 @@ class AppWindow(QMainWindow):
     def _activate_de(self):
         ws = self._de_workspace
 
+        if ws is not None:
+            ws.setup_page.allow_load_prompt()
         # Cross-push latest adata / project dir from scRNA.
         if ws and self._scrna_workspace is not None:
             scrna = self._scrna_workspace
@@ -737,11 +740,69 @@ class AppWindow(QMainWindow):
         if scrna is None or scrna.current_adata is None:
             return
         held = scrna.current_h5ad_path or "its dataset"
+        scrna.release_note = f"It was freed when differential expression loaded {Path(path).name}"
         scrna.release_dataset(
             f"Released {Path(held).name} from memory: DE is loading {Path(path).name}.")
         self._output_panel.log(
             f"Released {Path(held).name} from the scRNA workspace: DE is loading "
             f"{Path(path).name}. One dataset is kept in memory at a time.")
+
+    _WORKSPACE_NAMES = {"scrna": "single-cell analysis", "de": "differential expression"}
+
+    def _held_elsewhere(self, loader: str):
+        """(workspace, the file it holds) when a load in 'loader' would free
+        another workspace's dataset (_on_de_dataset_loaded and
+        _on_scrna_dataset_loaded do the freeing), else None."""
+        if loader == "de":
+            scrna = self._scrna_workspace
+            if scrna is not None and scrna.current_adata is not None:
+                return "scrna", scrna.current_h5ad_path
+        else:
+            de = self._de_workspace
+            if (de is not None and de.current_adata is not None
+                    and getattr(de, '_manual_load', False)):
+                return "de", getattr(de, 'h5ad_path', None)
+        return None
+
+    def _confirm_release(self, loader: str, path: str) -> bool:
+        """Ask before a load in 'loader' frees the other workspace's dataset.
+        "Stay" goes back to the other workspace (to Inspect when it has
+        unsaved setup changes) and returns False."""
+        held = self._held_elsewhere(loader)
+        if held is None:
+            return True
+        holder, held_path = held
+        here, there = self._WORKSPACE_NAMES[loader], self._WORKSPACE_NAMES[holder]
+        held_name = Path(held_path).name if held_path else "its dataset"
+        try:
+            big = Path(held_path).stat().st_size > 2 * 1024 ** 3 if held_path else False
+        except OSError:
+            big = False
+        text = (f"{there.capitalize()} has {held_name} loaded. KOSMIC keeps one "
+                f"dataset in memory at a time, so loading {Path(path).name} in "
+                f"{here} frees that copy, and going back to {there} reloads it "
+                f"from disk{', which takes a few minutes for a file this size' if big else ''}. "
+                "Results that were saved are kept.")
+        unsaved = (holder == "scrna"
+                   and self._scrna_workspace.inspect_tab._setup_is_dirty())
+        if unsaved:
+            text += ("\n\nInspect has sample and condition changes that are not "
+                     "saved; loading here loses them. To keep them, stay and "
+                     "click Save in Inspect.")
+        load = f"Load in {here}"
+        stay = "Go to Inspect" if unsaved else f"Stay in {there}"
+        choice = dialogs.choose(self, f"Free the {there} copy?", text,
+                                [load, stay], escape=stay)
+        if choice == load:
+            return True
+        # Go back once the current switch has finished.
+        def go_back():
+            self._top_bar.set_active(holder)
+            self._on_mode_selected(holder)
+            if unsaved:
+                self._scrna_workspace.switch_tab(2)          # Inspect
+        QTimer.singleShot(0, go_back)
+        return False
 
     def _on_scrna_dataset_loaded(self, path: str):
         self._refresh_sidebar_context()
@@ -749,6 +810,7 @@ class AppWindow(QMainWindow):
         if de is None or de.current_adata is None or not getattr(de, '_manual_load', False):
             return
         held = getattr(de, 'h5ad_path', None) or "its dataset"
+        de.release_note = f"It was freed when single-cell analysis loaded {Path(path).name}"
         de.release_dataset()
         self._output_panel.log(
             f"Released {Path(held).name} from the DE workspace: scRNA loaded "
@@ -910,6 +972,7 @@ class AppWindow(QMainWindow):
         workspace.steps_reset.connect(self._on_steps_reset)
         workspace.tab_changed.connect(self._on_scrna_tab_changed)
         workspace.dataset_loaded.connect(self._on_scrna_dataset_loaded)
+        workspace.confirm_load = lambda path: self._confirm_release("scrna", path)
 
         workspace.download_tab.data_status_changed.connect(
             self._output_panel.log)
@@ -944,6 +1007,7 @@ class AppWindow(QMainWindow):
             workspace.study_change_requested.connect(self.set_active_study)
             workspace.open_scrna_requested.connect(self._on_de_open_scrna_requested)
             workspace.dataset_loading.connect(self._on_de_dataset_loaded)
+            workspace.confirm_load = lambda path: self._confirm_release("de", path)
             workspace.dataset_loaded.connect(self._on_de_dataset_loaded)
             self._de_workspace = workspace
 
