@@ -1,15 +1,20 @@
 # Marker Check
 
 Sense-check an annotation before you build on it. Pick a few of your cell
-types; the plot shows known markers for those types against those types. A
-correct annotation reads as a diagonal — each type bright on its own
-markers, dark on everyone else's.
+types in the panel beside the plot; the plot shows known markers for those
+types against those types. A correct annotation reads as a diagonal — each
+type bright on its own markers, dark on everyone else's.
+
+The line above the plot gives the answer in words: how many of the ticked
+types express their own markers most (more than half of their markers are
+highest in that type), and, for any that do not, where their markers are
+highest instead.
 
 ## Reading the plot
 
 The plot is laid out like **Figures → Marker Dot Plot**, for the types
 you ticked; use that page to export a figure. Columns are marker genes, kept together for each cell
-type they mark; the **Marks** column of the table below names it. Rows are the cell types you ticked, placed under
+type they mark; the **Marks** column of the gene table names it. Rows are the cell types you ticked, placed under
 the marker set they express most. Dot area is proportional to the
 percentage of cells expressing the gene; colour is mean log-normalised
 expression (a dataset holding raw counts is normalised for these genes
@@ -27,10 +32,11 @@ for its values.
   by these markers. Often real: pericytes and smooth muscle sit on a
   continuum, and endocardium is specialised endothelium.
 
-The table below lists the same genes in the plot's left-to-right order. **Marks** is the
-type the gene is a marker for; **Peak group** is the type that actually
-expresses it most. They should agree. Sorting is deliberately off, so the
-rows stay aligned with the plot.
+**Show gene table** opens a table under the plot with the same genes in
+the plot's left-to-right order. **Marks** is the type the gene is a
+marker for; **Peak group** is the type that actually expresses it most.
+They should agree; where they do not, the peak group is coloured. Sorting
+is deliberately off, so the rows stay aligned with the plot.
 
 ## Picking cell types
 

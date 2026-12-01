@@ -27,17 +27,22 @@
 # the tab assuming a tissue.
 
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QFont
+from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (
-    QComboBox, QFileDialog, QHBoxLayout, QLabel, QListWidget,
-    QListWidgetItem, QSpinBox,
+    QComboBox, QFileDialog, QHBoxLayout, QListWidget, QListWidgetItem,
+    QPushButton, QSpinBox, QVBoxLayout, QWidget,
 )
 
 from kosmic.gui.shared import dialogs, run_worker
 from kosmic.gui.shared.plots import GeneGroupDotPlot
+from kosmic.gui.shared import tokens as T
+from kosmic.gui.shared.theme import get_color
+from kosmic.gui.shared.widgets.step_bar import (
+    STAGE_PAGE_MARGINS, settings_panel, stage_screen,
+)
 from kosmic.gui.shared.widgets import (
     BaseWorker, CaptionLabel, Column, ResultsTable, SecondaryButton,
-    SecondaryLabel, SectionHeader, SidebarPage,
+    SecondaryLabel, SectionHeader, SidebarPage, StatusLabel,
 )
 from kosmic.reference.marker_panels import builtin_panels
 from kosmic.scrna.annotate.score import DEFAULT_MARKERS
@@ -102,8 +107,29 @@ class GeneGroupTab(SidebarPage):
     # UI
     # ------------------------------------------------------------------
     def _setup_ui(self):
-        side = self.sidebar_layout
+        # One screen, like QC and Cluster's stages: the dot plot, with a
+        # one-line verdict above it, and the choices in an outlined panel
+        # beside it. The per-gene table opens under the plot on demand.
+        # No side panel of the page's own.
+        self.splitter.widget(0).hide()
+        self.content_layout.setContentsMargins(*STAGE_PAGE_MARGINS)
 
+        panel = QWidget()
+        side = QVBoxLayout(panel)
+        side.setContentsMargins(0, 0, 0, 0)
+        side.setSpacing(T.SPACE_SM)
+
+        row = QHBoxLayout()
+        row.addWidget(SecondaryLabel("Group by"))
+        self._group_combo = QComboBox()
+        self._group_combo.setToolTip("The column whose groups are checked: "
+                                     "usually cell_type.")
+        self._group_combo.currentIndexChanged.connect(
+            self._on_group_col_changed)
+        row.addWidget(self._group_combo, 1)
+        side.addLayout(row)
+
+        side.addSpacing(T.SPACE_SM)
         side.addWidget(SectionHeader("MARKERS"))
         self._source_combo = QComboBox()
         self._source_combo.addItems(
@@ -129,19 +155,19 @@ class GeneGroupTab(SidebarPage):
         self._per_type_spin.setRange(1, 20)
         self._per_type_spin.setValue(6)
         self._per_type_spin.valueChanged.connect(lambda _v: self._recompute())
-        row.addWidget(self._per_type_spin)
         row.addStretch()
+        row.addWidget(self._per_type_spin)
         side.addLayout(row)
 
-        side.addSpacing(8)
+        side.addSpacing(T.SPACE_SM)
         side.addWidget(SectionHeader("CELL TYPES"))
         side.addWidget(CaptionLabel(
-            "Tick a few. The plot shows only these and the markers for "
-            "them -- the whole annotation at once is unreadable."))
+            "Tick a few: the plot is readable at about four."))
 
         self._type_list = QListWidget()
         self._type_list.setTextElideMode(Qt.TextElideMode.ElideNone)
         self._type_list.setWordWrap(True)
+        self._type_list.setMinimumHeight(220)
         self._type_list.itemChanged.connect(self._on_type_toggled)
         side.addWidget(self._type_list, 1)
 
@@ -155,15 +181,6 @@ class GeneGroupTab(SidebarPage):
         btns.addStretch()
         side.addLayout(btns)
 
-        side.addSpacing(8)
-        row = QHBoxLayout()
-        row.addWidget(SecondaryLabel("Group by"))
-        self._group_combo = QComboBox()
-        self._group_combo.currentIndexChanged.connect(
-            self._on_group_col_changed)
-        row.addWidget(self._group_combo, 1)
-        side.addLayout(row)
-
         self._concordance_label = SecondaryLabel("")
         self._concordance_label.setWordWrap(True)
         self._concordance_label.hide()
@@ -173,12 +190,16 @@ class GeneGroupTab(SidebarPage):
         self._status_label.setWordWrap(True)
         side.addWidget(self._status_label)
 
-        # ---- Content ----
-        layout = self.content_layout
+        # ---- The picture ----
+        visual = QWidget()
+        layout = QVBoxLayout(visual)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(T.SPACE_SM)
 
-        header = QLabel("Marker Check")
-        header.setFont(QFont("Segoe UI", 14, QFont.Weight.Bold))
-        layout.addWidget(header)
+        # The answer first: does each type express its own markers most?
+        self._verdict = StatusLabel("")
+        self._verdict.setWordWrap(True)
+        layout.addWidget(self._verdict)
 
         self._coverage_label = SecondaryLabel("")
         self._coverage_label.setWordWrap(True)
@@ -187,10 +208,17 @@ class GeneGroupTab(SidebarPage):
         self._dotplot = GeneGroupDotPlot()
         layout.addWidget(self._dotplot, 4)
 
-        layout.addWidget(CaptionLabel(
-            "One row per marker, in the plot's left-to-right order. "
-            "'Peak group' should match 'Marks' -- where it does not, that "
-            "type is not expressing what it should."))
+        below = QHBoxLayout()
+        below.addStretch()
+        self._table_btn = QPushButton("Show gene table")
+        self._table_btn.setObjectName("secondary_button")
+        self._table_btn.setCheckable(True)
+        self._table_btn.setToolTip(
+            "One row per marker, in the plot's order: the type it marks and "
+            "the group that expresses it most.")
+        self._table_btn.toggled.connect(self._show_table)
+        below.addWidget(self._table_btn)
+        layout.addLayout(below)
 
         self._table = ResultsTable()
         self._table.set_schema([
@@ -199,7 +227,8 @@ class GeneGroupTab(SidebarPage):
                    tooltip="The cell type this gene is a marker for."),
             Column("Peak group", "peak_group", "s",
                    tooltip="Which group expresses it most. For a good "
-                           "annotation this matches 'Marks'."),
+                           "annotation this matches 'Marks'; where it "
+                           "does not, it is coloured."),
             Column("Mean expr", "mean_expr", ".2f"),
             Column("% expressing", "pct_expressing", ".0%"),
         ])
@@ -207,7 +236,47 @@ class GeneGroupTab(SidebarPage):
         # with the plot's, and sorting silently breaks that.
         self._table.setSortingEnabled(False)
         self._table.verticalHeader().setVisible(False)
-        layout.addWidget(self._table, 1)
+        self._table.hide()
+        layout.addWidget(self._table, 2)
+
+        self.content_layout.addWidget(
+            stage_screen(visual, settings_panel(panel)), 1)
+
+    def _show_table(self, on: bool) -> None:
+        self._table.setVisible(on)
+        self._table_btn.setText("Hide gene table" if on else "Show gene table")
+
+    def _show_verdict(self, per_gene, gene_col) -> None:
+        """Whether each ticked type expresses its own markers most: a
+        marker agrees when the group expressing it most is a type matched
+        to the marker set it belongs to."""
+        sets_of = {}
+        for observed, marker_set in self._matched.items():
+            sets_of.setdefault(marker_set, set()).add(observed)
+        lines, n_ok, n_checked = [], 0, 0
+        for observed in self._picked_groups:
+            marker_set = self._matched.get(observed)
+            rows = per_gene[per_gene['marks'] == marker_set] if marker_set else per_gene.iloc[:0]
+            if not len(rows):
+                continue
+            n_checked += 1
+            own = sets_of.get(marker_set, {observed})
+            peaks = rows['peak_group'].astype(str)
+            agree = int(peaks.isin(own).sum())
+            if agree * 2 > len(rows):
+                n_ok += 1
+            else:
+                elsewhere = peaks[~peaks.isin(own)].mode()
+                where = f"; most are highest in {elsewhere.iloc[0]}" if len(elsewhere) else ""
+                lines.append(f"{observed}: {agree} of {len(rows)} of its markers "
+                             f"are highest in it{where}.")
+        if not n_checked:
+            self._verdict.setText("")
+            return
+        head = (f"{n_ok} of {n_checked} type{'s' if n_checked > 1 else ''} "
+                "express their own markers most.")
+        self._verdict.setText(" ".join([head, *lines]))
+        self._verdict.set_state('success' if n_ok == n_checked else 'warning')
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -242,6 +311,7 @@ class GeneGroupTab(SidebarPage):
         self._table.setRowCount(0)
         self._type_list.clear()
         self._coverage_label.setText("")
+        self._verdict.setText("")
         self._status_label.setText("")
 
     # ------------------------------------------------------------------
@@ -477,8 +547,9 @@ class GeneGroupTab(SidebarPage):
         if not picked:
             self._table.setRowCount(0)
             self._dotplot.show_unavailable_message(
-                "Tick one or more cell types on the left.")
+                "Tick one or more cell types beside the plot.")
             self._coverage_label.setText("")
+            self._verdict.setText("")
             return
 
         # Markers are keyed by the database's names; the user picked ours.
@@ -533,8 +604,8 @@ class GeneGroupTab(SidebarPage):
                 preview += f" (+{n_missing - 6} more)"
             missing_note = f"  Not detected: {preview}."
         self._coverage_label.setText(
-            f"{len(picked)} cell type(s), {n_present} of "
-            f"{n_present + n_missing} markers detected." + missing_note)
+            f"{n_present} of {n_present + n_missing} markers found in the "
+            f"data." + missing_note)
 
         mean = summary.mean_matrix
         # Only the picked groups as rows: the whole annotation at once is
@@ -558,7 +629,18 @@ class GeneGroupTab(SidebarPage):
               .assign(_o=lambda d: d[gene_col].map(order))
               .sort_values('_o')
               .drop(columns='_o'))
-        self._table.set_data(df)
+        sets_of = {}
+        for observed, marker_set in self._matched.items():
+            sets_of.setdefault(marker_set, set()).add(observed)
+        warn = QColor(get_color('warning'))
+
+        def _decorate(item, row, col_i):
+            # A marker whose peak is not a type it marks: the row to read.
+            if col_i == 2 and str(row['peak_group']) not in sets_of.get(row['marks'], ()):
+                item.setForeground(warn)
+
+        self._table.set_data(df, decorate=_decorate)
+        self._show_verdict(df, gene_col)
 
         self._status_label.setText("")
         self.main_window.mark_step_complete(5)
