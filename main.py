@@ -353,7 +353,6 @@ class AppWindow(QMainWindow):
             "Offline help browser", self._show_offline_help,
             tip="The same pages, bundled with the app, for when there is no "
                 "internet connection."))
-        bar.help_menu.addAction(action("Start tutorial", self._start_tutorial))
         bar.help_menu.addAction(action(
             "Output log", lambda: self._output_panel.show_window(), "Ctrl+`",
             "What KOSMIC has done this session, and any errors."))
@@ -1210,7 +1209,6 @@ class AppWindow(QMainWindow):
         try:
             from kosmic.gui.home import HomeWorkspace
             workspace = HomeWorkspace()
-            workspace.tutorial_clicked.connect(self._start_tutorial)
             workspace.help_clicked.connect(self._open_help)
             workspace.new_project_clicked.connect(self.open_new_project_wizard)
             workspace.open_project_clicked.connect(self._open_project)
@@ -1687,11 +1685,6 @@ class AppWindow(QMainWindow):
                     return
 
         super().keyPressEvent(event)
-
-    def _start_tutorial(self):
-        if self._scrna_workspace is not None:
-            self._stack.setCurrentIndex(PAGE_SCRNA)
-            self._scrna_workspace.start_tutorial()
 
     def _load_geometry(self):
         geometry = self.settings.value("geometry")

@@ -399,8 +399,7 @@ def get_stylesheet() -> str:
     QPushButton[role="filter_chip"], QPushButton[role="metric_toggle"],
     QPushButton[role="toggle"], QPushButton[role="dataset_card"],
     QPushButton#ghost_button, QPushButton#tab_button,
-    QPushButton#tutorial_btn, QPushButton#tutorial_btn_auto,
-    QPushButton#tutorial_btn_primary, QPushButton#volcano_filter_btn {{
+    QPushButton#volcano_filter_btn {{
         min-height: 0px;
     }}
 
@@ -1643,66 +1642,6 @@ def get_stylesheet() -> str:
         border-radius: {T.RADIUS_MD}px;
         padding: 10px 14px;
         font-size: 12px;
-    }}
-
-    /* === Tutorial overlay card ====================================== */
-
-    QFrame#tutorial_card {{
-        background-color: {c['bg_primary']};
-        border: 1px solid {c['border']};
-        border-left: 4px solid {c['accent_primary']};
-        border-radius: {T.RADIUS_MD}px;
-    }}
-
-    QFrame#tutorial_card QLabel#tutorial_title {{
-        color: {c['fg_primary']};
-        font-size: 16px;
-        font-weight: bold;
-        background-color: transparent;
-        border: none;
-    }}
-
-    QFrame#tutorial_card QLabel#tutorial_body {{
-        color: {c['fg_primary']};
-        font-size: 13px;
-        background-color: transparent;
-        border: none;
-    }}
-
-    QFrame#tutorial_card QLabel#tutorial_step_counter {{
-        color: {c['fg_secondary']};
-        font-size: 11px;
-        background-color: transparent;
-        border: none;
-    }}
-
-    QFrame#tutorial_card QPushButton#tutorial_btn {{
-        background-color: transparent;
-        color: {c['fg_secondary']};
-        border: 1px solid {c['border']};
-        border-radius: {T.RADIUS_SM}px;
-        padding: 5px 12px;
-        font-size: 12px;
-    }}
-
-    QFrame#tutorial_card QPushButton#tutorial_btn_primary {{
-        background-color: {c['accent_primary']};
-        color: {c['fg_inverse']};
-        border: 1px solid {c['accent_primary']};
-        border-radius: {T.RADIUS_SM}px;
-        padding: 5px 16px;
-        font-size: 12px;
-        font-weight: 600;
-    }}
-
-    QFrame#tutorial_card QPushButton#tutorial_btn_auto {{
-        background-color: transparent;
-        color: {c['accent_primary']};
-        border: 1px solid {c['accent_primary']};
-        border-radius: {T.RADIUS_SM}px;
-        padding: 5px 12px;
-        font-size: 12px;
-        font-weight: 500;
     }}
 
     /* === Inline image preview (interactive_plots.ImagePreviewWidget) == */

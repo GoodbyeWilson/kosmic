@@ -4,7 +4,7 @@
 #      the recent projects with their folders.
 #   2. Expandable "How does KOSMIC work?" walkthroughs (collapsed by
 #      default) for users who want orientation.
-#   3. Tutorial / help quick links in the footer.
+#   3. A help link in the footer.
 # Shown at start when no project is open, and reached from the KOSMIC logo
 # at the left of the top bar (and "All projects..." in the project menu).
 from __future__ import annotations
@@ -179,12 +179,11 @@ def _same_folder(a: str, b: str) -> bool:
 
 class HomeWorkspace(QWidget):
     """KOSMIC's start page: new, open and recent projects, then the
-    workflow overview and tutorial / help links."""
+    workflow overview and a help link."""
 
     new_project_clicked = pyqtSignal()
     open_project_clicked = pyqtSignal()
     recent_project_clicked = pyqtSignal(str)    # absolute path
-    tutorial_clicked = pyqtSignal()
     help_clicked = pyqtSignal()
 
     RECENT_LIMIT = 8
@@ -269,11 +268,6 @@ class HomeWorkspace(QWidget):
         # ---- Footer quick links --------------------------------------------
         footer = QHBoxLayout()
         footer.addStretch()
-        self._tutorial_link = QPushButton("Take the tutorial")
-        self._tutorial_link.setFlat(True)
-        self._tutorial_link.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self._tutorial_link.clicked.connect(self.tutorial_clicked.emit)
-        footer.addWidget(self._tutorial_link)
         self._help_link = QPushButton("Open help")
         self._help_link.setFlat(True)
         self._help_link.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))

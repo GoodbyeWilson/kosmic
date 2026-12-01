@@ -20,7 +20,6 @@ from kosmic.gui.scrna.tabs.filter_tab import FilterTab
 from kosmic.gui.scrna.tabs.gene_names_tab import GeneNamesTab
 from kosmic.gui.scrna.tabs.gene_group_tab import GeneGroupTab
 from kosmic.gui.scrna.tabs.decontx_tab import DecontXTab
-from kosmic.gui.help.tutorial.controller import TutorialController
 
 
 # ---------------------------------------------------------------------------
@@ -48,7 +47,7 @@ class ScRNAWorkspace(QWidget):
 
     Owns the QStackedWidget with 6 tabs (Load, Inspect, QC, Analysis,
     Filter, DE), all inter-tab signal wiring, workflow state, welcome
-    dialog, and tutorial controller.
+    dialog.
 
     WORKFLOW_STEPS defines the sidebar step list rendered by the
     workflow sidebar when this workspace is active.
@@ -132,13 +131,7 @@ class ScRNAWorkspace(QWidget):
         self.cluster_tab.clustering_complete.connect(self._on_clustering_complete)
         self.filter_tab.filtered_data_ready.connect(self._on_filtered_data_ready)
 
-        self.tutorial_controller = TutorialController(self)
         self.status_message.emit("Ready")
-
-
-    def centralWidget(self):
-        """Compatibility shim — TutorialController uses this for its overlay parent."""
-        return self
 
     # ------------------------------------------------------------------
     # Tab navigation
@@ -519,16 +512,4 @@ class ScRNAWorkspace(QWidget):
                 return
         self.status_message.emit("Pipeline complete! Switch to DE Analysis mode for differential expression.")
 
-    # ------------------------------------------------------------------
-    # Tutorial
-    # ------------------------------------------------------------------
-
-    def start_tutorial(self):
-        """Launch the guided tutorial."""
-        self.tutorial_controller.start_tutorial()
-
-    def resizeEvent(self, event):
-        """Propagate resize to tutorial overlay."""
-        super().resizeEvent(event)
-        self.tutorial_controller.resize_overlay()
 
