@@ -155,9 +155,7 @@ you meant it.
 ## Tools tab
 
 **Filter dataset** keeps a subset of cells — for example only the author's
-endothelial cells — while preserving existing embeddings and annotations. This
-is not the same as the Subset workflow step, which derives a new analysis
-dataset from clusters you have computed.
+endothelial cells — while preserving existing embeddings and annotations.
 
 **Merge external metadata** joins a CSV of per-sample information (age, sex,
 aetiology) onto `obs` by sample ID. Useful when the deposited object omits

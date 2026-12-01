@@ -16,7 +16,6 @@ from kosmic.gui.scrna.tabs.download_tab import DownloadTab
 from kosmic.gui.scrna.tabs.convert_tab import ConvertTab
 from kosmic.gui.scrna.tabs.qc_tab import QCTab
 from kosmic.gui.scrna.tabs.cluster_tab import ClusterTab
-from kosmic.gui.scrna.tabs.filter_tab import FilterTab
 from kosmic.gui.scrna.tabs.gene_names_tab import GeneNamesTab
 from kosmic.gui.scrna.tabs.gene_group_tab import GeneGroupTab
 from kosmic.gui.scrna.tabs.decontx_tab import DecontXTab
@@ -65,7 +64,6 @@ class ScRNAWorkspace(QWidget):
         ("Cluster", "Groups similar cells, draws the UMAP and names the cell types."),
         ("Marker Check", "Checks the cell-type names against known marker genes."),
         ("Decontaminate", "Removes ambient RNA (background contamination) from each sample with DecontX."),
-        ("Subset", "Keeps only the cell types you choose for the rest of the analysis."),
     )
     # Headings in the workflow sidebar, by the index of their first step.
     WORKFLOW_GROUPS = {0: "Data preparation", 4: "Analysis"}
@@ -107,11 +105,10 @@ class ScRNAWorkspace(QWidget):
         self.annotate_tab = self.cluster_tab.annotate_tab
         self.gene_group_tab = GeneGroupTab(self)
         self.decontx_tab = DecontXTab(self)
-        self.filter_tab = FilterTab(self)
 
         for w in (self.download_tab, self.gene_names_tab, self.inspect_tab,
                   self.qc_tab, self.cluster_tab, self.gene_group_tab,
-                  self.decontx_tab, self.filter_tab):
+                  self.decontx_tab):
             self.stack.addWidget(w)
 
         # ADR-020: every step page has the header and Previous / Continue;
@@ -120,7 +117,7 @@ class ScRNAWorkspace(QWidget):
         self._framed_pages = {0: self.download_tab, 6: self.decontx_tab}
         for i, page in ((1, self.gene_names_tab), (2, self.inspect_tab),
                         (3, self.qc_tab), (4, self.cluster_tab),
-                        (5, self.gene_group_tab), (7, self.filter_tab)):
+                        (5, self.gene_group_tab)):
             frame_workflow_page(page, self.WORKFLOW_STEPS, i, self.switch_tab)
             self._framed_pages[i] = page
         self.step_completed.connect(self._sync_continue)
@@ -129,7 +126,6 @@ class ScRNAWorkspace(QWidget):
 
         self.cluster_tab.pca_complete.connect(self._on_pca_complete)
         self.cluster_tab.clustering_complete.connect(self._on_clustering_complete)
-        self.filter_tab.filtered_data_ready.connect(self._on_filtered_data_ready)
 
         self.status_message.emit("Ready")
 
@@ -138,7 +134,7 @@ class ScRNAWorkspace(QWidget):
     # ------------------------------------------------------------------
 
     def switch_tab(self, index: int):
-        """Switch to the given tab index (0=Load, ..., 5=Marker Check, 6=Decontaminate, 7=Subset)."""
+        """Switch to the given tab index (0=Load, ..., 5=Marker Check, 6=Decontaminate)."""
         if 0 <= index < self.stack.count():
             self.stack.setCurrentIndex(index)
             self.tab_changed.emit(index)
@@ -167,7 +163,7 @@ class ScRNAWorkspace(QWidget):
         # Notify all tabs that have set_project_directory method
         for tab in [self.download_tab, self.gene_names_tab, self.inspect_tab,
                     self.qc_tab, self.cluster_tab, self.annotate_tab,
-                    self.gene_group_tab, self.decontx_tab, self.filter_tab]:
+                    self.gene_group_tab, self.decontx_tab]:
             if hasattr(tab, 'set_project_directory'):
                 tab.set_project_directory(directory)
 
@@ -294,8 +290,7 @@ class ScRNAWorkspace(QWidget):
 
         # Reset each tab
         for tab in [self.gene_names_tab, self.inspect_tab, self.qc_tab,
-                    self.cluster_tab, self.gene_group_tab, self.decontx_tab,
-                    self.filter_tab]:
+                    self.cluster_tab, self.gene_group_tab, self.decontx_tab]:
             tab.reset_state()
 
         # Set fresh adata with the working copy path
@@ -334,7 +329,7 @@ class ScRNAWorkspace(QWidget):
         self._adata_version += 1
         for tab in [self.download_tab, self.gene_names_tab, self.inspect_tab,
                     self.qc_tab, self.cluster_tab, self.annotate_tab,
-                    self.gene_group_tab, self.decontx_tab, self.filter_tab]:
+                    self.gene_group_tab, self.decontx_tab]:
             reset = getattr(tab, 'reset_state', None)
             if reset is not None:
                 try:
@@ -369,11 +364,6 @@ class ScRNAWorkspace(QWidget):
     def _on_clustering_complete(self, file_path: str):
         self.mark_step_complete(4)  # Cluster step
         self.status_message.emit(f"Clustering complete: {file_path}")
-        QTimer.singleShot(3000, self._suggest_next_step)
-
-    def _on_filtered_data_ready(self, file_path: str):
-        self.mark_step_complete(7)  # Subset step
-        self.status_message.emit(f"Filtered data ready: {file_path}")
         QTimer.singleShot(3000, self._suggest_next_step)
 
     # ------------------------------------------------------------------
@@ -476,21 +466,10 @@ class ScRNAWorkspace(QWidget):
                 return ("Annotate cell types first, then decontaminate", "warning")
             n_types = adata.obs['cell_type'].nunique()
             if n_types < 2:
-                return ("Single cell type -- run DecontX before Subset", "warning")
+                return ("Only one cell type: DecontX needs several", "warning")
             if 'decontX_counts' in adata.layers:
                 return ("Decontaminated. Raw and corrected counts both kept", "success")
             return (f"{n_types} cell types. Remove ambient RNA per sample", "info")
-
-        if tab_index == 7:  # Subset
-            has_ct = 'cell_type' in adata.obs.columns
-            has_leiden = 'leiden' in adata.obs.columns
-            if not (has_ct or has_leiden):
-                return ("No clusters or cell types. Cluster first", "error")
-            if has_ct:
-                n = adata.obs['cell_type'].nunique()
-                return (f"{n} cell types. Select which to keep", "success")
-            n = adata.obs['leiden'].nunique()
-            return (f"{n} clusters. Select which to keep", "warning")
 
         return ("", "info")
 
@@ -504,7 +483,6 @@ class ScRNAWorkspace(QWidget):
             "Next: Go to Cluster tab (Ctrl+5) for PCA, clustering, UMAP and annotation",
             "Next: Go to Marker Check tab (Ctrl+6) to sense-check the annotation",
             "Next: Go to Decontaminate tab (Ctrl+7) to remove ambient RNA",
-            "Next: Go to Subset tab (Ctrl+8) to subset cell types",
         ]
         for i, msg in enumerate(suggestions):
             if not self._step_completed.get(i, False):

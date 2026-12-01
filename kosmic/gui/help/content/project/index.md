@@ -83,11 +83,10 @@ Three kinds of folder look alike on disk:
 - The **shared atlas** (`_master`) is every study combined. It exists to
   be clustered and annotated once; it is never itself pooled, so it is
   not a row of the table but has its own line under it.
-- A **subset** is one cell type carved out of a study (or of the atlas)
-  by the scRNA *Subset* step. It becomes a study in its own right — with
-  its own DE results — and it is usually the subsets, not the full
-  studies, that go into the meta-analysis. In the table a subset follows
-  the study it was cut from, marked *subset of GSE183852*.
+- A **subset** is one cell type carved out of a study by an earlier
+  version of KOSMIC. It is listed as a study of its own, after the study
+  it was cut from and marked *subset of GSE183852*. KOSMIC no longer
+  makes subsets: DE runs per cell type within a study instead.
 
 KOSMIC reads which kind a folder is from the study's provenance record,
 not from the folder name.

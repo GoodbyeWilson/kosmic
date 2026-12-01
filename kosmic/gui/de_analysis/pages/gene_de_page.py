@@ -2292,8 +2292,7 @@ class GeneDEPage(SidebarTabbedPage):
 
     # --- Run DE once per cell type ---
 
-    #: obs columns most likely to hold cell-type labels, best first. Same
-    #: ranking the Subset step uses, so the two agree on what to offer.
+    #: obs columns most likely to hold cell-type labels, best first.
     _CELL_TYPE_KEYWORDS = [
         'cell_type', 'celltype', 'cell type',
         'cell_annotation', 'annotation', 'cluster', 'leiden', 'louvain',

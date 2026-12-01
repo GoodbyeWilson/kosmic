@@ -1373,10 +1373,9 @@ class DownloadTab(SimplePage):
         # Reset downstream state then load
         self.main_window.raw_h5ad_path = path
         for tab in [self.main_window.gene_names_tab, self.main_window.inspect_tab,
-                    self.main_window.qc_tab, self.main_window.cluster_tab,
-                    self.main_window.filter_tab]:
+                    self.main_window.qc_tab, self.main_window.cluster_tab]:
             tab.reset_state()
-        # Reset Gene Names..Subset; keep Set Directory (0) and Load Data (1).
+        # Reset Gene Names onwards; keep Set Directory (0) and Load Data (1).
         for i in range(2, len(self.main_window.WORKFLOW_STEPS)):
             self.main_window._step_completed[i] = False
         self.main_window.steps_reset.emit()

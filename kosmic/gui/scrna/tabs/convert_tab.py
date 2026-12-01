@@ -360,19 +360,15 @@ class ConvertTab(SidebarTabbedPage):
         header repeating the tab's own title and a collapse control for
         nothing.
 
-        Distinct from the Subset workflow step: this is pre-analysis
-        triage (e.g. keep only the author's endothelial cells) that
-        preserves existing embeddings and annotations; the Subset step
-        later derives a new analysis dataset from computed clusters.
+        Pre-analysis triage (e.g. keep only the author's endothelial
+        cells) that preserves existing embeddings and annotations.
         """
 
         subset_info = SecondaryLabel(
             "Everything is kept by default. Untick what you do not want, "
             "and it is removed before anything is computed on it -- no QC, "
             "no normalisation, no clustering, and no influence on the "
-            "embedding.\n\n"
-            "Not the Subset step: that comes after clustering and writes a "
-            "new dataset. This comes first and edits the working one.")
+            "embedding.")
         subset_info.setWordWrap(True)
         subset_layout.addWidget(subset_info)
 

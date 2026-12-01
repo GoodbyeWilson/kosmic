@@ -8,7 +8,7 @@
 #             bar = self.action_bar
 #             bar.add_primary(self._run_btn)
 #             bar.set_previous("Marker Check", lambda: ws.switch_tab(5))
-#             bar.set_continue("Subset", lambda: ws.switch_tab(7))
+#             bar.set_continue("Decontaminate", lambda: ws.switch_tab(6))
 #
 # A page that never calls 'set_page_header' or touches 'action_bar' looks as
 # it did; the slots are created on first use.

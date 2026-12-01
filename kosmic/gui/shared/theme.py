@@ -1696,7 +1696,7 @@ def get_stylesheet() -> str:
         padding: 4px;
     }}
 
-    /* === Narrow thumb scrollbars (filter_tab) ======================== */
+    /* === Narrow thumb scrollbars ===================================== */
 
     QScrollArea[role="thin_scroll"] QScrollBar:vertical {{
         width: 6px;
@@ -1896,13 +1896,6 @@ def get_stylesheet() -> str:
 
     QLabel[role="page_header"] {{
         font-size: 16px;
-        font-weight: bold;
-    }}
-
-    /* === Selection header (bold 13px, used in filter_tab) ============ */
-
-    QLabel[role="selection_header"] {{
-        font-size: 13px;
         font-weight: bold;
     }}
     """)

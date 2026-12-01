@@ -96,7 +96,6 @@ nav:
       - Cluster: scrna/cluster.md
       - Marker Check: scrna/marker_check.md
       - Decontaminate: scrna/decontx.md
-      - Subset: scrna/subset.md
   - Differential Expression:
       - de/index.md
       - Dataset: de/setup.md

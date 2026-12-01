@@ -22,7 +22,7 @@ endothelial cell, the cardiomyocytes have to be in the dataset. Run it
 on an endothelial-only subset and there is nothing to attribute to; it
 removes nothing useful.
 
-So: after Cluster and Marker Check, before Subset. Three gates enforce
+So: after Cluster and Marker Check. Three gates enforce
 that, and the Run button is disabled with the reason if one fails:
 
 1. cell-type labels exist in the chosen *Cell type column*,
@@ -72,7 +72,6 @@ running DecontX again.
 
 ## Downstream
 
-- **Subset** carries the layer into the new study automatically.
 - **Differential Expression** reads them when **Counts** on its Load
   Data page is set to *DecontX-corrected counts*. The study is then
   loaded with those counts, and every DE step, the pathway scores and

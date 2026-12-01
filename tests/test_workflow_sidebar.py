@@ -24,7 +24,7 @@ def test_the_steps_show_in_their_groups(app):
     assert [g.text() for g in steps._group_labels] == ['DATA PREPARATION', 'ANALYSIS']
     assert [lbl.property('first') for lbl in steps._group_labels] == [True, False]
     assert steps._header.isHidden()             # the groups are the headings
-    assert len(steps._items) == 8               # step indices are unchanged
+    assert len(steps._items) == 7               # step indices are unchanged
     seen = []
     bar.step_clicked.connect(seen.append)
     steps._items[4].clicked.emit()
