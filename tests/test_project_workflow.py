@@ -315,6 +315,7 @@ def test_the_shared_gene_count_reads_only_independent_studies(qapp, project, mon
     from kosmic.gui.project import workspace as wsmod
     started = []
     monkeypatch.setattr(wsmod, "run_worker", lambda worker, **kw: started.append(worker))
+    scaffold_study(project / MASTER_ACCESSION)
     ws = wsmod.ProjectWorkspace()
     ws.show_project(project, None)
     assert started and sorted(started[-1]._accessions) == ["GSE1", "GSE2"]

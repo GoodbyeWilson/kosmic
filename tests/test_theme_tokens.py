@@ -90,3 +90,16 @@ def test_the_stylesheet_builds_with_tokens(app):
     assert "{T." not in qss                     # every token was substituted
     assert f"min-height: {tokens.CONTROL_HEIGHT - 2}px" in qss
     assert 'QTabBar::tab:selected' in qss and 'QPushButton[role="primary"]' in qss
+
+
+@pytest.mark.parametrize("mode", ["dark", "light"])
+def test_buttons_do_not_take_the_card_colour(app, mode):
+    """A secondary button on a card must still read as a button: its own
+    fill and a border that differs from the card's."""
+    from kosmic.gui.shared.theme import DARK_COLORS, LIGHT_COLORS
+    c = DARK_COLORS if mode == "dark" else LIGHT_COLORS
+    assert c['button_bg'] != c['bg_card']
+    assert c['button_border'] != c['border']
+    qss = THEME
+    assert "background-color: {c['button_bg']}" in qss
+    assert "border: 1px solid {c['button_border']}" in qss
