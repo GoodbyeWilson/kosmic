@@ -99,6 +99,11 @@ PAGE_HOME = 5
 PAGE_COMPARISON = 6
 
 
+def _same_path(a, b) -> bool:
+    """Two paths naming the same folder (case and slashes aside)."""
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
 # Our main app. All other files moved out of here to clean up
 class AppWindow(QMainWindow):
     """Main application window: top bar of workspaces over the stacked workspaces."""
@@ -119,6 +124,7 @@ class AppWindow(QMainWindow):
         self._meta_workspace = None
         self._comparison_workspace = None
         self._project_workspace = None
+        self._import_queue = None
 
         self.current_project_dir: Path | None = None
         self.current_accession: str | None = None
@@ -357,20 +363,36 @@ class AppWindow(QMainWindow):
 
         self.addAction(action("Exit", self.close, "Ctrl+Q"))
 
+    _MENU_RECENTS = 5
+
     def _fill_project_menu(self):
-        """Recent projects, then Open and New."""
+        """Recent projects, then Open and New. Only folders that still exist,
+        not the open project, at most five; a name shared by two folders
+        gets its parent folder so they can be told apart."""
         menu = self._top_bar.project_menu
         menu.clear()
-        current = str(self.current_project_dir) if self.current_project_dir else None
-        recents = [p for p in self._load_recent_projects() if p != current]
+        current = self.current_project_dir
+        recents = []
+        for raw in self._load_recent_projects():
+            path = Path(raw)
+            if not path.is_dir() or (current is not None and _same_path(path, current)):
+                continue
+            if any(_same_path(path, p) for p in recents):
+                continue
+            recents.append(path)
+        recents = recents[: self._MENU_RECENTS]
         if recents:
-            header = menu.addAction("Recent projects")
+            header = menu.addAction("Recent")
             header.setEnabled(False)
+            names = [p.name for p in recents]
             for path in recents:
-                act = menu.addAction(Path(path).name)
-                act.setToolTip(path)
+                label = path.name
+                if names.count(label) > 1:
+                    label = f"{label}  ({path.parent})"
+                act = menu.addAction(label)
+                act.setToolTip(str(path))
                 act.triggered.connect(
-                    lambda _=False, p=path: self._on_project_open_requested(p))
+                    lambda _=False, p=str(path): self._on_project_open_requested(p))
             menu.addSeparator()
         menu.addAction(self._open_project_action)
         menu.addAction(self._new_project_action)
@@ -1123,7 +1145,7 @@ class AppWindow(QMainWindow):
             last = self.settings.value("last_directory", "") or ""
             workspace = ProjectWorkspace(last_directory=str(last))
             workspace.open_requested.connect(self._on_project_open_requested)
-            workspace.create_requested.connect(self._on_project_create_requested)
+            workspace.new_project_requested.connect(self.open_new_project_wizard)
             workspace.recent_project_clicked.connect(self._on_project_open_requested)
             workspace.studies_add_requested.connect(self._on_studies_add_requested)
             workspace.refresh_requested.connect(self._refresh_project_workspace)
@@ -1255,74 +1277,50 @@ class AppWindow(QMainWindow):
         return choose_counts_matrix(self, raw_path, self._output_panel.log)
 
     def _start_study_import(self, raw_path, kind: str) -> None:
-        """Convert a just-imported raw file into the study's processed_data/.
-
-        Runs on the Project page so setup finishes where the user is, rather
-        than deferring to the scRNA Dataset screen. For h5ad the worker also
-        picks the raw-counts matrix -- depositors disagree about which slot
-        holds it, and a normalised matrix reaches DE without erroring.
-        """
-        from kosmic.gui.intake.workers import (
-            CSVConvertWorker, H5adImportWorker, RDSConvertWorker,
-        )
-        from kosmic.gui.shared import run_worker
-        from kosmic.paths import processed_data_dir
-
-        worker_cls = {'h5ad': H5adImportWorker,
-                      'rds': RDSConvertWorker,
-                      'csv': CSVConvertWorker}.get(kind)
-        if worker_cls is None:
+        """Convert a just-imported raw file into the active study's
+        processed_data/, in the background (ImportQueue). For h5ad the import
+        also picks the raw-counts matrix -- depositors disagree about which
+        slot holds it, and a normalised matrix reaches DE without erroring --
+        so when a file holds more than one valid counts matrix, ask: that is
+        a scientific choice, recorded with the import."""
+        from kosmic.gui.intake.import_queue import ImportQueue
+        if kind not in ImportQueue.KINDS or self.current_study_path is None:
             return
-
-        processed = processed_data_dir(self.current_study_path)
-        processed.mkdir(parents=True, exist_ok=True)
-        study_name = self.current_study_path.name
-
-        # An h5ad can hold more than one valid counts matrix (a CellBender
-        # -corrected X alongside the uncorrected CellRanger counts, say).
-        # That is a scientific choice, not a technical one, so ask -- and
-        # record the answer. Inspection reads no matrices, so it is instant.
-        slot = None
-        described: list = []
+        slot, described = None, []
         if kind == 'h5ad':
             slot, described = self._choose_counts_matrix(raw_path)
             if slot is False:            # user cancelled the choice
                 return
+        study = self.current_study_path
+        self.import_queue.enqueue(study.name, study, raw_path, kind,
+                                  slot=slot, described=described, notify=True)
 
-        # The import records itself as the study's 'load' stage, with the
-        # matrix chosen and the ones considered, beside the rest of the
-        # study's record so the methods report it.
-        def _done(payload):
-            _out, message = payload
-            self._output_panel.log(message)
-            self._refresh_project_workspace()
-            scrna = self._scrna_workspace
-            if scrna is not None:
-                scrna.download_tab.on_tab_activated()
+    @property
+    def import_queue(self):
+        """The background conversions of imported files, one at a time."""
+        if self._import_queue is None:
+            from kosmic.gui.intake.import_queue import ImportQueue
+            queue = self._import_queue = ImportQueue(self)
+            queue.log.connect(self._output_panel.log)
+            queue.finished.connect(self._on_import_finished)
+            queue.failed.connect(self._on_import_failed)
+        return self._import_queue
+
+    def _on_import_finished(self, accession: str, message: str, notify: bool) -> None:
+        self._refresh_project_workspace()
+        scrna = self._scrna_workspace
+        if scrna is not None and accession == self.current_accession:
+            scrna.download_tab.on_tab_activated()
+        if notify:
             dialogs.info(
                 self, "Import Complete",
-                f"{message}\n\nRegistered to '{study_name}'. Open it in "
+                f"{message}\n\nRegistered to '{accession}'. Open it in "
                 "scRNA to set sample/condition columns and run QC.")
 
-        def _failed(message: str):
-            self._output_panel.log(f"Import failed: {message}")
-            dialogs.warning(self, "Import Failed", message)
-
-        if kind == 'h5ad':
-            from kosmic.gui.intake.counts_choice import candidates_summary
-            self._study_import_worker = worker_cls(
-                str(raw_path), str(processed), slot=slot,
-                candidates=candidates_summary(described))
-        else:
-            self._study_import_worker = worker_cls(str(raw_path), str(processed))
-        run_worker(
-            self._study_import_worker,
-            on_finished=_done,
-            on_failed=_failed,
-            on_progress=self._output_panel.log,
-        )
-        self._output_panel.log(
-            f"Importing {raw_path.name} into {study_name}...")
+    def _on_import_failed(self, accession: str, message: str, notify: bool) -> None:
+        self._refresh_project_workspace()
+        if notify:
+            dialogs.warning(self, "Import Failed", f"{accession}: {message}")
 
     def _on_open_study_in(self, accession: str, mode: str) -> None:
         """Project details panel: activate a study and open it in a workspace.
@@ -1484,8 +1482,56 @@ class AppWindow(QMainWindow):
             self._project_workspace.choose_project_to_open()
 
     def _new_project(self):
-        if self._project_workspace is not None:
-            self._project_workspace.choose_new_project()
+        self.open_new_project_wizard()
+
+    def open_new_project_wizard(self):
+        """The New project wizard: it makes the project, its study folders
+        and their imports through the same handlers as the Project page, then
+        the Project page shows the result."""
+        from kosmic.gui.project.new_project_wizard import NewProjectWizard
+        last = self.settings.value("last_directory", "") or ""
+        wizard = NewProjectWizard(last_directory=str(last), parent=self)
+        wizard.project_created.connect(self._on_project_create_requested)
+        wizard.studies_added.connect(self._on_studies_add_requested)
+        wizard.import_requested.connect(
+            lambda accession, route: self._import_for_wizard(wizard, accession, route))
+        queue = self.import_queue
+        queue.state_changed.connect(wizard.set_import_state)
+        try:
+            wizard.exec()
+        finally:
+            queue.state_changed.disconnect(wizard.set_import_state)
+        if self.current_project_dir is not None:
+            self._top_bar.set_active("project")
+            self._on_mode_selected("project")
+
+    def _import_for_wizard(self, wizard, accession: str, route: str) -> None:
+        """Import a study's data from the wizard: GEO and assemble open their
+        dialog; a local file is copied, then converted in the background with
+        no message at the end (the wizard shows the state)."""
+        if self.current_project_dir is None:
+            return
+        study_dir = self.current_project_dir / accession
+        if route in ('geo', 'assemble'):
+            from kosmic.gui.intake.dialog import AddDataDialog
+            dlg = AddDataDialog(study_dir, log_cb=self._output_panel.log,
+                                on_data_changed=lambda: None, parent=wizard, start=route)
+            dlg.exec()
+            wizard.refresh_study(accession)
+            self._refresh_project_workspace()
+            return
+        from kosmic.gui.intake.local_import import import_local_file
+        copied = import_local_file(wizard, study_dir, route, self._output_panel.log)
+        if copied is None:
+            return
+        slot, described = None, []
+        if route == 'h5ad':
+            from kosmic.gui.intake.counts_choice import choose_counts_matrix
+            slot, described = choose_counts_matrix(wizard, copied, self._output_panel.log)
+            if slot is False:
+                return
+        self.import_queue.enqueue(accession, study_dir, copied, route, slot=slot,
+                                  described=described, notify=False)
 
     def _toggle_theme(self):
         self._is_dark = not self._is_dark

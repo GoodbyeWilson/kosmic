@@ -703,6 +703,35 @@ def get_stylesheet() -> str:
         padding: 2px 8px;
     }}
 
+    /* === Menus ============================================ */
+
+    /* Every pop-up menu (the project menu, settings, help, row "..."
+       menus): a raised panel with a clear border, roomy items, a visible
+       highlight, and dim headings (disabled items) and shortcuts. */
+    QMenu {{
+        background-color: {c['bg_card']};
+        color: {c['fg_primary']};
+        border: 1px solid {c['button_border']};
+        border-radius: {T.RADIUS_MD}px;
+        padding: {T.SPACE_XS}px;
+    }}
+    QMenu::item {{
+        padding: 6px 28px 6px 12px;
+        border-radius: {T.RADIUS_SM}px;
+        background: transparent;
+    }}
+    QMenu::item:selected {{
+        background-color: {c['bg_active']};
+    }}
+    QMenu::item:disabled {{
+        color: {c['fg_tertiary']};
+    }}
+    QMenu::separator {{
+        height: 1px;
+        background: {c['border']};
+        margin: {T.SPACE_XS}px {T.SPACE_SM}px;
+    }}
+
     /* === Tooltips ========================================= */
 
     QToolTip {{
@@ -1077,6 +1106,19 @@ def get_stylesheet() -> str:
     QToolButton[role="top_bar"]::menu-indicator {{
         image: none;
     }}
+    QFrame[role="top_bar_divider"] {{
+        background-color: {c['border']};
+    }}
+    /* The project menu looks like a button: outlined, with room for the
+       down arrow the button draws. */
+    QToolButton[role="top_bar"][project_menu="true"] {{
+        background-color: {c['button_bg']};
+        border-color: {c['button_border']};
+        padding-right: 24px;
+    }}
+    QToolButton[role="top_bar"][project_menu="true"]:hover {{
+        background-color: {c['button_hover']};
+    }}
 
     /* === Compact list-item button used by setup/download dataset cards
            -- same shape but slightly roomier padding, different active state */
@@ -1419,6 +1461,24 @@ def get_stylesheet() -> str:
         font-weight: 600;
         color: {c['fg_primary']};
         background: transparent;
+    }}
+
+    /* The New project wizard's list of pages. */
+    QFrame[role="wizard_steps"] {{
+        background-color: {c['bg_secondary']};
+        border-right: 1px solid {c['border']};
+    }}
+    QLabel[role="wizard_step"] {{
+        font-size: 13px;
+        color: {c['fg_secondary']};
+        background: transparent;
+    }}
+    QLabel[role="wizard_step"][state="current"] {{
+        color: {c['fg_primary']};
+        font-weight: 600;
+    }}
+    QLabel[role="wizard_step"][state="done"] {{
+        color: {c['fg_primary']};
     }}
 
     /* Small filled status chips (the Status column, card badges). */

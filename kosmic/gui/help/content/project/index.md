@@ -13,7 +13,7 @@ needs per-study results, and combining raw data first would throw that
 away.
 
 With no project open the page shows the welcome view: open a project,
-create one, or pick a recent one. The project menu at the top right of
+create one, or pick a recent one. The project menu at the top left of
 the window does the same from anywhere.
 
 ## The page

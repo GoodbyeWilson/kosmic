@@ -6,18 +6,42 @@ copy it and you have copied the project.
 
 ## Open, create, switch
 
-The project menu at the top right of the window (it shows the open
-project's name) has:
+The project menu is the button with the open project's name and a down
+arrow, at the top left of the window, after the KOSMIC logo. It has:
 
 - **Open project…** — pick an existing project folder.
-- **New project…** — pick a parent folder and a name. KOSMIC makes the
-  folder and a `meta_analysis/` subfolder inside it. Nothing else is
-  created until you add studies.
-- **Recent projects** — one click reopens a project you have used
-  before. The same list is on the welcome page when nothing is open.
+- **New project…** — opens the New project wizard (below).
+- **Recent** — one click reopens one of the last five projects you
+  used (folders that no longer exist are left out). The same list is on
+  the welcome page when nothing is open.
+
+The Project page's **…** menu, next to **Add study**, also has
+**New project…** and **Open another project…**.
 
 KOSMIC reopens the last project automatically when it starts. Use the
 project menu to switch projects.
+
+## The New project wizard
+
+*New project…*, or *Create New Project…* on the welcome page, walks
+through setting a project up, one page at a time:
+
+1. **Create project** — a name and the folder it goes in. KOSMIC makes
+   the folder and a `meta_analysis/` subfolder inside it.
+2. **Add studies** — the accession of each dataset (for example
+   `GSE183852`; several at once, separated by commas). Each becomes a
+   study folder. A meta-analysis needs at least two.
+3. **Import data** — each study's dataset: a local h5ad, Seurat RDS or
+   CSV file, a GEO download, or assembled from parts; see
+   [Import data](data.md). Local files are converted in the background,
+   one at a time, and each study shows its state (*Waiting*,
+   *Converting*, *Has data*). You can leave any study for later.
+4. **Review** — what was made. *Finish* opens the project; conversions
+   still running carry on, and the project page's Status column shows
+   them arriving.
+
+Studies and data can also be added later, from the project page (*Add
+study*, and a study's *Add data*).
 
 ## What is safe to touch
 
