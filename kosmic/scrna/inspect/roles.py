@@ -138,6 +138,16 @@ def de_readiness(adata) -> Tuple[bool, str]:
     return True, ""
 
 
+def setup_saved(adata) -> bool:
+    """Whether a study's setup is done: a sample column, and either a
+    condition with its roles or a recorded 'no comparison' (a study with
+    nothing to compare -- QC, clustering and annotation still apply)."""
+    obs = adata.obs
+    if 'sample' not in obs.columns:
+        return False
+    return 'condition' in obs.columns or bool(adata.uns.get('no_comparison'))
+
+
 def resolve_roles(conditions, role_map: dict[str, str]) -> Tuple[np.ndarray, np.ndarray]:
     """Resolve per-sample condition labels to disease / two-group masks.
 
