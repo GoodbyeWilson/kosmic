@@ -9,7 +9,9 @@ they would remove; Doublets shows each cell's doublet score; Normalise
 shows each cell's total counts, the spread normalising removes. The
 stage's action is at the foot of its settings and says what it does
 (**Remove 2,121 cells**, **Remove 35 doublets**, **Normalise**); it is
-blue while the stage still needs doing. Doublets has **Skip**. The bar at
+blue while the stage still needs doing. Doublets has **Skip**. Buttons
+stay where they are: one that cannot be used yet is greyed, and hovering
+it says why. The bar at
 the bottom of the page moves you on: **Next** to the next stage, and
 **Continue** to Cluster. When you arrive, the
 next stage to do is shown, and a note above the histogram says what the

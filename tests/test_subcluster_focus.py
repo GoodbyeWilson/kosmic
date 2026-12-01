@@ -114,12 +114,14 @@ def test_select_subcluster_annotate_apply_and_close(app, scripted, tmp_path):
     _click(tab, one)
     assert w.selection() == ('leiden', ['1'], 240)
     assert tab._focus_sel_label.text().startswith("Selected: leiden 1")
-    assert tab._focus_clear_btn.isVisibleTo(tab)
+    assert tab._focus_clear_btn.isEnabled() and not tab._focus_apply_btn.isEnabled()
+    assert tab._focus_apply_btn.isVisibleTo(tab)          # there, greyed
     _click(tab, two, ctrl=True)
     assert w.selection()[1] == ['1', '2']
     _click(tab, two, ctrl=True)
     _click(tab, (30, 30))                                      # empty space
-    assert w.selection() is None and not tab._focus_clear_btn.isVisibleTo(tab)
+    assert w.selection() is None and not tab._focus_clear_btn.isEnabled()
+    assert tab._focus_clear_btn.isVisibleTo(tab)
     _click(tab, one)
 
     tab.focus_resolution_spin.setValue(0.3)
@@ -129,7 +131,7 @@ def test_select_subcluster_annotate_apply_and_close(app, scripted, tmp_path):
     assert isinstance(ws.annotate_tab._source, SubsetSource) and w._adata is focus.adata
     assert tab._step_bar.current() == 'subcluster'
     assert not tab._step_bar.is_enabled('pca') and not tab._step_bar.is_enabled('clustering')
-    assert tab._focus_apply_btn.isVisibleTo(tab) and not tab._focus_clear_btn.isVisibleTo(tab)
+    assert tab._focus_apply_btn.isEnabled() and not tab._focus_clear_btn.isEnabled()
     assert tab._focus_sel_label.text().startswith("Open: leiden 1")
 
     ws.annotate_tab._apply_cluster_reannotation(0, 'Fib_state')     # name subcluster 0

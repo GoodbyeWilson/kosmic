@@ -236,6 +236,9 @@ def test_cluster_shows_one_stage_at_a_time(app, tmp_path):
     a = anndata.AnnData(rng.poisson(2, (50, 20)).astype(np.float32))
     cl.set_data(a, str(tmp_path / "s.h5ad"))
     assert cl._step_bar.current() == 'pca' and not cl.run_pca_btn.isHidden()
+    # Next is there before PCA has run, greyed, and says why.
+    assert not cl._pager.next_btn.isHidden() and not cl._pager.next_btn.isEnabled()
+    assert cl._pager.next_btn.toolTip() == "Run this stage first."
     assert cl.run_cluster_btn.isHidden()                      # another stage's action
     assert cl.page_header.chip.text() == "0 of 3 done"
     # PCA and clustering done (new data): on to Annotate.
@@ -245,9 +248,9 @@ def test_cluster_shows_one_stage_at_a_time(app, tmp_path):
     b.obs['leiden'] = (np.arange(50) % 3).astype(str)
     cl.set_data(b, str(tmp_path / "t.h5ad"))
     assert cl._step_bar.current() == 'annotate' and cl.page_header.chip.text() == "2 of 3 done"
-    assert not cl._annot_go.isHidden() and cl._annot_go.text() == "Annotate with CellTypist"
+    assert not cl._annot_go.isHidden() and cl._annot_go.text() == "Annotate"
     cl.annotate_tab.method_combo.setCurrentIndex(3)
-    assert cl._annot_go.text() == "Annotate with PanglaoDB"
+    assert cl._annot_go.text() == "Annotate"                 # the method is chosen above it
     assert all(btn.isHidden() for btn in cl._annot_methods)  # one Run, in the action bar
     # Clustering and Subcluster share the UMAP.
     cl._pager.show('subcluster')

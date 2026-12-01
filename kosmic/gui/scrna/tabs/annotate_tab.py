@@ -689,7 +689,6 @@ class AnnotateTab(QWidget):
         self.celltypist_worker = None
         self.ref_worker = None
         self._source = WorkspaceSource(self.main_window)
-        self.save_annot_btn.setVisible(True)
         self._set_unsaved(False)
         self.adata = None
         self.h5ad_path = None
@@ -1138,7 +1137,6 @@ class AnnotateTab(QWidget):
         Save is hidden and the annotation workers save nothing.
         """
         self._source = source or WorkspaceSource(self.main_window)
-        self.save_annot_btn.setVisible(self._source.writes_file)
         self._set_unsaved(False)
         self._current_top_genes_cluster = None
         self._top_genes_table.setRowCount(0)
@@ -1630,8 +1628,14 @@ class AnnotateTab(QWidget):
 
     def _sync_edit_buttons(self) -> None:
         from kosmic.gui.shared.widgets.step_bar import emphasise
-        unsaved = self.has_unsaved_edits()
+        # Save stays in place; a population being subclustered is not
+        # written here (Apply writes it onto the study).
+        writes = self._source.writes_file
+        unsaved = self.has_unsaved_edits() and writes
         self.save_annot_btn.setEnabled(unsaved)
+        self.save_annot_btn.setToolTip(
+            "Write the labels you changed by hand to the study's file." if writes
+            else "A subclustered population is saved onto the study by Apply.")
         emphasise(self.save_annot_btn, unsaved)
         a = self.adata
         self.undo_annot_btn.setEnabled(

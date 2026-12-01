@@ -222,7 +222,6 @@ class StagePager(QObject):
         self._index: dict[str, int] = {}
         self._panels: dict = {}
         self._actions: dict[str, list] = {k: [] for k in self._order}
-        self._wanted: dict = {}
         self._done = {k: False for k in self._order}
         self._skipped: set = set()
         self._landing = landing
@@ -252,18 +251,18 @@ class StagePager(QObject):
             bar = self._page.action_bar
             (bar.add_primary if primary else bar.add_secondary)(btn)
         self._actions[key].append(btn)
-        self._wanted[btn] = True
+        btn.setProperty("base_tip", btn.toolTip())
         btn.hide()
 
     def finish(self) -> None:
         """Call after the stages' actions: Next sits after them."""
         self._page.action_bar.add_primary(self.next_btn)
 
-    def want(self, btn, wanted: bool) -> None:
-        """Whether 'btn' shows when its stage is shown."""
-        self._wanted[btn] = bool(wanted)
-        if btn in self._actions.get(self.current, ()):
-            btn.setVisible(bool(wanted))
+    def allow(self, btn, ok: bool, why: str = "") -> None:
+        """Whether a stage's button can be used now. It stays in place
+        either way: greyed when not, with 'why' as its tooltip."""
+        btn.setEnabled(bool(ok))
+        btn.setToolTip(btn.property("base_tip") or "" if ok else why)
 
     def hold_when(self, test) -> None:
         """Keep Continue plain while test() is true (unsaved edits)."""
@@ -283,7 +282,7 @@ class StagePager(QObject):
         self.stack.setCurrentIndex(self._index[key])
         for stage, buttons in self._actions.items():
             for btn in buttons:
-                btn.setVisible(stage == key and self._wanted[btn])
+                btn.setVisible(stage == key)
         self._sync_next()
         for hook in self._shown_hooks:
             hook(key)
@@ -316,22 +315,33 @@ class StagePager(QObject):
         last_required = max(i for i, k in enumerate(self._order) if not self._optional[k])
         return self._order[:last_required + 1]
 
-    def _next_stage(self):
+    def _later(self) -> list:
+        """The stages after the shown one on the way through the page."""
         path = self._path()
         if self.current not in path:
-            return None
-        i = path.index(self.current)
-        return next((k for k in path[i + 1:] if not self.finished(k)), None)
+            return []
+        return path[path.index(self.current) + 1:]
+
+    def _next_stage(self):
+        later = self._later()
+        return next((k for k in later if not self.finished(k)), None)
 
     def _sync_next(self) -> None:
-        nxt = self._next_stage() if self.finished(self.current) else None
-        self.next_btn.setVisible(nxt is not None)
-        if nxt is not None:
+        """Next is on every stage with one after it, so it never comes and
+        goes; it is greyed until the shown stage is done (or skipped)."""
+        later = self._later()
+        self.next_btn.setVisible(bool(later))
+        ready = self.finished(self.current)
+        if later:
+            nxt = self._next_stage() or later[0]
             self.next_btn.setText(f"Next: {self._labels[nxt]}")
+            self.next_btn.setEnabled(ready)
+            self.next_btn.setToolTip("" if ready else "Run this stage first"
+                                     + (", or skip it." if self._optional[self.current] else "."))
         # Once every required stage is done, Continue (the page's next
         # step) is the one blue button.
         required_done = all(self._done[k] for k in self._order if not self._optional[k])
-        emphasise(self.next_btn, not required_done)
+        emphasise(self.next_btn, ready and not required_done)
         self._page.action_bar.hold_continue(
             not required_done or any(test() for test in self._holds))
 
