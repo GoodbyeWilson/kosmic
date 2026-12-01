@@ -35,22 +35,21 @@ form is an HGNC alias (`Hc` would become `CLTC`).
 ## What the run proposes
 
 Open the step and KOSMIC scans the dataset against the table and shows
-what it would change, without changing anything yet. The sidebar
-summarises:
+what it would change, without changing anything yet. One line above the
+table gives the numbers, in the same words as the filter chips under it:
+the genes before and after, how many names will be renamed, how many
+columns will be added together into how many genes, and how many names
+the table does not know. Once applied, the same line says what was done
+and when.
 
-![Gene Names after a run: the summary counts, the filter chips, and the table of proposed changes with reasons](img/gene_names.png)
+![Gene Names after a run: the summary line, the filter chips, and the table of proposed changes with reasons](img/gene_names.png)
 
-| Row | Meaning |
-|---|---|
-| Total genes | genes in the dataset |
-| To rename | genes whose name would change |
-| To merge | current symbols that two or more old names map to — their counts are added together |
-| Protein-coding | how many genes the table classes as protein-coding, *after* the run |
-| Unrecognised | names the table has never heard of, *after* the run |
+The table lists every change with its reason. Filter it with the chips;
+each shows its count:
 
-The table lists every proposed change with its reason. Filter it with
-the chips:
-
+- **All changes** — every column whose name or counts change: the
+  renames, plus the columns added into another gene without being
+  renamed. That is why it can be more than the renames alone.
 - **Previous symbol** (human) — HGNC's most authoritative mapping: the
   old name was formally retired in favour of the new one. Safe.
 - **Alias** (human) — a looser mapping. Worth reading before you accept.
@@ -63,11 +62,13 @@ the chips:
   separately because several collide with unrelated nuclear genes in
   the HGNC alias table — `ND1` is also an alias of `IVNS1ABP` — and in
   single-cell data they are always the mitochondrial gene.
-- **Merged** — columns whose counts are summed because the table has
-  merged the loci. Usually a handful.
-- **Unrecognised** — retired clone-based names, bare Ensembl IDs.
-  Nothing is renamed; they are listed because they match nothing in
-  another study either.
+- **Merged columns** — columns whose counts are added together because
+  the table has merged the loci; the chip says how many columns go into
+  how many genes (for example 157 columns into 76 genes).
+- **Not in HGNC** (or MGI) — names the table does not know: retired
+  clone-based names and bare Ensembl IDs. They are kept, but they will
+  not match the same gene in another study, so they drop out of any
+  cross-study comparison.
 
 ## The ambiguity rule
 
