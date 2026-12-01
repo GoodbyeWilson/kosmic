@@ -151,7 +151,7 @@ class _UMAPControls(FigureControls):
 
 class UMAPPage(FigurePage):
     TITLE = "UMAP / t-SNE"
-    PURPOSE = "An embedding coloured by a chosen column, optionally with one category highlighted."
+    PURPOSE = "The cells on a UMAP or t-SNE, coloured by the column you choose."
     UNAVAILABLE_MESSAGE = (
         "Run dimensionality reduction in the scRNA workflow to view this figure."
     )

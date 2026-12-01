@@ -144,4 +144,4 @@ def test_stage_two_pages_have_the_frame(app):
     figures = FigureExportWorkspace()
     volcano = next(p for p in figures.findChildren(VolcanoPage))
     assert volcano.page_header.title.text() == "Volcano Plot"
-    assert volcano.page_header.purpose.text().startswith("Log2 fold change")
+    assert volcano.page_header.purpose.text().startswith("Every gene's change")

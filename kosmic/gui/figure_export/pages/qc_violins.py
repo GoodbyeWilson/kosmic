@@ -259,7 +259,7 @@ class _CellFilteringControls(FigureControls):
 
 class CellFilteringPage(FigurePage):
     TITLE = "Cell Filtering"
-    PURPOSE = "The cells removed at each QC step, from the study's provenance record."
+    PURPOSE = "How many cells each QC step removed."
     UNAVAILABLE_MESSAGE = (
         "Run QC in the scRNA workflow to view this figure; it reads the cells "
         "removed at each step from the study's provenance record.")

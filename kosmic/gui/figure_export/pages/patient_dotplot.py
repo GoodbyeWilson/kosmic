@@ -34,7 +34,7 @@ class _PatientDotplotControls(FigureControls):
 
 class PatientDotplotPage(FigurePage):
     TITLE = "Patient Dotplot"
-    PURPOSE = "Each donor's pathway scores, from the last scoring run."
+    PURPOSE = "Each donor's pathway scores."
     CHECKS_DE_STALENESS = True
     UNAVAILABLE_MESSAGE = (
         "Run pathway scoring in the DE window first -- this figure mirrors those "

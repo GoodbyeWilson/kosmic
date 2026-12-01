@@ -27,7 +27,7 @@ class _MountainControls(FigureControls):
 
 class LibraryGseaMountainPage(EnrichmentFigurePage):
     TITLE = "Library GSEA (running enrichment)"
-    PURPOSE = "The running-enrichment curve of one gene set from the last library GSEA run."
+    PURPOSE = "How one pathway's enrichment builds up along the ranked gene list."
     CHECKS_DE_STALENESS = True
     UNAVAILABLE_MESSAGE = (
         "Run preranked GSEA against a library on the DE or Meta-Analysis "

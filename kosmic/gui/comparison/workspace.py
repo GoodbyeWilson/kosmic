@@ -33,8 +33,8 @@ class ComparisonWorkspace(QWidget):
         self.compare_page = ComparePage(self)
         self.compare_page.set_page_header(
             "Methods comparison",
-            "Merged pseudobulk against the meta-analysis methods: the genes "
-            "each calls, and how far they agree.")
+            "Compares merged pseudobulk with the meta-analysis methods: the "
+            "genes each finds, and how far they agree.")
         self.stack.addWidget(self.compare_page)
         lay.addWidget(self.stack)
 

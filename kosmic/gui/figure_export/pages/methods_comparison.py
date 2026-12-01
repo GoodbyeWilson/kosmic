@@ -70,7 +70,7 @@ class MethodsVennPage(FigurePage):
     """Area-proportional Venn diagram of the genes two to four methods call."""
 
     TITLE = "Genes Called (Venn)"
-    PURPOSE = "The genes two to four methods call, as an area-proportional Venn diagram."
+    PURPOSE = "Which genes each method finds, and the overlap, drawn to scale."
     UNAVAILABLE_MESSAGE = ("Run a comparison in the Methods Comparison workspace to view "
                            "this figure.")
 

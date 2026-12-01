@@ -41,12 +41,12 @@ class DEWorkspace(QWidget):
 
     # The sidebar steps; step i shows stack page i.
     STEPS = (
-        ("Load Data", "Load h5ad file, assign sample and condition columns."),
-        ("Gene Differential Expression", "Pseudobulk gene-level DE, genome-wide or over chosen gene sets."),
-        ("Pathway Differential Expression", "Per-donor pathway scores for the chosen gene sets, tested between conditions."),
-        ("Enrichment", "Preranked GSEA of the gene DE results against a gene-set library."),
-        ("Methods", "The values and parameters that describe this analysis, and "
-                    "references for the tools used; copy-pasteable."),
+        ("Load Data", "Loads this study's data for differential expression and checks its counts, samples and conditions."),
+        ("Gene Differential Expression", "Tests each gene for a difference between disease and control, per cell type or for the whole study."),
+        ("Pathway Differential Expression", "Scores each donor on the chosen pathways and tests the scores between disease and control."),
+        ("Enrichment", "Finds the pathways most changed in the gene results (GSEA)."),
+        ("Methods", "Lists the settings and references behind this analysis, "
+                    "ready to copy into a methods section."),
     )
     STEP_LOAD, STEP_GENE_DE, STEP_PATHWAY_DE, STEP_ENRICHMENT, STEP_METHODS = range(5)
     # Headings in the workflow sidebar, by the index of their first step.
