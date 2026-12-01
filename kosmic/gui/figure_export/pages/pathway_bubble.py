@@ -27,6 +27,7 @@ class _BubbleControls(FigureControls):
 
 class PathwayBubblePage(FigurePage):
     TITLE = "Pathway Bubble"
+    PURPOSE = "Pathway effect sizes between conditions, from the pathway DE results."
     CHECKS_DE_STALENESS = True
     UNAVAILABLE_MESSAGE = (
         "Run pathway-level DE scoring to view this figure."

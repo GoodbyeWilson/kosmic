@@ -45,7 +45,8 @@ class DEWorkspace(QWidget):
         ("Gene Differential Expression", "Pseudobulk gene-level DE, genome-wide or over chosen gene sets."),
         ("Pathway Differential Expression", "Per-donor pathway scores for the chosen gene sets, tested between conditions."),
         ("Enrichment", "Preranked GSEA of the gene DE results against a gene-set library."),
-        ("Methods", "Auto-generated record of the analysis pipeline; copy-pasteable."),
+        ("Methods", "The values and parameters that describe this analysis, and "
+                    "references for the tools used; copy-pasteable."),
     )
     STEP_LOAD, STEP_GENE_DE, STEP_PATHWAY_DE, STEP_ENRICHMENT, STEP_METHODS = range(5)
     # Headings in the workflow sidebar, by the index of their first step.
@@ -155,7 +156,7 @@ class DEWorkspace(QWidget):
         # the top of the shown page's results area, above its tabs: it
         # chooses which finished run the results show, which is not a
         # setting of the next run, so it stays out of the setup sidebar.
-        # A page without a results area (Methods) has it above the page.
+        # A page without a results area (Methods) has it under its header.
         from kosmic.gui.de_analysis.run_bar import RunBar
         self._top_layout = layout
         self.run_bar = RunBar(self)
@@ -192,6 +193,13 @@ class DEWorkspace(QWidget):
         from kosmic.gui.de_analysis.pages.methods_page import MethodsPage
         self.methods_page = MethodsPage(self)
         self.stack.addWidget(self.methods_page)
+
+        # ADR-020 stage 2: header and Previous / Continue.
+        from kosmic.gui.shared.widgets import frame_workflow_page
+        for step, page in ((self.STEP_PATHWAY_DE, self.pathway_de_page),
+                           (self.STEP_ENRICHMENT, self.enrichment_page),
+                           (self.STEP_METHODS, self.methods_page)):
+            frame_workflow_page(page, self.STEPS, step, self.switch_tab)
 
         # Gene DE complete → step marking + export for meta-analysis
         self.gene_de_page.analysis_complete.connect(self._on_gene_de_complete)
@@ -388,13 +396,18 @@ class DEWorkspace(QWidget):
         self.refresh_run_bar()
 
     def _place_run_bar(self) -> None:
-        """Move the run bar to the top of the shown page's results area."""
+        """Move the run bar to the top of the shown page's results area; on
+        a page without one (Methods), under the page's header."""
         page = self.stack.currentWidget()
-        target = getattr(page, 'content_layout', None) or self._top_layout
-        if target is self._run_bar_layout and target.indexOf(self.run_bar) == 0:
+        target, index = getattr(page, 'content_layout', None), 0
+        if target is None and getattr(page, 'page_header', None) is not None:
+            target, index = page._page_outer, 1
+        if target is None:
+            target = self._top_layout
+        if target is self._run_bar_layout and target.indexOf(self.run_bar) == index:
             return
         self._run_bar_layout.removeWidget(self.run_bar)
-        target.insertWidget(0, self.run_bar)
+        target.insertWidget(index, self.run_bar)
         self._run_bar_layout = target
 
     def refresh_run_bar(self) -> None:

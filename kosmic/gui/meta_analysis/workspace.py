@@ -174,6 +174,13 @@ class MetaAnalysisWorkspace(QWidget):
         self._methods_page = MetaMethodsPage()
         self._master_stack.addWidget(self._methods_page)
 
+        # ADR-020 stage 2: header and Previous / Continue.
+        from kosmic.gui.shared.widgets import frame_workflow_page
+        for step, page in ((self.PAGE_ENRICHMENT, self._enrichment_page),
+                           (self.PAGE_VALIDATION, self._validation_page),
+                           (self.PAGE_METHODS, self._methods_page)):
+            frame_workflow_page(page, self.STEPS, step, self.switch_page)
+
         # Initial status
         self.status_message.emit("Ready — set a project directory to begin")
 

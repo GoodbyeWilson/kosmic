@@ -14,6 +14,7 @@ from kosmic.gui.figure_export.shared.controls_base import FigureControls
 
 class VariableGenesPage(FigurePage):
     TITLE = "Variable Genes"
+    PURPOSE = "Each gene's mean against its normalised variance, after highly variable gene selection."
     UNAVAILABLE_MESSAGE = (
         "Compute highly variable genes in the scRNA workflow to view this figure."
     )

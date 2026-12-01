@@ -4,13 +4,13 @@
 from __future__ import annotations
 
 from PyQt6.QtWidgets import (
-    QHBoxLayout, QLabel, QPushButton,
+    QHBoxLayout, QPushButton,
     QTextEdit,
 )
 from PyQt6.QtGui import QFont, QGuiApplication
 import numpy as np
 from kosmic import DEFAULT_FDR, DEFAULT_LFC_THRESHOLD
-from kosmic.gui.shared.widgets import SecondaryLabel, SimplePage
+from kosmic.gui.shared.widgets import SimplePage
 from kosmic.gui.shared import tokens as T
 
 
@@ -55,20 +55,8 @@ class MethodsPage(SimplePage):
 
     def _setup_ui(self):
         layout = self.body_layout
-
-        title = QLabel("Methods")
-        title_f = title.font()
-        title_f.setPointSize(title_f.pointSize() + 4)
-        title_f.setBold(True)
-        title.setFont(title_f)
-        layout.addWidget(title)
-
-        subtitle = SecondaryLabel(
-            "Values and parameters that describe this analysis, plus "
-            "references for the tools used. Updates live as filters change."
-        )
-        subtitle.setWordWrap(True)
-        layout.addWidget(subtitle)
+        # The title and what the page is are the page header (the DE
+        # workspace frames it, ADR-020).
 
         row = QHBoxLayout()
         row.setSpacing(6)

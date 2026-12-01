@@ -184,6 +184,22 @@ class PageActionBar(QWidget):
         self._refresh_icons()               # the theme may have changed
 
 
+def frame_workflow_page(page, steps, index: int, go: Callable[[int], None]) -> None:
+    """Give a workspace's step page its frame: the step's name and purpose
+    as the header, and Previous / Continue to the steps either side.
+
+    'steps' is the workspace's (name, purpose) list, 'index' this page's
+    step, and 'go(i)' shows step i.
+    """
+    name, purpose = steps[index]
+    page.set_page_header(name, purpose)
+    bar = page.action_bar
+    if index > 0:
+        bar.set_previous(steps[index - 1][0], lambda: go(index - 1))
+    if index + 1 < len(steps):
+        bar.set_continue(steps[index + 1][0], lambda: go(index + 1))
+
+
 class PageSlotsMixin:
     """The optional header and action bar of a page base. The base sets
     ``self._page_outer``, its outermost QVBoxLayout."""

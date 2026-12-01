@@ -94,6 +94,7 @@ class _MetaVolcanoControls(FigureControls):
 
 class MetaVolcanoPage(MetaFigurePage):
     TITLE = "Gene Meta-Analysis Volcano"
+    PURPOSE = "Pooled effect against significance for every gene of the meta-analysis."
     HEADLINE = "Meta-Analysed Differential Gene Expression"
 
     def _build_controls(self):
@@ -203,6 +204,7 @@ class _ItemPage(MetaFigurePage):
 
 class StudyForestPage(_ItemPage):
     TITLE = "Gene Forest Plot"
+    PURPOSE = "One gene's effect in each study, with the pooled estimate."
 
     def _build_controls(self):
         return _ItemControls()
@@ -241,6 +243,7 @@ class StudyForestPage(_ItemPage):
 
 class LeaveOneOutPage(_ItemPage):
     TITLE = "Leave-One-Out Sensitivity"
+    PURPOSE = "One gene's pooled effect with each study left out in turn."
 
     def _build_controls(self):
         return _ItemControls()
@@ -320,6 +323,7 @@ class VoteLevelsPage(MetaFigurePage):
     optionally with a pooling method's significant genes hatched."""
 
     TITLE = "Study Agreement (Vote Levels)"
+    PURPOSE = "Genes by the number of studies agreeing on the direction of change."
 
     def _build_controls(self):
         return _VoteLevelsControls()

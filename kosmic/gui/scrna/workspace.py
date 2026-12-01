@@ -115,6 +115,11 @@ class ScRNAWorkspace(QWidget):
                   self.decontx_tab, self.filter_tab):
             self.stack.addWidget(w)
 
+        # ADR-020 stage 2: the pages on a base get the header and the
+        # Previous / Continue bar.
+        from kosmic.gui.shared.widgets import frame_workflow_page
+        frame_workflow_page(self.filter_tab, self.WORKFLOW_STEPS, 7, self.switch_tab)
+
         self.cluster_tab.pca_complete.connect(self._on_pca_complete)
         self.cluster_tab.clustering_complete.connect(self._on_clustering_complete)
         self.filter_tab.filtered_data_ready.connect(self._on_filtered_data_ready)

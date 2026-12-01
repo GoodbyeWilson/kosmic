@@ -31,6 +31,10 @@ class ComparisonWorkspace(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         self.stack = QStackedWidget()
         self.compare_page = ComparePage(self)
+        self.compare_page.set_page_header(
+            "Methods comparison",
+            "Merged pseudobulk against the meta-analysis methods: the genes "
+            "each calls, and how far they agree.")
         self.stack.addWidget(self.compare_page)
         lay.addWidget(self.stack)
 

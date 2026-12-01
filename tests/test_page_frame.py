@@ -111,3 +111,37 @@ def test_the_sidebar_shows_the_dataset_context(app):
     assert bar._context_detail.text() == "357,437 cells · 36,492 genes"
     bar.set_context(None)
     assert bar._context.isHidden()
+
+
+def test_stage_two_pages_have_the_frame(app):
+    """ADR-020 stage 2: each step page's header is its step, with Previous
+    and Continue to the steps either side; figures name themselves."""
+    from kosmic.gui.de_analysis.workspace import DEWorkspace
+    from kosmic.gui.meta_analysis.workspace import MetaAnalysisWorkspace
+    from kosmic.gui.scrna.workspace import ScRNAWorkspace
+    de = DEWorkspace()
+    page = de.enrichment_page
+    assert page.page_header.title.text() == "Enrichment"
+    assert page.action_bar.previous_btn.text() == "Pathway Differential Expression"
+    assert page.action_bar.continue_btn.text() == "Continue to Methods"
+    page.action_bar.continue_btn.click()
+    assert de.stack.currentWidget() is de.methods_page
+    assert de.methods_page.action_bar.continue_btn.isHidden()    # the last step
+    assert de.pathway_de_page.page_header.title.text() == "Pathway Differential Expression"
+
+    meta = MetaAnalysisWorkspace()
+    assert meta._validation_page.page_header.title.text() == "Validation"
+    assert meta._validation_page.action_bar.previous_btn.text() == "Enrichment"
+    assert meta._methods_page.page_header.title.text() == "Methods"
+
+    scrna = ScRNAWorkspace()
+    bar = scrna.filter_tab.action_bar
+    assert scrna.filter_tab.page_header.title.text() == "Subset"
+    assert bar.previous_btn.text() == "Decontaminate" and bar.continue_btn.isHidden()
+
+    from kosmic.gui.figure_export.pages.volcano import VolcanoPage
+    from kosmic.gui.figure_export.workspace import FigureExportWorkspace
+    figures = FigureExportWorkspace()
+    volcano = next(p for p in figures.findChildren(VolcanoPage))
+    assert volcano.page_header.title.text() == "Volcano Plot"
+    assert volcano.page_header.purpose.text().startswith("Log2 fold change")

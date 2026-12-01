@@ -17,6 +17,7 @@ from kosmic.gui.figure_export.shared.controls_base import FigureControls
 
 class FgseaPage(FigurePage):
     TITLE = "Pathway Enrichment (GSEA)"
+    PURPOSE = "Normalised enrichment scores from the last preranked GSEA run."
     CHECKS_DE_STALENESS = True
     UNAVAILABLE_MESSAGE = (
         "Run preranked GSEA (fgsea) on the Pathway DE page first -- this figure "

@@ -72,6 +72,7 @@ class _LeadingEdgeControls(FigureControls):
 
 class LeadingEdgeHeatmapPage(EnrichmentFigurePage):
     TITLE = "Leading-Edge Heatmap"
+    PURPOSE = "The strongest leading-edge genes of chosen gene sets, and each gene's log2 fold change in every dataset."
     CHECKS_DE_STALENESS = True
     UNAVAILABLE_MESSAGE = (
         "Run preranked GSEA against a library on the DE or Meta-Analysis "

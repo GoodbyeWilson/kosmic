@@ -66,6 +66,7 @@ class _VolcanoControls(FigureControls):
 class VolcanoPage(FigurePage):
     GATE_FROM_RUN = True
     TITLE = "Volcano Plot"
+    PURPOSE = "Log2 fold change against significance for every gene of a DE run."
     CHECKS_DE_STALENESS = True
     UNAVAILABLE_MESSAGE = "Run a Differential Expression analysis to view this figure."
 
