@@ -181,6 +181,7 @@ class _HeatmapControls(FigureControls):
 
 class GeneHeatmapPage(FigurePage):
     TITLE = "Gene Heatmap"
+    PURPOSE = "Expression of the genes you choose, in each sample."
     CHECKS_DE_STALENESS = True
     UNAVAILABLE_MESSAGE = (
         "Run gene DE on a dataset with sample and condition assignments to "

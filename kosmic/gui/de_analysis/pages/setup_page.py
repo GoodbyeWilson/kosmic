@@ -77,8 +77,8 @@ class SetupPage(SimplePage):
         # Load Data); this page supplies its numbers, checks and actions.
         self.set_page_header(
             "Load Data",
-            "The study's dataset for differential expression: its counts, "
-            "samples and conditions.")
+            "Loads this study's data for differential expression and checks "
+            "its counts, samples and conditions.")
         ov = DatasetOverview(stats=(("cells", "Cells"), ("genes", "Genes"),
                                     ("samples", "Samples")))
         self._overview = ov

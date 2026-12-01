@@ -106,8 +106,8 @@ class DecontXTab(SimplePage):
         layout = self.body_layout
         self.set_page_header(
             "Decontaminate",
-            "Remove ambient RNA from each sample with DecontX, using the "
-            "cell-type labels.")
+            "Removes ambient RNA (background contamination) from each "
+            "sample with DecontX.")
         self.page_header.set_status('optional')
 
         desc = SecondaryLabel(

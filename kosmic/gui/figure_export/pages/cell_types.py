@@ -158,6 +158,7 @@ class _CellTypePage(_ScRNAPage):
 
 class MarkerDotPlotPage(_CellTypePage):
     TITLE = "Marker Dot Plot"
+    PURPOSE = "Marker genes by cell type: colour is average expression, size is the share of cells expressing them."
     UNAVAILABLE_MESSAGE = "Load an annotated dataset in the scRNA workflow to view this figure."
 
     def __init__(self, workspace):
@@ -269,6 +270,7 @@ class _ScoreControls(FigureControls):
 
 class MarkerScoreUMAPPage(_ScRNAPage):
     TITLE = "Marker Score UMAPs"
+    PURPOSE = "A UMAP for each marker panel, coloured by how strongly each cell expresses it."
     UNAVAILABLE_MESSAGE = (
         "Run dimensionality reduction in the scRNA workflow to view this figure.")
 
@@ -346,6 +348,7 @@ class _CompositionControls(_ColumnControls):
 
 class CompositionPage(_CellTypePage):
     TITLE = "Cell-Type Composition"
+    PURPOSE = "How much of each cell type there is, by condition or by sample."
     UNAVAILABLE_MESSAGE = (
         "Load an annotated dataset with disease and control roles set (Inspect "
         "tab) to view this figure.")

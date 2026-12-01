@@ -72,6 +72,7 @@ class _LeadingEdgeControls(FigureControls):
 
 class LeadingEdgeHeatmapPage(EnrichmentFigurePage):
     TITLE = "Leading-Edge Heatmap"
+    PURPOSE = "The genes driving chosen pathways' enrichment, and how much each changes in every dataset."
     CHECKS_DE_STALENESS = True
     UNAVAILABLE_MESSAGE = (
         "Run preranked GSEA against a library on the DE or Meta-Analysis "

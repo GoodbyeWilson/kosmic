@@ -16,6 +16,7 @@ from kosmic.gui.figure_export.shared.controls_base import FigureControls
 
 class LibraryGseaPage(EnrichmentFigurePage):
     TITLE = "Library Enrichment (GSEA)"
+    PURPOSE = "Each pathway's enrichment score from a library GSEA run (Hallmark, WikiPathways, GO)."
     CHECKS_DE_STALENESS = True
     UNAVAILABLE_MESSAGE = (
         "Run preranked GSEA against a library (Hallmark, WikiPathways, ...) on "

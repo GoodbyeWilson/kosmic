@@ -27,6 +27,7 @@ class _BubbleControls(FigureControls):
 
 class PathwayBubblePage(FigurePage):
     TITLE = "Pathway Bubble"
+    PURPOSE = "How much each pathway changes between disease and control."
     CHECKS_DE_STALENESS = True
     UNAVAILABLE_MESSAGE = (
         "Run pathway-level DE scoring to view this figure."

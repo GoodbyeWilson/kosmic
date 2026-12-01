@@ -90,11 +90,11 @@ class MetaAnalysisWorkspace(QWidget):
 
     # The sidebar steps.
     STEPS = (
-        ("Load Data", "The studies' DE results to pool."),
-        ("Gene Meta-Analysis", "Pool gene effects across all studies."),
-        ("Enrichment", "Pathway enrichment of the pooled gene list."),
-        ("Validation", "Stability of the result, and outside evidence for it."),
-        ("Methods", "Auto-generated record of what actually ran; copy-pasteable."),
+        ("Load Data", "Picks the DE results to combine: one counts source and one cell type."),
+        ("Gene Meta-Analysis", "Combines each gene's result across the studies."),
+        ("Enrichment", "Finds the pathways most changed in the combined gene results (GSEA)."),
+        ("Validation", "Checks how stable the combined result is, and whether other data agree with it."),
+        ("Methods", "Lists the settings and references behind this meta-analysis, ready to copy into a methods section."),
     )
     # Headings in the workflow sidebar, by the index of their first step.
     WORKFLOW_GROUPS = {0: "Data", 1: "Analysis", 4: "Report"}
@@ -174,6 +174,13 @@ class MetaAnalysisWorkspace(QWidget):
         self._methods_page = MetaMethodsPage()
         self._master_stack.addWidget(self._methods_page)
 
+        # ADR-020 stage 2: header and Previous / Continue.
+        from kosmic.gui.shared.widgets import frame_workflow_page
+        for step, page in ((self.PAGE_ENRICHMENT, self._enrichment_page),
+                           (self.PAGE_VALIDATION, self._validation_page),
+                           (self.PAGE_METHODS, self._methods_page)):
+            frame_workflow_page(page, self.STEPS, step, self.switch_page)
+
         # Initial status
         self.status_message.emit("Ready — set a project directory to begin")
 
@@ -202,7 +209,7 @@ class MetaAnalysisWorkspace(QWidget):
         header = PageHeader()
         header.set_text(
             "Load Data",
-            "The DE results to pool: one counts source and one cell type.")
+            "Picks the DE results to combine: one counts source and one cell type.")
         outer.addWidget(header)
         self._select_header = header
 

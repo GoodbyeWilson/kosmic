@@ -780,14 +780,6 @@ def get_stylesheet() -> str:
 
     /* === Semantic labels ================================== */
 
-    /* The figure's name at the top of a Figures page's sidebar. */
-    QLabel[role="section_title"] {{
-        font-size: 15px;
-        font-weight: 600;
-        color: {c['fg_primary']};
-        background-color: transparent;
-    }}
-
     QLabel[role="header"] {{
         font-size: 15px;
         font-weight: 600;

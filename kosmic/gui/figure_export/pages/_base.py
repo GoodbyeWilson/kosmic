@@ -135,6 +135,8 @@ class FigurePage(SidebarPage):
     SIDEBAR_MARGINS = (T.SPACE_MD,) * 4
 
     TITLE = "Figure"
+    #: One line on what the figure shows, under its name in the header.
+    PURPOSE = ""
     UNAVAILABLE_MESSAGE = "This figure is not available in the current state."
 
     # DE-driven pages set this True to show a banner when the DE / pathway
@@ -163,11 +165,10 @@ class FigurePage(SidebarPage):
     # -- UI scaffolding -------------------------------------------------
 
     def _setup_ui(self):
-        # Sidebar: title + controls + export + status (uses SidebarPage's
+        # The figure's name and purpose are the page header (ADR-020);
+        # the sidebar holds controls + export + status (SidebarPage's
         # self.sidebar_layout).
-        title_lbl = QLabel(self.TITLE)
-        title_lbl.setProperty("role", "section_title")
-        self.sidebar_layout.addWidget(title_lbl)
+        self.set_page_header(self.TITLE, self.PURPOSE)
 
         self._controls = self._build_controls()
         if self._controls is not None:

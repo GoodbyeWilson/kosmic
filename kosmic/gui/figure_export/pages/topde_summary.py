@@ -30,6 +30,7 @@ class _TopDEControls(FigureControls):
 class TopDESummaryPage(FigurePage):
     GATE_FROM_RUN = True
     TITLE = "DE Genes by Pathway"
+    PURPOSE = "How many genes go up and down in each pathway."
     CHECKS_DE_STALENESS = True
     UNAVAILABLE_MESSAGE = (
         "Run DE with selected gene sets to view this figure."

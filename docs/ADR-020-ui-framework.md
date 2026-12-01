@@ -407,6 +407,11 @@ each stage, and each page is checked in the running app.
    Methods (both),
    Enrichment (both), Validation, Pathway DE, Subset, Comparison, and the
    Figures base (one change covers about 20 figure pages).
+   Done: the Load Data pages and Select Studies (now Load Data) in 5c; the
+   rest through `frame_workflow_page`, which takes the header and Previous /
+   Continue from the workspace's step list. Each figure's name and a
+   one-line `PURPOSE` are its header; DE's run picker sits under the header
+   on Methods.
 3. **Medium**: Gene Names (columns "Original name" and "Harmonised symbol";
    completed actions shown apart from available ones), Marker Check, Meta
    Select Studies (onto a base). Project is its own PR (section 5), after

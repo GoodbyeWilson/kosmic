@@ -149,6 +149,7 @@ class _QCViolinControls(FigureControls):
 
 class QCViolinsPage(FigurePage):
     TITLE = "QC Violins"
+    PURPOSE = "Genes per cell, counts per cell and mitochondrial percentage."
     UNAVAILABLE_MESSAGE = (
         "Compute QC metrics in the scRNA workflow to view this figure."
     )
@@ -258,6 +259,7 @@ class _CellFilteringControls(FigureControls):
 
 class CellFilteringPage(FigurePage):
     TITLE = "Cell Filtering"
+    PURPOSE = "How many cells each QC step removed."
     UNAVAILABLE_MESSAGE = (
         "Run QC in the scRNA workflow to view this figure; it reads the cells "
         "removed at each step from the study's provenance record.")

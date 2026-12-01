@@ -15,6 +15,7 @@ from kosmic.gui.figure_export.shared.controls_base import FigureControls
 class DatasetSummaryPage(FigurePage):
     GATE_FROM_RUN = True
     TITLE = "Dataset Summary"
+    PURPOSE = "Several panels summarising the study's DE results."
     CHECKS_DE_STALENESS = True
     UNAVAILABLE_MESSAGE = (
         "Run DE with selected gene sets to view this figure."

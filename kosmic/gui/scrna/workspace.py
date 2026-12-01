@@ -59,14 +59,14 @@ class ScRNAWorkspace(QWidget):
     """
 
     WORKFLOW_STEPS = (
-        ("Load Data", "Fetch from GEO, or import local files."),
-        ("Gene Names", "Harmonise gene symbols to current HGNC (human) or MGI (mouse) symbols."),
-        ("Inspect", "Explore metadata, assign conditions and samples."),
-        ("Quality Control", "Filter low-quality cells, detect doublets, normalize."),
-        ("Cluster", "PCA, clustering, UMAP and cell type annotation."),
-        ("Marker Check", "Check the annotation against known cell-type markers."),
-        ("Decontaminate", "Remove ambient RNA per sample using cell-type labels."),
-        ("Subset", "Subset to specific cell types for downstream analysis."),
+        ("Load Data", "Loads this study's data file and checks it is fit to analyse."),
+        ("Gene Names", "Updates old gene names to today's official symbols (HGNC for human, MGI for mouse)."),
+        ("Inspect", "Shows what is recorded for each cell, and sets which columns hold the samples and the conditions."),
+        ("Quality Control", "Removes poor-quality cells and doublets, then normalises the counts."),
+        ("Cluster", "Groups similar cells, draws the UMAP and names the cell types."),
+        ("Marker Check", "Checks the cell-type names against known marker genes."),
+        ("Decontaminate", "Removes ambient RNA (background contamination) from each sample with DecontX."),
+        ("Subset", "Keeps only the cell types you choose for the rest of the analysis."),
     )
     # Headings in the workflow sidebar, by the index of their first step.
     WORKFLOW_GROUPS = {0: "Data preparation", 4: "Analysis"}
@@ -114,6 +114,11 @@ class ScRNAWorkspace(QWidget):
                   self.qc_tab, self.cluster_tab, self.gene_group_tab,
                   self.decontx_tab, self.filter_tab):
             self.stack.addWidget(w)
+
+        # ADR-020 stage 2: the pages on a base get the header and the
+        # Previous / Continue bar.
+        from kosmic.gui.shared.widgets import frame_workflow_page
+        frame_workflow_page(self.filter_tab, self.WORKFLOW_STEPS, 7, self.switch_tab)
 
         self.cluster_tab.pca_complete.connect(self._on_pca_complete)
         self.cluster_tab.clustering_complete.connect(self._on_clustering_complete)

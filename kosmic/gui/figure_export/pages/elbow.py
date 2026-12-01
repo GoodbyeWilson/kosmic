@@ -14,6 +14,7 @@ from kosmic.gui.figure_export.shared.controls_base import FigureControls
 
 class PCAElbowPage(FigurePage):
     TITLE = "PCA Elbow"
+    PURPOSE = "How much variation each principal component explains, for choosing how many to keep."
     UNAVAILABLE_MESSAGE = (
         "Run PCA in the scRNA workflow to view this figure."
     )
