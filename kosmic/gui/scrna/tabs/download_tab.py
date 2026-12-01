@@ -55,7 +55,7 @@ class DownloadTab(SimplePage):
         # Intake tools live in the Project-hosted Add Data dialog (ADR-001
         # Phase E); this page loads and checks what is registered.
         self.set_page_header(
-            "Load Data", "The study's working dataset, checked before the analysis.")
+            "Load Data", "Loads this study's data file and checks it is fit to analyse.")
         ov = DatasetOverview(stats=(("cells", "Cells"), ("genes", "Genes"),
                                     ("size", "File size")))
         self._overview = ov
