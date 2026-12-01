@@ -23,11 +23,10 @@ from kosmic.gui.shared.theme import get_color, style_pg_plot, NoScrollComboBox, 
 from kosmic.gui.shared.plots import InteractivePlot
 from kosmic.gui.shared.widgets import (
     BaseWorker, SidebarPage, SecondaryLabel, SectionHeader, PrimaryButton,
-    SecondaryButton, StagePager, emphasise,
+    SecondaryButton, StagePager, emphasise, settings_panel, stage_screen,
 )
 from kosmic.paths import processed_data_dir, processed_h5ad_path
 from kosmic.gui.shared import borderless, dialogs, run_worker
-from kosmic.gui.shared import tokens as T
 from kosmic.scrna.cluster.subcluster import (
     EARLIER_EDITS_KEY, SUBCLUSTER_COLUMN, natural_key,
 )
@@ -1941,24 +1940,6 @@ class ClusterTab(SidebarPage):
         right_layout.addLayout(top)
         right_layout.addWidget(self._pager.stack, 1)
 
-        def _panel(page):
-            scroll = QScrollArea()
-            scroll.setWidgetResizable(True)
-            scroll.setFrameShape(QFrame.Shape.NoFrame)
-            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-            scroll.setFixedWidth(300)
-            scroll.setWidget(page)
-            return scroll
-
-        def _screen(visual, panel):
-            w = QWidget()
-            h = QHBoxLayout(w)
-            h.setContentsMargins(0, 0, 0, 0)
-            h.setSpacing(T.SPACE_MD)
-            h.addWidget(visual, 1)
-            h.addWidget(panel)
-            return w
-
         # PCA: the elbow plot, the PCA settings beside it.
         elbow_container = QWidget()
         elbow_layout = borderless(QVBoxLayout, elbow_container)
@@ -1978,7 +1959,7 @@ class ClusterTab(SidebarPage):
         self._elbow_info_label.setVisible(False)
         elbow_layout.addWidget(self._elbow_info_label)
 
-        self._pager.add_screen('pca', _screen(elbow_container, _panel(pca_page)))
+        self._pager.add_screen('pca', stage_screen(elbow_container, settings_panel(pca_page)))
 
         # Clustering and Subcluster: the UMAP (with the resolution sweep
         # under it), moved to whichever of the two is shown.
@@ -2041,12 +2022,13 @@ class ClusterTab(SidebarPage):
         for key, page in (('clustering', cluster_page), ('subcluster', focus_page)):
             slot = QWidget()
             self._umap_slots[key] = borderless(QVBoxLayout, slot)
-            self._pager.add_screen(key, _screen(slot, _panel(page)))
-        self._umap_slots['clustering'].addWidget(umap_container)
+            if key == 'clustering':
+                slot.layout().addWidget(umap_container)
+            self._pager.add_screen(key, stage_screen(slot, settings_panel(page)))
 
         # Annotate: the cluster table, the annotation methods beside it.
-        self._pager.add_screen('annotate', _screen(
-            self.annotate_tab, _panel(self.annotate_tab.controls_widget)))
+        self._pager.add_screen('annotate', stage_screen(
+            self.annotate_tab, settings_panel(self.annotate_tab.controls_widget)))
 
         # The stage's actions, in the action bar: the existing Run buttons
         # move there; Annotate's runs the chosen method.
@@ -2069,6 +2051,7 @@ class ClusterTab(SidebarPage):
         self._pager.finish()
         self._pager.on_show(self._on_stage_shown)
         self._pager.show('pca')
+        self._sync_stages()
 
         # Side panel progress bar — assigned by main.py
         self.progress_bar = None

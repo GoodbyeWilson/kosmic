@@ -12,7 +12,8 @@ from __future__ import annotations
 
 from PyQt6.QtCore import QObject, QSize, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
-    QButtonGroup, QHBoxLayout, QStackedWidget, QToolButton, QWidget,
+    QButtonGroup, QFrame, QHBoxLayout, QScrollArea, QStackedWidget,
+    QToolButton, QVBoxLayout, QWidget,
 )
 
 from kosmic.gui.shared import tokens as T
@@ -98,6 +99,47 @@ class StepBar(QWidget):
             self._paint(key)
 
 
+def stage_card(content: QWidget) -> QFrame:
+    """'content' in an outline, on the page's own colour; plots in it
+    take that colour too (theme.style_pg_plot)."""
+    card = QFrame()
+    card.setProperty("role", "stage_card")
+    lay = QVBoxLayout(card)
+    lay.setContentsMargins(T.SPACE_MD, T.SPACE_MD, T.SPACE_MD, T.SPACE_MD)
+    lay.addWidget(content)
+    import pyqtgraph as pg
+    for plot in [content, *content.findChildren(pg.PlotWidget)]:
+        if isinstance(plot, pg.PlotWidget):
+            plot.setBackground(get_color('bg_secondary'))
+    return card
+
+
+def settings_panel(page: QWidget, width: int = 300) -> QFrame:
+    """A stage's settings, scrolling, on a card beside its picture."""
+    page.setObjectName("stage_settings")
+    scroll = QScrollArea()
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QFrame.Shape.NoFrame)
+    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    scroll.viewport().setAutoFillBackground(False)
+    scroll.setWidget(page)
+    card = stage_card(scroll)
+    card.setFixedWidth(width)
+    return card
+
+
+def stage_screen(visual: QWidget, settings: QWidget, *, card_visual: bool = True) -> QWidget:
+    """A stage's screen: its picture and, beside it, its settings card.
+    'card_visual' is off for a picture already made of framed boxes."""
+    w = QWidget()
+    h = QHBoxLayout(w)
+    h.setContentsMargins(0, 0, 0, 0)
+    h.setSpacing(T.SPACE_LG)
+    h.addWidget(stage_card(visual) if card_visual else visual, 1)
+    h.addWidget(settings)
+    return w
+
+
 def emphasise(btn, due: bool) -> None:
     """Blue while it is the thing to do; plain otherwise, so a screen has
     one blue button."""
@@ -106,6 +148,11 @@ def emphasise(btn, due: bool) -> None:
         btn.setObjectName(name)
         btn.style().unpolish(btn)
         btn.style().polish(btn)
+
+
+#: Content margins for a page in stages: room from the header above, the
+#: action bar below and the window's edge.
+STAGE_PAGE_MARGINS = (T.SPACE_LG, T.SPACE_MD, T.SPACE_LG, T.SPACE_LG)
 
 
 class StagePager(QObject):
@@ -138,6 +185,9 @@ class StagePager(QObject):
             self._labels[key] = label
             self._optional[key] = optional
         self.bar.step_chosen.connect(self.show)
+        # Room around the step bar and the screens.
+        page.content_layout.setContentsMargins(*STAGE_PAGE_MARGINS)
+        page.content_layout.setSpacing(T.SPACE_MD)
         self._index: dict[str, int] = {}
         self._actions: dict[str, list] = {k: [] for k in self._order}
         self._wanted: dict = {}
@@ -223,6 +273,7 @@ class StagePager(QObject):
         # step) is the one blue button.
         required_done = all(self._done[k] for k in self._order if not self._optional[k])
         emphasise(self.next_btn, not required_done)
+        self._page.action_bar.hold_continue(not required_done)
 
     def go_next(self) -> None:
         nxt = self._next_stage()

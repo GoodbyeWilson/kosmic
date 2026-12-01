@@ -3,7 +3,7 @@
 # Each tab has controls on the left and an inline plot on the right.
 
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QFrame, QScrollArea, QLabel, QPushButton, QButtonGroup,
+    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QPushButton, QButtonGroup,
     QCheckBox,
     QSizePolicy,
 )
@@ -14,8 +14,8 @@ import pyqtgraph as pg
 
 from kosmic.gui.shared.theme import get_color, NoScrollComboBox, NoScrollSpinBox, NoScrollDoubleSpinBox
 from kosmic.gui.shared.widgets import (
-    BaseWorker, CaptionLabel, PrimaryButton, SecondaryLabel, SecondaryButton,
-    SidebarPage, StagePager, StatusLabel, emphasise,
+    BaseWorker, PrimaryButton, SecondaryLabel, SecondaryButton,
+    SidebarPage, StagePager, StatusLabel, emphasise, settings_panel, stage_screen,
 )
 from kosmic.gui.shared import tokens as T
 from kosmic.gui.shared import borderless, dialogs, run_worker
@@ -633,32 +633,7 @@ class QCTab(SidebarPage):
             pl.setSpacing(T.SPACE_SM)
             builder(pl)
             pl.addStretch()
-            scroll = QScrollArea()
-            scroll.setWidgetResizable(True)
-            scroll.setFrameShape(QFrame.Shape.NoFrame)
-            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-            scroll.setFixedWidth(290)
-            scroll.setWidget(page)
-            return scroll, pl
-
-        def _screen(visual, panel):
-            w = QWidget()
-            h = QHBoxLayout(w)
-            h.setContentsMargins(0, 0, 0, 0)
-            h.setSpacing(T.SPACE_MD)
-            h.addWidget(visual, 1)
-            h.addWidget(panel)
-            return w
-
-        def _words(text):
-            w = QWidget()
-            v = QVBoxLayout(w)
-            v.setContentsMargins(T.SPACE_MD, T.SPACE_MD, T.SPACE_MD, T.SPACE_MD)
-            label = CaptionLabel(text)
-            label.setWordWrap(True)
-            v.addWidget(label)
-            v.addStretch()
-            return w
+            return settings_panel(page), pl
 
         #: Optional stages skipped, per working file (this session only).
         self._skipped: dict[str, set] = {}
@@ -701,14 +676,14 @@ class QCTab(SidebarPage):
         fv.setSpacing(T.SPACE_SM)
         fv.addWidget(self._data_note)
         fv.addWidget(self._qc_histogram, 1)
-        self._pager.add_screen('filter', _screen(filter_visual, panel))
+        self._pager.add_screen('filter', stage_screen(filter_visual, panel))
 
         # Doublets: each cell's doublet score, the settings beside it.
         self._doublet_hist = _CellHistogram(
             'Doublet scores', 'Doublet score',
             "Find doublets to see each cell's doublet score.")
         panel, _pl = _panel(self._setup_doublet_panel)
-        self._pager.add_screen('doublets', _screen(self._doublet_hist, panel))
+        self._pager.add_screen('doublets', stage_screen(self._doublet_hist, panel))
 
         # Normalise: each cell's total counts -- the spread normalising
         # removes -- with what it will do beside it.
@@ -722,7 +697,7 @@ class QCTab(SidebarPage):
         pl.insertWidget(pl.count() - 1, self._norm_preview)
         self.target_sum_spin.valueChanged.connect(lambda _v: self._show_depths())
         self.log_transform_check.toggled.connect(lambda _v: self._show_depths())
-        self._pager.add_screen('normalise', _screen(self._depth_hist, panel))
+        self._pager.add_screen('normalise', stage_screen(self._depth_hist, panel))
 
         # The stage's actions, in the action bar; only the shown stage's.
         self._filter_go = PrimaryButton("Apply filters")

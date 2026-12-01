@@ -149,7 +149,19 @@ class PageActionBar(QWidget):
     def set_continue_emphasis(self, done: bool) -> None:
         """Continue is plain until the page's step is done, then blue: the
         page's own action is what to do first (ADR-020)."""
-        name = "primary_button" if done else "secondary_button"
+        self._continue_due = done
+        self._paint_continue()
+
+    def hold_continue(self, held: bool) -> None:
+        """Keep Continue plain while the page has more of its own to do
+        (a page in stages, before its required stages are done)."""
+        self._continue_held = held
+        self._paint_continue()
+
+    def _paint_continue(self) -> None:
+        due = getattr(self, '_continue_due', False)
+        held = getattr(self, '_continue_held', False)
+        name = "primary_button" if due and not held else "secondary_button"
         if self.continue_btn.objectName() == name:
             return
         self.continue_btn.setObjectName(name)
