@@ -8,7 +8,6 @@ from kosmic.scrna.qc.filter import (
 from kosmic.scrna.qc.mad_thresholds import compute_mad_thresholds
 from kosmic.scrna.qc.normalize import normalize_adata
 from kosmic.scrna.qc.scrublet import run_scrublet
-from kosmic.scrna.qc.soupx import run_soupx
 
 __all__ = [
     "detect_mitochondrial_genes",
@@ -17,5 +16,4 @@ __all__ = [
     "compute_mad_thresholds",
     "normalize_adata",
     "run_scrublet",
-    "run_soupx",
 ]

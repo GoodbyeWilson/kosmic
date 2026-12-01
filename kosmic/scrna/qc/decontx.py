@@ -78,7 +78,7 @@ def _raw_counts_matrix(adata):
 
     DecontX reads counts from '.X', but KOSMIC normalises 'X' in place at
     the QC step and stashes raw counts in 'layers['counts']'. We resolve
-    the count source the same way SoupX does and hand DecontX a copy with
+    the count source and hand DecontX a copy with
     raw counts in 'X', so we never depend on whether Normalize has run.
     """
     if 'counts' in adata.layers:

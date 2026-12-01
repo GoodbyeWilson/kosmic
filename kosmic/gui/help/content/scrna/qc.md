@@ -1,21 +1,22 @@
 # Quality Control
 
-Four stages in the standard order, chosen from the bar across the top:
-**Filter cells**, **Ambient RNA** with SoupX (optional), **Doublets**
-(optional), then **Normalise**. Both optional stages work on raw counts,
-so they come before normalising. Each stage has its own screen, built
-around what you decide from: Filter shows the histogram with the
-thresholds beside it and a live count of the cells they would remove;
-Doublets shows each cell's doublet score. The stage's action is in the
-bar at the foot and says what it does (**Remove 2,121 cells**,
-**Remove 35 doublets**); it is blue while the stage still needs doing.
-Optional stages have **Skip**. When you arrive, the next stage to do is
-shown, and a note above the histogram says what the data already is
-(normalised; the fewest genes and highest mitochondrial share present).
+Three stages in the standard order, chosen from the bar across the top:
+**Filter cells**, **Doublets** (optional), then **Normalise**. Doublet
+detection works on raw counts, so it comes before normalising. Each stage
+has its own screen, built around what you decide from: Filter shows the
+histogram with the thresholds beside it and a live count of the cells
+they would remove; Doublets shows each cell's doublet score; Normalise
+shows each cell's total counts, the spread normalising removes. The
+stage's action is in the bar at the foot and says what it does (**Remove
+2,121 cells**, **Remove 35 doublets**, **Normalise**); it is blue while
+the stage still needs doing. Doublets has **Skip**. When you arrive, the
+next stage to do is shown, and a note above the histogram says what the
+data already is (normalised; the fewest genes and highest mitochondrial
+share present).
 
-SoupX is locked once the data is normalised: its corrected counts would
-replace the normalised values. To run it then, restore the imported data
-on Load Data and redo QC.
+Ambient RNA is corrected in one place: the **Decontaminate** step
+(DecontX), after clustering, which writes corrected counts beside the
+originals for DE to use.
 
 The study's methods record (what every processing step ran with) is in
 its **Details** on the Overview, under **Methods**.
@@ -119,23 +120,9 @@ calls were removed and not only detected. Scores and calls stay in
 For a deposit whose authors have already removed doublets, Scrublet is
 not needed.
 
-## Ambient (SoupX)
-
-Optional, and unusual to need here — most ambient-RNA handling in KOSMIC
-happens after annotation in the [Decontaminate](decontx.md) step, which
-knows the cell types. SoupX at this stage is for datasets that arrive
-with an obvious soup problem before clustering.
-
-*Auto-estimate* derives the contamination fraction from cluster
-markers; *Manual fraction* applies a fixed one (0.05–0.20 is typical).
-The subtraction is the standard SoupX method, reimplemented so it runs
-in seconds rather than half an hour on a large dataset. It needs the
-raw 10x output to estimate the soup profile — **Browse…** to point at
-it.
-
 ## Normalise
 
-**Normalize & Save** rescales every cell to *Target sum* total counts
+**Normalise** rescales every cell to *Target sum* total counts
 (10,000, the scanpy convention) and applies log(1 + x). Before it does,
 it makes sure the counts are in `layers['counts']` (the Filter step
 puts them there) — that layer is what differential expression reads,

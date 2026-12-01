@@ -105,10 +105,8 @@ pip install -e ".[tsne]"       # openTSNE backend
 pip install -e ".[monitor]"    # status-bar CPU / RAM monitor
 ```
 
-**SoupX**-style ambient-RNA estimation (the QC step's Ambient stage)
-depends on a package that is not on PyPI and is installed separately
-if you want it. Optional packages are imported only when used, and
-KOSMIC says what is missing rather than failing at startup.
+Optional packages are imported only when used, and KOSMIC says what is
+missing rather than failing at startup.
 
 ## Checking it works
 

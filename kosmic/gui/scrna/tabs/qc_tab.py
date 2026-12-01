@@ -344,27 +344,27 @@ class _QCHistogramWidget(QWidget):
         self.preview_changed.emit(n_pass, n_total, " · ".join(per_metric))
 
 
-class _DoubletScoreHistogram(QWidget):
-    """Each cell's doublet score as a histogram, drawn like the Filter
-    histogram, with the cut when there is one (a per-sample run has one
-    cut per sample, so none is drawn)."""
+class _CellHistogram(QWidget):
+    """One value per cell as a histogram, drawn like the Filter histogram:
+    the doublet scores (with the cut, when there is a single one) and each
+    cell's total counts on the Normalise screen."""
 
-    def __init__(self, parent=None):
+    def __init__(self, title: str, x_label: str, empty: str, parent=None):
         super().__init__(parent)
+        self._x_label = x_label
         layout = borderless(QVBoxLayout, self)
         from kosmic.gui.shared.plots import InteractivePlot
         self._plot = InteractivePlot(
-            title='Doublet scores', left_label='Cells',
-            unavailable_message="Find doublets to see each cell's doublet score.")
+            title=title, left_label='Cells', unavailable_message=empty)
         self._plot.setMouseEnabled(x=True, y=False)
         self._plot.getPlotItem().hideButtons()
-        # Scores are 0-1: no 'x0.001' rescaling of the axis.
+        # No 'x0.001' / 'x1000' rescaling of the axis.
         self._plot.getPlotItem().getAxis('bottom').enableAutoSIPrefix(False)
         layout.addWidget(self._plot, 1)
 
-    def set_scores(self, scores, threshold=None) -> None:
+    def set_values(self, values, threshold=None) -> None:
         self._plot.clear_plot_items()
-        scores = np.asarray(scores, dtype=float)
+        scores = np.asarray(values, dtype=float)
         scores = scores[np.isfinite(scores)]
         if not scores.size:
             self._plot.show_unavailable_message()
@@ -376,7 +376,7 @@ class _DoubletScoreHistogram(QWidget):
             x=edges[:-1] + widths / 2, height=hist_y, width=widths * 0.9,
             brush=pg.mkBrush(get_color('accent_primary') + 'cc'),
             pen=pg.mkPen(get_color('accent_primary'), width=0.5)))
-        self._plot.setLabel('bottom', 'Doublet score')
+        self._plot.setLabel('bottom', self._x_label)
         if threshold is not None:
             self._plot.addItem(pg.InfiniteLine(
                 pos=float(threshold), angle=90, movable=False,
@@ -524,63 +524,6 @@ class FilterDoubletsWorker(BaseWorker):
         return (adata, n_removed)
 
 
-class SoupXWorker(BaseWorker):
-    """
-    Worker for running SoupX ambient-RNA correction.
-
-    Emits 'finished_ok' with '(adata, message, info_dict)'. Info has
-    contamination_fraction, used_filtered_as_raw, auto_estimated.
-    """
-
-    def __init__(self, adata, output_path: str, raw_path: str = None,
-                 contamination_fraction: float = None,
-                 tfidf_min: float = 1.0):
-        super().__init__()
-        self.adata = adata
-        self.output_path = output_path
-        self.raw_path = raw_path
-        self.contamination_fraction = contamination_fraction
-        self.tfidf_min = tfidf_min
-
-    def _run(self):
-        try:
-            from kosmic.scrna.qc.soupx import run_soupx
-        except ImportError as e:
-            raise RuntimeError(
-                "soupx-python not installed. Install with: pip install soupx-python") from e
-
-        raw_adata = None
-        if self.raw_path:
-            self.progress.emit(f"Loading raw matrix from {self.raw_path}...")
-            self.progress_pct.emit(5)
-            try:
-                from kosmic.scrna.load.converters import load_10x_folder
-                raw_adata = load_10x_folder(self.raw_path)
-            except Exception as exc:
-                raise RuntimeError(
-                    f"Failed to load raw 10x folder {self.raw_path!r}: {exc}") from exc
-
-        self.progress.emit("Running SoupX...")
-        self.progress_pct.emit(15)
-
-        def _cb(msg):
-            self.progress.emit(msg)
-
-        self.adata, info = run_soupx(
-            self.adata,
-            raw_adata=raw_adata,
-            contamination_fraction=self.contamination_fraction,
-            tfidf_min=self.tfidf_min,
-            progress_callback=_cb,
-        )
-
-        self.progress.emit("Saving...")
-        self.progress_pct.emit(90)
-        save_h5ad(self.adata, self.output_path)
-        self.progress_pct.emit(100)
-        return (self.adata, info['message'], info)
-
-
 class QCMetricsWorker(BaseWorker):
     """
     Worker for computing QC metrics off the main thread.
@@ -663,7 +606,6 @@ class QCTab(SidebarPage):
         self.scrublet_worker = None
         self._qc_filter_worker = None
         self._qc_plot_worker = None
-        self._soupx_worker = None
         self._filter_doublets_worker = None
         self.progress_bar = None  # wired to sidebar by main.py
         # Per-mode threshold memory, so looking at MAD does not discard
@@ -678,9 +620,10 @@ class QCTab(SidebarPage):
         # stage's settings beside it: the histogram for Filter, the score
         # plot for Doublets. A step bar on top switches stage; the stage's
         # action is in the action bar and names what it does. The stages
-        # run in the standard order (filter, ambient RNA, doublets,
-        # normalise): both optional stages work on raw counts, so they come
-        # before normalising. No side panel.
+        # run in the standard order (filter, doublets, normalise): doublet
+        # detection works on raw counts, so it comes before normalising.
+        # Ambient RNA is corrected in one place, the Decontaminate step
+        # (DecontX). No side panel.
         self.splitter.widget(0).hide()
         lay = self.content_layout
 
@@ -721,7 +664,6 @@ class QCTab(SidebarPage):
         #: Optional stages skipped, per working file (this session only).
         self._skipped: dict[str, set] = {}
         stages = (('filter', 'filter-funnel', "Filter cells", False),
-                  ('soupx', 'flask-conical', "Ambient RNA", True),
                   ('doublets', 'cells', "Doublets", True),
                   ('normalise', 'bar-chart-2', "Normalise", False))
         self._stage_order = tuple(key for key, *_ in stages)
@@ -765,34 +707,33 @@ class QCTab(SidebarPage):
         self._stage_index['filter'] = self._stage_stack.addWidget(
             _screen(filter_visual, panel))
 
-        # Ambient RNA: settings, for now.
-        panel, _pl = _panel(self._setup_soupx_panel)
-        self._stage_index['soupx'] = self._stage_stack.addWidget(_screen(_words(
-            "SoupX subtracts the background RNA that leaks into every droplet "
-            "from the surrounding solution. It corrects the raw counts, so it "
-            "runs before Normalise. Optional."), panel))
-
         # Doublets: each cell's doublet score, the settings beside it.
-        self._doublet_hist = _DoubletScoreHistogram()
+        self._doublet_hist = _CellHistogram(
+            'Doublet scores', 'Doublet score',
+            "Find doublets to see each cell's doublet score.")
         panel, _pl = _panel(self._setup_doublet_panel)
         self._stage_index['doublets'] = self._stage_stack.addWidget(
             _screen(self._doublet_hist, panel))
 
-        # Normalise: settings, for now.
-        panel, _pl = _panel(self._setup_norm_panel)
-        self._stage_index['normalise'] = self._stage_stack.addWidget(_screen(_words(
-            "Rescales every cell's counts to the same total and log-transforms "
-            "them, so cells sequenced to different depths can be compared. "
-            "The raw counts are kept."), panel))
+        # Normalise: each cell's total counts -- the spread normalising
+        # removes -- with what it will do beside it.
+        self._depth_hist = _CellHistogram(
+            'Counts per cell', 'Total counts',
+            "Filter cells first: it measures each cell's total counts.")
+        panel, pl = _panel(self._setup_norm_panel)
+        self._norm_preview = QLabel("")
+        self._norm_preview.setProperty("role", "preview_count")
+        self._norm_preview.setWordWrap(True)
+        pl.insertWidget(pl.count() - 1, self._norm_preview)
+        self.target_sum_spin.valueChanged.connect(lambda _v: self._show_depths())
+        self.log_transform_check.toggled.connect(lambda _v: self._show_depths())
+        self._stage_index['normalise'] = self._stage_stack.addWidget(
+            _screen(self._depth_hist, panel))
 
         # The stage's actions, in the action bar; only the shown stage's.
         bar = self.action_bar
         self._filter_go = PrimaryButton("Apply filters")
         self._filter_go.clicked.connect(self._apply_qc_filters)
-        self._soupx_go = PrimaryButton("Run SoupX")
-        self._soupx_go.clicked.connect(self._run_soupx)
-        self._soupx_skip = SecondaryButton("Skip")
-        self._soupx_skip.clicked.connect(lambda: self._skip_stage('soupx'))
         self._doublet_go = PrimaryButton("Find doublets")
         self._doublet_go.clicked.connect(self._run_doublet_stage)
         self._doublet_rescore = SecondaryButton("Score again")
@@ -803,7 +744,6 @@ class QCTab(SidebarPage):
         self._norm_go.clicked.connect(self._normalize_data)
         self._stage_actions = {
             'filter': [self._filter_go],
-            'soupx': [self._soupx_skip, self._soupx_go],
             'doublets': [self._doublet_skip, self._doublet_rescore, self._doublet_go],
             'normalise': [self._norm_go],
         }
@@ -814,7 +754,7 @@ class QCTab(SidebarPage):
                 self._action_wanted[btn] = True
                 btn.hide()
         # The panels' own run buttons: the action bar has them now.
-        for btn in (self.apply_qc_btn, self.run_soupx_btn, self.run_scrublet_btn,
+        for btn in (self.apply_qc_btn, self.run_scrublet_btn,
                     self.filter_doublets_btn, self.normalize_btn):
             btn.hide()
 
@@ -830,6 +770,8 @@ class QCTab(SidebarPage):
         self._stage_stack.setCurrentIndex(self._stage_index[key])
         if key == 'doublets':
             self._draw_saved_doublet_scores()
+        elif key == 'normalise':
+            self._show_depths()
         for stage, buttons in self._stage_actions.items():
             for btn in buttons:
                 btn.setVisible(stage == key and self._action_wanted[btn])
@@ -844,6 +786,31 @@ class QCTab(SidebarPage):
         self._scores_drawn_for = id(self.adata)
         self._generate_scrublet_plot(
             self.adata.obs['doublet_score'].to_numpy(dtype=float), None)
+
+    def _show_depths(self) -> None:
+        """Each cell's total counts (measured on the raw counts by Filter)
+        and, beside them, what normalising does or did."""
+        obs = self.adata.obs if self.adata is not None else None
+        if obs is None or 'total_counts' not in obs.columns or not len(obs):
+            self._depth_hist.clear()
+            self._norm_preview.setText("")
+            return
+        totals = obs['total_counts'].to_numpy(dtype=float)
+        self._depth_hist.set_values(totals)
+        spread = (f"Cells have {np.min(totals):,.0f} to {np.max(totals):,.0f} counts "
+                  f"(median {np.median(totals):,.0f}).")
+        x_max = float(self.adata.X.max()) if hasattr(self.adata.X, 'max') else 0
+        if x_max < 20:
+            self._norm_preview.setText(
+                f"{spread}<br>Normalised: each cell rescaled to the same total and "
+                "log-transformed. The raw counts are kept.")
+        else:
+            log = " then log-transformed" if self.log_transform_check.isChecked() else ""
+            self._norm_preview.setText(
+                f"{spread}<br>Normalising rescales every cell to "
+                f"<b>{self.target_sum_spin.value():,}</b> counts{log}, so cells "
+                "sequenced to different depths can be compared. The raw counts "
+                "are kept.")
 
     def _on_filter_preview(self, n_pass: int, n_total: int, by_threshold: str = "") -> None:
         """What the thresholds would do, under them and on the action."""
@@ -1067,75 +1034,6 @@ class QCTab(SidebarPage):
         left_layout.addWidget(self.filter_doublets_btn)
 
 
-    def _setup_soupx_panel(self, parent_layout):
-        """SoupX ambient-RNA correction controls."""
-        left_layout = parent_layout
-
-        self.soupx_status = StatusLabel("")
-        self.soupx_status.setWordWrap(True)
-        left_layout.addWidget(self.soupx_status)
-
-        # Raw 10x folder picker
-        raw_row = QHBoxLayout()
-        raw_row.setSpacing(4)
-        self.soupx_raw_label = SecondaryLabel("(no raw 10x; will use filtered-only fallback)")
-        self.soupx_raw_label.setWordWrap(True)
-        raw_row.addWidget(self.soupx_raw_label, 1)
-        self.soupx_browse_btn = QPushButton("Browse...")
-        self.soupx_browse_btn.setToolTip(
-            "CellRanger raw_feature_bc_matrix folder (with empty droplets).\n"
-            "Optional but recommended -- without it, SoupX uses the filtered\n"
-            "matrix as a degraded soup approximation.")
-        self.soupx_browse_btn.clicked.connect(self._browse_raw_10x)
-        raw_row.addWidget(self.soupx_browse_btn)
-        left_layout.addLayout(raw_row)
-        self._soupx_raw_path = None
-
-        # Mode: auto-estimate vs manual
-        grid = QGridLayout()
-        grid.setSpacing(4)
-        grid.addWidget(QLabel("Mode"), 0, 0)
-        self.soupx_mode_combo = NoScrollComboBox()
-        self.soupx_mode_combo.addItems(["Auto-estimate", "Manual fraction"])
-        self.soupx_mode_combo.setToolTip(
-            "Auto: SoupX estimates contamination from cluster markers.\n"
-            "Manual: skip auto-estimation, apply a fixed fraction "
-            "(useful when auto fails due to insufficient cluster separation).")
-        self.soupx_mode_combo.currentTextChanged.connect(self._on_soupx_mode_changed)
-        grid.addWidget(self.soupx_mode_combo, 0, 1)
-
-        # Manual contamination fraction (only when mode = Manual)
-        grid.addWidget(QLabel("Fraction"), 1, 0)
-        self.soupx_frac_spin = NoScrollDoubleSpinBox()
-        self.soupx_frac_spin.setRange(0.01, 0.80)
-        self.soupx_frac_spin.setValue(0.10)
-        self.soupx_frac_spin.setSingleStep(0.01)
-        self.soupx_frac_spin.setDecimals(2)
-        self.soupx_frac_spin.setToolTip(
-            "Fixed contamination fraction (0.05-0.20 typical).")
-        self.soupx_frac_spin.setEnabled(False)
-        grid.addWidget(self.soupx_frac_spin, 1, 1)
-
-        # tf-idf min (auto mode tuning)
-        grid.addWidget(QLabel("tf-idf min"), 2, 0)
-        self.soupx_tfidf_spin = NoScrollDoubleSpinBox()
-        self.soupx_tfidf_spin.setRange(0.1, 5.0)
-        self.soupx_tfidf_spin.setValue(1.0)
-        self.soupx_tfidf_spin.setSingleStep(0.1)
-        self.soupx_tfidf_spin.setDecimals(1)
-        self.soupx_tfidf_spin.setToolTip(
-            "Lower = more permissive marker-gene cutoff. Try 0.5 if "
-            "auto-estimation reports no plausible markers.")
-        grid.addWidget(self.soupx_tfidf_spin, 2, 1)
-
-        left_layout.addLayout(grid)
-
-        self.run_soupx_btn = QPushButton("Run SoupX")
-        self.run_soupx_btn.clicked.connect(self._run_soupx)
-        self.run_soupx_btn.setEnabled(False)
-        left_layout.addWidget(self.run_soupx_btn)
-
-
     def _setup_norm_panel(self, parent_layout):
         """Normalization controls."""
         left_layout = parent_layout
@@ -1189,7 +1087,7 @@ class QCTab(SidebarPage):
         """Clear all cached state (called on raw data reload)."""
         # Kill running workers
         for attr in ('normalize_worker', 'scrublet_worker', '_qc_filter_worker',
-                     '_qc_plot_worker', '_soupx_worker',
+                     '_qc_plot_worker',
                      '_filter_doublets_worker'):
             w = getattr(self, attr, None)
             if w is not None and w.isRunning():
@@ -1199,7 +1097,6 @@ class QCTab(SidebarPage):
         self.scrublet_worker = None
         self._qc_filter_worker = None
         self._qc_plot_worker = None
-        self._soupx_worker = None
         self._filter_doublets_worker = None
         self.adata = None
         self.h5ad_path = None
@@ -1389,7 +1286,7 @@ class QCTab(SidebarPage):
 
     def _generate_scrublet_plot(self, scores, threshold):
         """Draw the doublet scores (and the cut, when there is one)."""
-        self._doublet_hist.set_scores(scores, threshold)
+        self._doublet_hist.set_values(scores, threshold)
 
     # ------------------------------------------------------------------
     # Status / progress handlers
@@ -1446,24 +1343,6 @@ class QCTab(SidebarPage):
             self.doublet_status.set_state('info')
             self.filter_doublets_btn.setEnabled(False)
 
-        # SoupX corrects raw counts, so it runs before Normalise: once the
-        # main matrix is normalised it is locked (writing corrected counts
-        # over normalised values would leave the data un-normalised).
-        x_max = float(self.adata.X.max()) if hasattr(self.adata.X, 'max') else 0
-        normalised_now = x_max < 20
-        already_corrected = 'counts_pre_soupx' in self.adata.layers
-        self.run_soupx_btn.setEnabled(not normalised_now and not already_corrected)
-        if already_corrected:
-            self.soupx_status.setText("Ambient correction already applied")
-            self.soupx_status.set_state('success')
-        elif normalised_now:
-            self.soupx_status.setText(
-                "SoupX runs before Normalise. To run it now, restore the "
-                "imported data on Load Data and redo QC.")
-            self.soupx_status.set_state('info')
-        else:
-            self.soupx_status.setText("")
-
         # Normalization
         max_val = float(self.adata.X.max()) if hasattr(self.adata.X, 'max') else 0
         is_normalized = max_val < 20
@@ -1479,7 +1358,7 @@ class QCTab(SidebarPage):
             self.normalize_btn.setEnabled(True)
             self.norm_status.setText("Normalize after QC filtering and doublet removal")
 
-        self._show_stage_progress(qc_done, already_corrected,
+        self._show_stage_progress(qc_done,
                                   'predicted_doublet' in self.adata.obs.columns
                                   or bool(getattr(self, '_doublets_removed', 0)),
                                   is_normalized)
@@ -1497,13 +1376,12 @@ class QCTab(SidebarPage):
         self._skipped.setdefault(str(self.h5ad_path), set()).add(key)
         self._update_controls()
 
-    def _show_stage_progress(self, filtered, corrected, doublets, normalised) -> None:
+    def _show_stage_progress(self, filtered, doublets, normalised) -> None:
         """The step bar's ticks, the header's count, the note on the data,
         and each stage's actions. On new data, or when a stage has just
         finished, the next stage to do is shown."""
         skipped = self._skipped.get(str(self.h5ad_path), set())
-        done = {'filter': filtered, 'soupx': corrected,
-                'doublets': doublets, 'normalise': normalised}
+        done = {'filter': filtered, 'doublets': doublets, 'normalise': normalised}
         for key in self._stage_order:
             self._step_bar.set_state(
                 key, 'done' if done[key] else 'skipped' if key in skipped else 'todo')
@@ -1516,8 +1394,6 @@ class QCTab(SidebarPage):
 
         # The actions: what each would do, and whether it can.
         self._filter_go.setEnabled(self.apply_qc_btn.isEnabled())
-        self._soupx_go.setEnabled(self.run_soupx_btn.isEnabled())
-        self._action_wanted[self._soupx_skip] = not corrected and not normalised
         scored = self.filter_doublets_btn.isEnabled()
         if scored:
             n = int(self.adata.obs['predicted_doublet'].sum())
@@ -1529,7 +1405,6 @@ class QCTab(SidebarPage):
         self._action_wanted[self._doublet_skip] = not doublets and not normalised
         self._norm_go.setEnabled(self.normalize_btn.isEnabled())
         for btn, due in ((self._filter_go, not filtered),
-                         (self._soupx_go, not corrected and 'soupx' not in skipped),
                          (self._doublet_go, scored or (not doublets and 'doublets' not in skipped)),
                          (self._norm_go, not normalised)):
             self._emphasise(btn, due)
@@ -2099,112 +1974,6 @@ class QCTab(SidebarPage):
             self.progress_bar.setValue(0)
         self.status_label.setText("Ready")
         dialogs.warning(self, "Filter Failed", message)
-
-    # ------------------------------------------------------------------
-    # SoupX ambient correction
-    # ------------------------------------------------------------------
-
-    def _on_soupx_mode_changed(self, text: str):
-        """Toggle the manual-fraction spin enable based on mode."""
-        is_manual = text == "Manual fraction"
-        self.soupx_frac_spin.setEnabled(is_manual)
-        # tf-idf is only meaningful in auto mode
-        self.soupx_tfidf_spin.setEnabled(not is_manual)
-
-    def _browse_raw_10x(self):
-        """Pick a CellRanger raw_feature_bc_matrix folder."""
-        from PyQt6.QtWidgets import QFileDialog
-        start = str(self.project_dir) if self.project_dir else ""
-        folder = QFileDialog.getExistingDirectory(
-            self, "Select CellRanger raw_feature_bc_matrix folder", start)
-        if not folder:
-            return
-        self._soupx_raw_path = folder
-        self.soupx_raw_label.setText(Path(folder).name)
-        self.soupx_raw_label.setProperty("role", "")
-        self.soupx_raw_label.style().unpolish(self.soupx_raw_label)
-        self.soupx_raw_label.style().polish(self.soupx_raw_label)
-
-    def _run_soupx(self):
-        """Launch SoupXWorker."""
-        if self.adata is None or self.h5ad_path is None:
-            return
-
-        is_manual = self.soupx_mode_combo.currentText() == "Manual fraction"
-        contamination = float(self.soupx_frac_spin.value()) if is_manual else None
-        tfidf_min = float(self.soupx_tfidf_spin.value())
-
-        msg_lines = [
-            f"Mode: {'manual fraction' if is_manual else 'auto-estimate'}",
-        ]
-        if is_manual:
-            msg_lines.append(f"Contamination fraction: {contamination:.0%}")
-        else:
-            msg_lines.append(f"tf-idf min: {tfidf_min}")
-        msg_lines.append(
-            f"Raw matrix: {Path(self._soupx_raw_path).name if self._soupx_raw_path else '(filtered-only fallback)'}")
-
-        if not dialogs.confirm(self, "Run SoupX", "This will estimate ambient RNA contamination and replace "
-            "adata.X with corrected counts. Original counts are preserved "
-            "in adata.layers['counts_pre_soupx'].\n\n"
-            + "\n".join(msg_lines) + "\n\nProceed?"):
-            return
-
-        self.run_soupx_btn.setEnabled(False)
-        if self.progress_bar:
-            self.progress_bar.setRange(0, 100)
-            self.progress_bar.setValue(0)
-
-        save_path = self._get_save_path()
-        self._soupx_worker = SoupXWorker(
-            self.adata,
-            str(save_path),
-            raw_path=self._soupx_raw_path,
-            contamination_fraction=contamination,
-            tfidf_min=tfidf_min,
-        )
-        run_worker(
-            self._soupx_worker,
-            on_finished=self._on_soupx_finished,
-            on_failed=self._on_soupx_failed,
-            on_progress=self._on_status,
-            on_progress_pct=self._on_progress,
-        )
-
-    def _on_soupx_finished(self, payload):
-        adata, message, info = payload
-        self.run_soupx_btn.setEnabled(True)
-        if self.progress_bar:
-            self.progress_bar.setValue(0)
-
-        self.adata = adata
-        save_path = self._get_save_path()
-        self.main_window.set_adata(adata, str(save_path), switch=False)
-
-        contam = info.get('contamination_fraction', 0)
-        fallback_note = " (filtered-only fallback)" if info.get('used_filtered_as_raw') else ""
-        self.soupx_status.setText(
-            f"Applied: {contam:.1%} contamination removed{fallback_note}")
-        self.soupx_status.set_state('success')
-        self._update_controls()
-        self.log_message.emit(message)
-        self.status_label.setText("Ready")
-
-        dialogs.info(
-            self, "SoupX Complete",
-            f"{message}\n\n"
-            f"Original counts preserved in "
-            f"adata.layers['counts_pre_soupx'].\n"
-            "Saved to file.")
-
-    def _on_soupx_failed(self, message: str):
-        self.run_soupx_btn.setEnabled(True)
-        if self.progress_bar:
-            self.progress_bar.setValue(0)
-        self.status_label.setText("Ready")
-        self.soupx_status.setText("SoupX failed")
-        self.soupx_status.set_state('error')
-        dialogs.warning(self, "SoupX Failed", message)
 
     # ------------------------------------------------------------------
     # Normalization
