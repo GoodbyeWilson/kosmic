@@ -16,8 +16,8 @@ import pyqtgraph as pg
 
 from kosmic.gui.shared.theme import get_color, NoScrollComboBox, NoScrollSpinBox, NoScrollDoubleSpinBox
 from kosmic.gui.shared.widgets import (
-    BaseWorker, SecondaryLabel, SecondaryButton, SectionHeader, SidebarPage,
-    StageAccordion, StageSummaryCard, StatusLabel, show_methods_report,
+    BaseWorker, SecondaryLabel, SecondaryButton, SidebarPage,
+    StageAccordion, StageSummaryCard, StatusLabel,
 )
 from kosmic.gui.shared import borderless, dialogs, run_worker
 from kosmic.reference.contamination import builtin_panels
@@ -680,32 +680,38 @@ class QCTab(SidebarPage):
             lay.addStretch()
             return page
 
-        left_layout.addWidget(SectionHeader("ANALYSIS SUMMARY"))
+        # The stages in the standard order (filter low-quality cells, correct
+        # ambient RNA, remove doublets, normalise: both optional stages work
+        # on raw counts, so they come before normalising). The next stage
+        # to do is open; done ones fold to a summary with Change.
         self._accordion = StageAccordion(left_layout)
+        #: Optional stages skipped, per working file (this session only).
+        self._skipped: dict[str, set] = {}
 
-        self._filter_card = StageSummaryCard("Filter", icon="filter-funnel")
+        self._filter_card = StageSummaryCard("Filter cells", icon="filter-funnel")
         self._filter_card.set_summary(["Not run yet"])
         self._filter_card.set_settings_widget(_page(self._setup_qc_panel))
-        left_layout.addWidget(self._filter_card)
-        self._accordion.add_card('filter', self._filter_card)
 
-        self._doublet_card = StageSummaryCard("Doublets", icon="cells")
-        self._doublet_card.set_summary(["Optional; not analysed"])
-        self._doublet_card.set_settings_widget(_page(self._setup_doublet_panel))
-        left_layout.addWidget(self._doublet_card)
-        self._accordion.add_card('doublets', self._doublet_card)
-
-        self._soupx_card = StageSummaryCard("Ambient (SoupX)", icon="flask-conical")
-        self._soupx_card.set_summary(["Optional; not run"])
+        self._soupx_card = StageSummaryCard("Ambient RNA (SoupX)", icon="flask-conical")
+        self._soupx_card.set_summary(["Not run"])
         self._soupx_card.set_settings_widget(_page(self._setup_soupx_panel))
-        left_layout.addWidget(self._soupx_card)
-        self._accordion.add_card('soupx', self._soupx_card)
+
+        self._doublet_card = StageSummaryCard("Find doublets", icon="cells")
+        self._doublet_card.set_summary(["Not run"])
+        self._doublet_card.set_settings_widget(_page(self._setup_doublet_panel))
 
         self._norm_card = StageSummaryCard("Normalise", icon="bar-chart-2")
         self._norm_card.set_summary(["Not run yet"])
         self._norm_card.set_settings_widget(_page(self._setup_norm_panel))
-        left_layout.addWidget(self._norm_card)
-        self._accordion.add_card('normalise', self._norm_card)
+
+        self._stage_order = ('filter', 'soupx', 'doublets', 'normalise')
+        cards = {'filter': self._filter_card, 'soupx': self._soupx_card,
+                 'doublets': self._doublet_card, 'normalise': self._norm_card}
+        self._stage_cards = cards
+        for number, key in enumerate(self._stage_order, start=1):
+            cards[key].set_step(number, optional=key in ('soupx', 'doublets'))
+            left_layout.addWidget(cards[key])
+            self._accordion.add_card(key, cards[key])
 
         left_layout.addStretch()
         self._accordion.finalize()
@@ -715,12 +721,6 @@ class QCTab(SidebarPage):
         self.status_label.setProperty("role", "padded_status")
         left_layout.addWidget(self.status_label)
 
-        report_btn = SecondaryButton("View full report")
-        report_btn.setToolTip(
-            "Show the methods recorded for this study (provenance).")
-        report_btn.clicked.connect(
-            lambda: show_methods_report(self, self.h5ad_path))
-        left_layout.addWidget(report_btn)
 
         # ── Right: QC histogram + scrublet plot ──
         right_layout = self.content_layout
@@ -947,6 +947,11 @@ class QCTab(SidebarPage):
         self.filter_doublets_btn.setEnabled(False)
         left_layout.addWidget(self.filter_doublets_btn)
 
+        skip = SecondaryButton("Skip")
+        skip.setToolTip("Go on without doublet detection.")
+        skip.clicked.connect(lambda: self._skip_stage('doublets'))
+        left_layout.addWidget(skip)
+
     def _setup_soupx_panel(self, parent_layout):
         """SoupX ambient-RNA correction controls."""
         left_layout = parent_layout
@@ -1014,6 +1019,11 @@ class QCTab(SidebarPage):
         self.run_soupx_btn.clicked.connect(self._run_soupx)
         self.run_soupx_btn.setEnabled(False)
         left_layout.addWidget(self.run_soupx_btn)
+
+        skip = SecondaryButton("Skip")
+        skip.setToolTip("Go on without ambient RNA correction.")
+        skip.clicked.connect(lambda: self._skip_stage('soupx'))
+        left_layout.addWidget(skip)
 
     def _setup_norm_panel(self, parent_layout):
         """Normalization controls."""
@@ -1373,29 +1383,31 @@ class QCTab(SidebarPage):
             self.doublet_status.set_state('info')
             self.filter_doublets_btn.setEnabled(False)
             self._doublet_card.set_completed(False)
-            self._doublet_card.set_summary(["Optional; not analysed"])
+            self._doublet_card.set_summary(["Not run"])
 
-        # SoupX -- enabled if data has integer counts (raw or in counts layer)
-        has_counts_layer = 'counts' in self.adata.layers
+        # SoupX corrects raw counts, so it runs before Normalise: once the
+        # main matrix is normalised it is locked (writing corrected counts
+        # over normalised values would leave the data un-normalised).
         x_max = float(self.adata.X.max()) if hasattr(self.adata.X, 'max') else 0
-        soupx_ready = has_counts_layer or x_max >= 20
+        normalised_now = x_max < 20
         already_corrected = 'counts_pre_soupx' in self.adata.layers
-        self.run_soupx_btn.setEnabled(soupx_ready and not already_corrected)
+        self.run_soupx_btn.setEnabled(not normalised_now and not already_corrected)
         if already_corrected:
             self.soupx_status.setText("Ambient correction already applied")
             self.soupx_status.set_state('success')
             self._soupx_card.set_completed(True)
             self._soupx_card.set_summary(["Ambient correction applied"])
-        elif not soupx_ready:
+        elif normalised_now:
             self.soupx_status.setText(
-                "Needs raw counts -- run SoupX before Normalize")
+                "SoupX runs before Normalise. To run it now, restore the "
+                "imported data on Load Data and redo QC.")
             self.soupx_status.set_state('info')
             self._soupx_card.set_completed(False)
-            self._soupx_card.set_summary(["Needs raw counts"])
+            self._soupx_card.set_summary(["Not run (runs before Normalise)"])
         else:
             self.soupx_status.setText("")
             self._soupx_card.set_completed(False)
-            self._soupx_card.set_summary(["Optional; not run"])
+            self._soupx_card.set_summary(["Not run"])
 
         # Normalization
         max_val = float(self.adata.X.max()) if hasattr(self.adata.X, 'max') else 0
@@ -1414,6 +1426,37 @@ class QCTab(SidebarPage):
             self.norm_status.setText("Normalize after QC filtering and doublet removal")
             self._norm_card.set_completed(False)
             self._norm_card.set_summary(["Not run yet"])
+
+        self._show_stage_progress(qc_done, already_corrected,
+                                  'predicted_doublet' in self.adata.obs.columns
+                                  or bool(getattr(self, '_doublets_removed', 0)),
+                                  is_normalized)
+
+    def _skip_stage(self, key: str) -> None:
+        """Go on without an optional stage."""
+        self._skipped.setdefault(str(self.h5ad_path), set()).add(key)
+        self._update_controls()
+
+    def _show_stage_progress(self, filtered, corrected, doublets, normalised) -> None:
+        """Mark skipped stages, count progress in the header chip, and open
+        the next stage to do (none once the data is normalised: both
+        optional stages come before it)."""
+        skipped = self._skipped.get(str(self.h5ad_path), set())
+        done = {'filter': filtered, 'soupx': corrected,
+                'doublets': doublets, 'normalise': normalised}
+        for key, card in self._stage_cards.items():
+            is_skipped = key in skipped and not done[key]
+            card.set_skipped(is_skipped)
+            if is_skipped:
+                card.set_summary(["Skipped"])
+        finished = {k for k in self._stage_order if done[k] or k in skipped}
+        if self.page_header is not None:          # the workspace frames the page
+            self.page_header.set_status(
+                'completed' if normalised else 'not_run',
+                f"{len(finished)} of {len(self._stage_order)} done")
+        nxt = None if normalised else next(
+            (k for k in self._stage_order if k not in finished), None)
+        self._accordion.open_only(nxt)
 
 
     # ------------------------------------------------------------------

@@ -1171,6 +1171,29 @@ def get_stylesheet() -> str:
         border: 2px solid {c['success']};
     }}
 
+    /* === Numbered stages (StageSummaryCard.set_step) ================ */
+
+    QLabel[role="stage_badge"] {{
+        border-radius: 10px;
+        font-size: 11px;
+        font-weight: 600;
+        background-color: {c['bg_tertiary']};
+        color: {c['fg_secondary']};
+    }}
+    QLabel[role="stage_badge"][state="open"] {{
+        background-color: {c['accent_primary']};
+        color: {c['fg_inverse']};
+    }}
+    QLabel[role="stage_badge"][state="done"] {{
+        background-color: {tint(c['success'], 0.18)};
+        color: {c['success']};
+    }}
+    QLabel[role="stage_optional"] {{
+        font-size: 11px;
+        color: {c['fg_tertiary']};
+        background: transparent;
+    }}
+
     /* === Dataset overview (widgets/dataset_overview.py) =============== */
 
     /* The cards of the Load Data pages: the dataset, its checks, its file

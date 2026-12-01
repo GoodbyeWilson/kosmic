@@ -1,9 +1,19 @@
 # Quality Control
 
-Four stages, left to right in the sidebar: **Filter** low-quality
-cells, remove **Doublets**, optionally subtract **Ambient** RNA, then
-**Normalise**. Each stage's card shows what it did once it has run, and
-*View full report* gives the numbers in one place.
+Four numbered stages down the side panel, in the standard order:
+**Filter cells**, remove **Ambient RNA** with SoupX (optional), **Find
+doublets** (optional), then **Normalise**. Both optional stages work on
+raw counts, so they come before normalising. The next stage to do is
+open, with its settings and its Run button; a finished stage folds to a
+line saying what it did, with **Change** to reopen it. An optional stage
+has **Skip** beside Run. The header counts the stages done.
+
+SoupX is locked once the data is normalised: its corrected counts would
+replace the normalised values. To run it then, restore the imported data
+on Load Data and redo QC.
+
+The study's methods record (what every processing step ran with) is in
+its **Details** on the Overview, under **Methods**.
 
 The plot on the right is the thing to look at before you touch a
 number. It is a histogram of one QC metric per cell — genes per cell,

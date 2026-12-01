@@ -16,7 +16,7 @@ from kosmic.gui.shared.widgets.sidebar_page import SidebarPage
 from kosmic.gui.shared.widgets.sidebar_tabbed_page import SidebarTabbedPage
 from kosmic.gui.shared.widgets.simple_page import SimplePage
 from kosmic.gui.shared.widgets.stage_flow import (
-    StageAccordion, StageSummaryCard, show_methods_report,
+    StageAccordion, StageSummaryCard,
 )
 from kosmic.gui.shared.widgets.tabbed_page import TabbedPage
 from kosmic.gui.shared.widgets.semantic import (
@@ -54,7 +54,6 @@ __all__ = [
     "sync_continue_emphasis",
     "PageHeader",
     "DatasetOverview",
-    "show_methods_report",
     "SidebarPage",
     "SidebarTabbedPage",
     "SimplePage",

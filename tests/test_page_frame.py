@@ -171,3 +171,40 @@ def test_every_workflow_page_leads_on(app):
     assert bar.continue_btn.objectName() == "primary_button"
     assert scrna.gene_names_tab._apply_btn.parent() is bar
     assert scrna.inspect_tab.save_setup_btn.parent() is scrna.inspect_tab.action_bar
+
+
+def test_qc_opens_the_next_stage(app, tmp_path):
+    """QC's stages run in the standard order, the next one open; an
+    optional stage can be skipped; SoupX is locked once normalised."""
+    import anndata
+    import numpy as np
+    from kosmic.gui.scrna.workspace import ScRNAWorkspace
+    ws = ScRNAWorkspace()
+    qc = ws.qc_tab
+    assert qc._stage_order == ('filter', 'soupx', 'doublets', 'normalise')
+    counts = np.random.default_rng(0).poisson(5, (40, 30)).astype(np.float32) * 10
+    qc.adata = anndata.AnnData(counts)
+    qc.h5ad_path = tmp_path / "s.h5ad"
+    qc._update_controls()
+    assert qc._filter_card.is_expanded()                      # nothing done: Filter
+    assert qc.page_header.chip.text() == "0 of 4 done"
+    qc.adata.obs['n_genes_by_counts'] = 30                    # filtered
+    qc._update_controls()
+    assert qc._soupx_card.is_expanded()
+    qc._skip_stage('soupx')
+    assert qc._doublet_card.is_expanded()
+    assert qc.page_header.chip.text() == "2 of 4 done"
+    qc.adata.X = np.log1p(qc.adata.X / 100)                   # normalised
+    qc._update_controls()
+    assert not any(c.is_expanded() for c in qc._stage_cards.values())
+    assert not qc.run_soupx_btn.isEnabled()
+
+
+def test_soupx_refuses_normalised_data():
+    import anndata
+    import numpy as np
+    import pytest
+    from kosmic.scrna.qc.soupx import run_soupx
+    adata = anndata.AnnData(np.log1p(np.ones((5, 4), dtype=np.float32)))
+    with pytest.raises(ValueError, match="before Normalise"):
+        run_soupx(adata, contamination_fraction=0.1)

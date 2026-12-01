@@ -38,6 +38,13 @@ import pandas as pd
 from scipy import sparse as sp
 
 
+def _looks_normalised(X) -> bool:
+    """True for a log-normalised matrix (largest value under 20), the
+    same test the QC step uses."""
+    values = X.data if sp.issparse(X) else np.asarray(X)
+    return values.size > 0 and float(values.max()) < 20
+
+
 def _get_raw_counts(adata):
     """Return integer count matrix, preferring 'layers['counts']'.
 
@@ -180,6 +187,14 @@ def run_soupx(
     def _emit(msg: str):
         if progress_callback:
             progress_callback(msg)
+
+    # The corrected counts replace the main matrix, so it must hold counts:
+    # on normalised data the result would be counts where normalised
+    # values were, and the normalised matrix saved as 'counts_pre_soupx'.
+    if 'log1p' in adata.uns or _looks_normalised(adata.X):
+        raise ValueError(
+            "SoupX corrects raw counts, but this data is already normalised. "
+            "Run SoupX before Normalise.")
 
     _emit("Reading raw counts...")
     X = _get_raw_counts(adata)

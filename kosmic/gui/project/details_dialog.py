@@ -7,8 +7,10 @@ from datetime import datetime
 from pathlib import Path
 
 from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtGui import QFont, QGuiApplication
 from PyQt6.QtWidgets import (
-    QDialog, QGridLayout, QHBoxLayout, QLabel, QTabWidget, QVBoxLayout, QWidget,
+    QDialog, QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit, QTabWidget,
+    QVBoxLayout, QWidget,
 )
 
 from kosmic.gui.shared import tokens as T
@@ -20,11 +22,45 @@ from kosmic.gui.project.parts import (
 from kosmic.manifest import study_overview
 
 
+def methods_record(study_dir: Path) -> str:
+    """The study's methods record: what each processing step ran with,
+    written next to its working data file (processed_data/methods.md)."""
+    from kosmic.paths import processed_data_dir
+    path = processed_data_dir(study_dir) / "methods.md"
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
 class StudyDetailsDialog(QDialog):
     """One study's details. Emits ``open_in(mode)`` for its buttons:
     'scrna', 'de', 'figures' or 'inspect'."""
 
     open_in = pyqtSignal(str)
+
+    def _methods_tab(self, study_dir: Path) -> QWidget:
+        """The study's methods record, with Copy."""
+        wrap = QWidget()
+        wl = QVBoxLayout(wrap)
+        wl.setContentsMargins(0, T.SPACE_MD, 0, 0)
+        text = methods_record(study_dir)
+        self.methods_text = QPlainTextEdit()
+        self.methods_text.setReadOnly(True)
+        self.methods_text.setFont(QFont("Consolas", 9))
+        self.methods_text.setPlainText(
+            text or "Nothing recorded yet: the record is written as the study "
+                    "is processed in single-cell analysis.")
+        self.methods_text.setMinimumHeight(220)
+        wl.addWidget(self.methods_text, 1)
+        row = QHBoxLayout()
+        copy_btn = action_button("Copy", "file")
+        copy_btn.setEnabled(bool(text))
+        copy_btn.clicked.connect(lambda: QGuiApplication.clipboard().setText(text))
+        row.addWidget(copy_btn)
+        row.addStretch()
+        wl.addLayout(row)
+        return wrap
 
     def __init__(self, study_dir, kind: str = "study", parent_study: str | None = None,
                  active: bool = False, parent=None):
@@ -70,6 +106,7 @@ class StudyDetailsDialog(QDialog):
             wl.addWidget(widget)
             wl.addStretch()
             self.tabs.addTab(wrap, title)
+        self.tabs.addTab(self._methods_tab(study_dir), "Methods")
         lay.addWidget(self.tabs)
 
         ready = bool(status["de_results"] and status["pseudobulk"])

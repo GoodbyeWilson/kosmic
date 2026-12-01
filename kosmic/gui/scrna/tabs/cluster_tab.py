@@ -23,7 +23,7 @@ from kosmic.gui.shared.theme import get_color, style_pg_plot, NoScrollComboBox, 
 from kosmic.gui.shared.plots import InteractivePlot
 from kosmic.gui.shared.widgets import (
     BaseWorker, SidebarPage, SecondaryLabel, SectionHeader, PrimaryButton,
-    SecondaryButton, StageAccordion, StageSummaryCard, show_methods_report,
+    SecondaryButton, StageAccordion, StageSummaryCard,
 )
 from kosmic.paths import processed_data_dir, processed_h5ad_path
 from kosmic.gui.shared import borderless, dialogs, run_worker
@@ -1633,12 +1633,6 @@ class ClusterTab(SidebarPage):
 
         left_layout.addStretch()
         self._accordion.finalize()
-        report_btn = SecondaryButton("View full report")
-        report_btn.setToolTip(
-            "Show the methods recorded for this study (provenance).")
-        report_btn.clicked.connect(
-            lambda: show_methods_report(self, self.h5ad_path))
-        left_layout.addWidget(report_btn)
 
         # ═══ Drawer page: PCA settings ═══
         pca_page = QWidget()
