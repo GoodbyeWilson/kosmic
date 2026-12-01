@@ -3,10 +3,13 @@
 Four numbered stages down the side panel, in the standard order:
 **Filter cells**, remove **Ambient RNA** with SoupX (optional), **Find
 doublets** (optional), then **Normalise**. Both optional stages work on
-raw counts, so they come before normalising. The next stage to do is
-open, with its settings and its Run button; a finished stage folds to a
-line saying what it did, with **Change** to reopen it. An optional stage
-has **Skip** beside Run. The header counts the stages done.
+raw counts, so they come before normalising. Each stage's row says what
+it will run with (or, once run, what it did) and has its own buttons:
+**Run**, which is blue on the next stage to do; **Settings…**, which
+opens the stage's settings in a box beside the page so the histogram
+stays in view; and **Skip** on the optional stages. Find doublets runs
+in two steps: **Find doublets** scores the cells, then **Remove
+doublets**. The header counts the stages done.
 
 SoupX is locked once the data is normalised: its corrected counts would
 replace the normalised values. To run it then, restore the imported data

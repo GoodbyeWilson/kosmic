@@ -173,31 +173,41 @@ def test_every_workflow_page_leads_on(app):
     assert scrna.inspect_tab.save_setup_btn.parent() is scrna.inspect_tab.action_bar
 
 
-def test_qc_opens_the_next_stage(app, tmp_path):
-    """QC's stages run in the standard order, the next one open; an
-    optional stage can be skipped; SoupX is locked once normalised."""
+def test_qc_rows_run_their_stage(app, tmp_path):
+    """QC's stages run in the standard order; each row has Run (blue on the
+    next stage), Settings... and, when optional, Skip; SoupX is locked once
+    normalised."""
     import anndata
     import numpy as np
     from kosmic.gui.scrna.workspace import ScRNAWorkspace
     ws = ScRNAWorkspace()
     qc = ws.qc_tab
     assert qc._stage_order == ('filter', 'soupx', 'doublets', 'normalise')
+    blue = lambda key: qc._stage_cards[key].run_btn.objectName() == "primary_button"  # noqa: E731
     counts = np.random.default_rng(0).poisson(5, (40, 30)).astype(np.float32) * 10
     qc.adata = anndata.AnnData(counts)
     qc.h5ad_path = tmp_path / "s.h5ad"
     qc._update_controls()
-    assert qc._filter_card.is_expanded()                      # nothing done: Filter
+    card = qc._filter_card
+    assert blue('filter') and card.run_btn.text() == "Filter cells"
+    assert card.settings_btn is not None and card.skip_btn is None
+    assert "MT under 20%" in card._summary_box.itemAt(0).widget().text()
     assert qc.page_header.chip.text() == "0 of 4 done"
     qc.adata.obs['n_genes_by_counts'] = 30                    # filtered
     qc._update_controls()
-    assert qc._soupx_card.is_expanded()
-    qc._skip_stage('soupx')
-    assert qc._doublet_card.is_expanded()
+    assert blue('soupx') and not blue('filter')
+    assert qc._filter_card.run_btn.text() == "Filter again"
+    qc._soupx_card.skip_btn.click()
+    assert blue('doublets')
     assert qc.page_header.chip.text() == "2 of 4 done"
+    qc._stage_cards['normalise'].settings_btn.click()          # a box beside the page
+    assert qc._settings_boxes['normalise'].isVisible()
+    assert not qc._settings_boxes['normalise'].isModal()
+    qc._settings_boxes['normalise'].close()
     qc.adata.X = np.log1p(qc.adata.X / 100)                   # normalised
     qc._update_controls()
-    assert not any(c.is_expanded() for c in qc._stage_cards.values())
-    assert not qc.run_soupx_btn.isEnabled()
+    assert not any(blue(k) for k in qc._stage_order)
+    assert not qc._soupx_card.run_btn.isEnabled()
 
 
 def test_soupx_refuses_normalised_data():

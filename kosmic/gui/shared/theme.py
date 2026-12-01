@@ -450,6 +450,7 @@ def get_stylesheet() -> str:
        'QPushButton:disabled', so without this a disabled primary
        button keeps its accent colour and reads as clickable. */
     QPushButton#primary_button:disabled,
+    QPushButton#secondary_button:disabled,
     QPushButton[role="primary"]:disabled {{
         background-color: {c['bg_secondary']};
         color: {c['fg_tertiary']};
@@ -1179,10 +1180,6 @@ def get_stylesheet() -> str:
         font-weight: 600;
         background-color: {c['bg_tertiary']};
         color: {c['fg_secondary']};
-    }}
-    QLabel[role="stage_badge"][state="open"] {{
-        background-color: {c['accent_primary']};
-        color: {c['fg_inverse']};
     }}
     QLabel[role="stage_badge"][state="done"] {{
         background-color: {tint(c['success'], 0.18)};

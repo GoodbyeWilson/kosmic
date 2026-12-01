@@ -3,7 +3,7 @@
 # Each tab has controls on the left and an inline plot on the right.
 
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
+    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QDialog, QDialogButtonBox,
     QLabel, QPushButton, QButtonGroup,
     QCheckBox,
     QSizePolicy,
@@ -17,7 +17,7 @@ import pyqtgraph as pg
 from kosmic.gui.shared.theme import get_color, NoScrollComboBox, NoScrollSpinBox, NoScrollDoubleSpinBox
 from kosmic.gui.shared.widgets import (
     BaseWorker, SecondaryLabel, SecondaryButton, SidebarPage,
-    StageAccordion, StageSummaryCard, StatusLabel,
+    StageSummaryCard, StatusLabel,
 )
 from kosmic.gui.shared import borderless, dialogs, run_worker
 from kosmic.reference.contamination import builtin_panels
@@ -682,39 +682,46 @@ class QCTab(SidebarPage):
 
         # The stages in the standard order (filter low-quality cells, correct
         # ambient RNA, remove doublets, normalise: both optional stages work
-        # on raw counts, so they come before normalising). The next stage
-        # to do is open; done ones fold to a summary with Change.
-        self._accordion = StageAccordion(left_layout)
+        # on raw counts, so they come before normalising). Each row runs its
+        # stage with the settings its line shows; Settings... opens them in
+        # a box beside the page (the histogram stays in view); optional
+        # stages can be skipped. The next stage's Run is blue.
         #: Optional stages skipped, per working file (this session only).
         self._skipped: dict[str, set] = {}
-
-        self._filter_card = StageSummaryCard("Filter cells", icon="filter-funnel")
-        self._filter_card.set_summary(["Not run yet"])
-        self._filter_card.set_settings_widget(_page(self._setup_qc_panel))
-
-        self._soupx_card = StageSummaryCard("Ambient RNA (SoupX)", icon="flask-conical")
-        self._soupx_card.set_summary(["Not run"])
-        self._soupx_card.set_settings_widget(_page(self._setup_soupx_panel))
-
-        self._doublet_card = StageSummaryCard("Find doublets", icon="cells")
-        self._doublet_card.set_summary(["Not run"])
-        self._doublet_card.set_settings_widget(_page(self._setup_doublet_panel))
-
-        self._norm_card = StageSummaryCard("Normalise", icon="bar-chart-2")
-        self._norm_card.set_summary(["Not run yet"])
-        self._norm_card.set_settings_widget(_page(self._setup_norm_panel))
-
-        self._stage_order = ('filter', 'soupx', 'doublets', 'normalise')
-        cards = {'filter': self._filter_card, 'soupx': self._soupx_card,
-                 'doublets': self._doublet_card, 'normalise': self._norm_card}
-        self._stage_cards = cards
-        for number, key in enumerate(self._stage_order, start=1):
-            cards[key].set_step(number, optional=key in ('soupx', 'doublets'))
-            left_layout.addWidget(cards[key])
-            self._accordion.add_card(key, cards[key])
+        self._settings_boxes: dict[str, QDialog] = {}
+        stages = (
+            ('filter', "Filter cells", "filter-funnel", self._setup_qc_panel,
+             "Filter cells", self._apply_qc_filters, False),
+            ('soupx', "Ambient RNA (SoupX)", "flask-conical", self._setup_soupx_panel,
+             "Run SoupX", self._run_soupx, True),
+            ('doublets', "Find doublets", "cells", self._setup_doublet_panel,
+             "Find doublets", self._run_doublet_stage, True),
+            ('normalise', "Normalise", "bar-chart-2", self._setup_norm_panel,
+             "Normalise", self._normalize_data, False),
+        )
+        self._stage_order = tuple(key for key, *_ in stages)
+        self._stage_cards: dict[str, StageSummaryCard] = {}
+        for number, (key, title, icon, builder, run_text, run, optional) in enumerate(
+                stages, start=1):
+            card = StageSummaryCard(title, icon=icon)
+            self._settings_boxes[key] = self._settings_box(title, _page(builder))
+            card.set_step(number, run_text, run,
+                          on_settings=lambda _c=False, k=key: self._show_settings(k),
+                          on_skip=(lambda _c=False, k=key: self._skip_stage(k))
+                          if optional else None,
+                          optional=optional)
+            left_layout.addWidget(card)
+            self._stage_cards[key] = card
+        self._filter_card = self._stage_cards['filter']
+        self._soupx_card = self._stage_cards['soupx']
+        self._doublet_card = self._stage_cards['doublets']
+        self._norm_card = self._stage_cards['normalise']
+        # Their Run buttons are the rows' (the settings boxes hold settings).
+        for btn in (self.apply_qc_btn, self.run_soupx_btn, self.run_scrublet_btn,
+                    self.filter_doublets_btn, self.normalize_btn):
+            btn.hide()
 
         left_layout.addStretch()
-        self._accordion.finalize()
 
         # Status label
         self.status_label = QLabel("No data loaded — go to Load Data first")
@@ -1432,15 +1439,59 @@ class QCTab(SidebarPage):
                                   or bool(getattr(self, '_doublets_removed', 0)),
                                   is_normalized)
 
+    def _settings_box(self, title: str, page: QWidget) -> QDialog:
+        """A stage's settings in a box beside the page: not modal, so the
+        histogram stays in view while thresholds change."""
+        box = QDialog(self)
+        box.setWindowTitle(f"{title}: settings")
+        box.setModal(False)
+        lay = QVBoxLayout(box)
+        lay.addWidget(page)
+        close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        close.rejected.connect(box.close)
+        lay.addWidget(close)
+        box.finished.connect(lambda _r: self._update_controls())
+        return box
+
+    def _show_settings(self, key: str) -> None:
+        box = self._settings_boxes[key]
+        box.show()
+        box.raise_()
+        box.activateWindow()
+
+    def _run_doublet_stage(self) -> None:
+        """Find doublets, then (once scored) remove them: one stage, two
+        actions, the row's Run naming the one due."""
+        if self.filter_doublets_btn.isEnabled():
+            self._filter_doublets()
+        else:
+            self._run_scrublet()
+
+    def _settings_line(self, key: str) -> str:
+        """What the stage would run with, for its row before it has run."""
+        if key == 'filter':
+            hi = self.qc_max_genes_spin.value()
+            genes = f"{self.qc_min_genes_spin.value():,}–{hi:,}" if hi else \
+                f"over {self.qc_min_genes_spin.value():,}"
+            return f"genes {genes} · MT under {self.qc_max_mt_spin.value():g}%"
+        if key == 'soupx':
+            if self.soupx_mode_combo.currentText() == "Manual fraction":
+                return f"contamination {self.soupx_frac_spin.value():.0%}"
+            return "contamination estimated"
+        if key == 'doublets':
+            return f"expected rate {self.doublet_rate_spin.value():g}%"
+        log = " · log1p" if self.log_transform_check.isChecked() else ""
+        return f"target {self.target_sum_spin.value():,}{log}"
+
     def _skip_stage(self, key: str) -> None:
         """Go on without an optional stage."""
         self._skipped.setdefault(str(self.h5ad_path), set()).add(key)
         self._update_controls()
 
     def _show_stage_progress(self, filtered, corrected, doublets, normalised) -> None:
-        """Mark skipped stages, count progress in the header chip, and open
-        the next stage to do (none once the data is normalised: both
-        optional stages come before it)."""
+        """Each row's line and Run button, the skipped stages, and the
+        progress in the header chip. The next stage's Run is blue (none
+        once the data is normalised: both optional stages come before it)."""
         skipped = self._skipped.get(str(self.h5ad_path), set())
         done = {'filter': filtered, 'soupx': corrected,
                 'doublets': doublets, 'normalise': normalised}
@@ -1449,6 +1500,9 @@ class QCTab(SidebarPage):
             card.set_skipped(is_skipped)
             if is_skipped:
                 card.set_summary(["Skipped"])
+            elif not done[key] and key != 'soupx' or (key == 'soupx' and not done[key]
+                                                         and self.run_soupx_btn.isEnabled()):
+                card.set_summary([self._settings_line(key)])
         finished = {k for k in self._stage_order if done[k] or k in skipped}
         if self.page_header is not None:          # the workspace frames the page
             self.page_header.set_status(
@@ -1456,7 +1510,20 @@ class QCTab(SidebarPage):
                 f"{len(finished)} of {len(self._stage_order)} done")
         nxt = None if normalised else next(
             (k for k in self._stage_order if k not in finished), None)
-        self._accordion.open_only(nxt)
+        scored = self.filter_doublets_btn.isEnabled()
+        runs = {
+            'filter': ("Filter again" if filtered else "Filter cells",
+                       self.apply_qc_btn.isEnabled()),
+            'soupx': ("Run SoupX", self.run_soupx_btn.isEnabled()),
+            'doublets': ("Remove doublets" if scored else
+                         "Find again" if doublets else "Find doublets",
+                         self.run_scrublet_btn.isEnabled() or scored),
+            'normalise': ("Normalise", self.normalize_btn.isEnabled()),
+        }
+        for key, (text, enabled) in runs.items():
+            self._stage_cards[key].set_run(
+                text, enabled, is_next=key == nxt or (key == 'doublets' and scored),
+                skippable=not done[key] and not normalised)
 
 
     # ------------------------------------------------------------------
