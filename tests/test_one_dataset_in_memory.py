@@ -133,9 +133,12 @@ def test_scrna_auto_load_waits_until_the_workspace_is_on_screen(app, tmp_path, m
     loads = []
     monkeypatch.setattr(ws.download_tab, '_load_and_set_adata', lambda p: loads.append(p))
 
+    from PyQt6.QtWidgets import QLabel
+    status = QLabel()
+    ws.download_tab.set_status_label(status)                # the window's status bar
     ws.set_project_directory(str(study))                    # hidden: activated from elsewhere
     assert loads == []
-    assert 'loads when this workspace is opened' in ws.download_tab._tab_status_label.text()
+    assert status.text() == ""          # the status bar belongs to the page in front
 
     ws.show()                                               # what _activate_scrna does
     ws.download_tab.on_tab_activated()
@@ -285,12 +288,11 @@ def test_de_reads_the_decontx_counts_when_chosen(app, tmp_path, monkeypatch):
     assert (ws.current_adata.X != decontx).nnz == 0
     assert ws.gene_de_page._count_source() == 'decontX_counts'
     assert ws.pathway_de_page._count_source() == 'decontX_counts'
-    assert page._dataset_panel._rows['counts'][0].text() == "DecontX-corrected counts"
-    assert page._counts_btn.text() == "Counts: DecontX"
+    assert page._overview.checks.value('counts') == "DecontX-corrected counts"
 
     page._start_load(str(without))                         # the choice stays; this study has none
     assert ws.gene_de_page._count_source() == 'raw'
-    assert 'not in this study' in page._dataset_panel._rows['counts'][0].text()
+    assert 'not in this study' in page._overview.checks.value('counts')
     ws.close()
     ws.deleteLater()
     app.sendPostedEvents(None, QEvent.Type.DeferredDelete)

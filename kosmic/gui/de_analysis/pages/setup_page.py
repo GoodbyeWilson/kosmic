@@ -14,8 +14,9 @@ from PyQt6.QtCore import Qt
 
 from kosmic.gui.shared.theme import NoScrollComboBox
 from kosmic.gui.shared.widgets import (
-    SimplePage, CaptionLabel, DatasetOverview, InfoPanel, SecondaryButton,
+    SimplePage, CaptionLabel, DatasetOverview, SecondaryButton,
 )
+from kosmic.gui.shared.widgets.dataset_overview import file_size_text
 from kosmic.paths import list_studies, processed_data_dir, study_status
 from kosmic.gui.shared.widgets import BaseWorker
 from kosmic.gui.shared import dialogs, run_worker
@@ -63,8 +64,6 @@ class SetupPage(SimplePage):
 
     help_id = "de/setup"
     SCROLLABLE = True
-    CONTENT_MARGINS = (40, 30, 40, 30)
-    CONTENT_SPACING = 0
 
     def __init__(self, workspace):
         super().__init__()
@@ -74,30 +73,18 @@ class SetupPage(SimplePage):
         self._setup_ui()
 
     def _setup_ui(self):
-        # The dataset screen is the shared scaffold; this page only
-        # supplies its stats, actions and panels.
-        ov = DatasetOverview(
-            "Dataset",
-            "Review the study's dataset and condition roles before running DE.",
-            stats=(("cells", "Cells"), ("genes", "Genes"),
-                   ("samples", "Samples")))
+        # The dataset screen is the shared scaffold (the same as scRNA's
+        # Load Data); this page supplies its numbers, checks and actions.
+        self.set_page_header(
+            "Load Data",
+            "The study's dataset for differential expression: its counts, "
+            "samples and conditions.")
+        ov = DatasetOverview(stats=(("cells", "Cells"), ("genes", "Genes"),
+                                    ("samples", "Samples")))
         self._overview = ov
-        self._hero_stats = ov.stats
-        self._study_card = ov.hero
 
-        # ADR-001: DE consumes the project's study; direct file loading
-        # is the escape hatch, not the workflow.
-        self._change_btn = ov.add_action(SecondaryButton("Change study..."))
-        self._change_btn.setToolTip("Switch to another study in this project.")
-        self._change_menu = QMenu(self._change_btn)
-        self._change_menu.aboutToShow.connect(self._populate_change_menu)
-        self._change_btn.setMenu(self._change_menu)
-        self._import_btn = ov.add_action(
-            SecondaryButton("Import external dataset..."))
-        self._import_btn.setToolTip(
-            "Load an h5ad from outside the project (one-off analyses).")
-        self._import_btn.clicked.connect(self._load_h5ad)
-        self._counts_btn = ov.add_action(SecondaryButton(""))
+        # Which counts the analysis reads, changed on the row that says so.
+        self._counts_btn = SecondaryButton("Change")
         self._counts_btn.setToolTip(
             "Which counts the analysis reads: the original counts, or the\n"
             "DecontX-corrected counts (layers['decontX_counts']) of a study\n"
@@ -107,92 +94,52 @@ class SetupPage(SimplePage):
         self._counts_menu = QMenu(self._counts_btn)
         self._counts_menu.aboutToShow.connect(self._populate_counts_menu)
         self._counts_btn.setMenu(self._counts_menu)
-        self._sync_counts_button()
 
-        self._dataset_panel = ov.add_panel(InfoPanel("DATASET"))
-        self._dataset_panel.add_row('source', "Source")
-        self._dataset_panel.add_row('file', "File")
-        self._dataset_panel.add_row(
+        checks = ov.checks
+        checks.add_row(
             'counts', "Counts",
             "The count matrix every DE step reads, and the pseudobulk it "
-            "exports.")
-        self._dataset_panel.add_row(
+            "exports.", action=self._counts_btn)
+        checks.add_row(
+            'sample_col', "Sample column",
+            "Column with patient/sample IDs -- each unique value becomes "
+            "one pseudobulk replicate.")
+        checks.add_row('condition_col', "Condition column")
+        checks.add_row('control', "Control group")
+        checks.add_row('disease', "Disease group")
+        checks.add_row(
             'saved_runs', "Saved gene DE",
             "Gene DE runs already saved for this study on the counts loaded, "
             "which Gene DE lists under 'Results for'. Runs are kept per "
             "counts, so a run on the other counts is not listed until those "
             "counts are loaded.")
-        self._dataset_panel.add_row(
-            'sample_col', "Sample column",
-            "Column with patient/sample IDs -- each unique value becomes "
-            "one pseudobulk replicate.")
+        ov.details.add_row('source', "Study")
+        ov.details.add_row('file', "File")
 
-        self._roles_panel = ov.add_panel(InfoPanel("CONDITION ROLES"))
-        self._roles_panel.add_row('condition_col', "Condition column")
-        self._roles_panel.add_row('control', "Control group")
-        self._roles_panel.add_row('disease', "Disease group")
-        self._panels_inner = ov.panels_widget
-        self._panels_inner.hide()
-
-        layout = ov.extra_layout
-
-        # Shown only when roles are already set. It replaces the column
-        # grid rather than sitting beside it: the panels above already
-        # state every value, so a second, greyed-out copy of the same
-        # four facts said nothing and implied they were editable here.
-        self._edit_roles_btn = SecondaryButton("Edit sample and conditions in scRNA →")
+        # Shown when roles are already set: sample and condition columns
+        # are decided in scRNA's Inspect step, so the way to change them
+        # sits under the checks that show them.
+        self._edit_roles_btn = QPushButton(
+            "Edit samples and conditions in single-cell analysis →")
+        self._edit_roles_btn.setProperty("role", "link_accent")
+        self._edit_roles_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._edit_roles_btn.setToolTip(
             "Sample column and condition roles are set in "
             "scRNA → Inspect → Setup. Click to jump there.")
         self._edit_roles_btn.clicked.connect(self.ws.open_scrna_requested.emit)
         self._edit_roles_btn.hide()
-        layout.addWidget(self._edit_roles_btn,
-                         alignment=Qt.AlignmentFlag.AlignHCenter)
+        checks.footer.addWidget(self._edit_roles_btn)
+        checks.footer.addStretch(1)
 
-        # === No registered dataset / no study state ===
-        self._no_dataset_frame = QFrame()
-        self._no_dataset_frame.setProperty("role", "drop_zone")
-        nd_layout = QVBoxLayout(self._no_dataset_frame)
-        nd_layout.setContentsMargins(20, 18, 20, 18)
-        nd_layout.setSpacing(6)
-        self._no_dataset_label = QLabel(
-            "No processed dataset is registered for this study.")
-        self._no_dataset_label.setProperty("role", "file_row_name")
-        nd_layout.addWidget(self._no_dataset_label)
-        self._no_dataset_caption = CaptionLabel(
-            "Run the scRNA pipeline on this study first, or import an "
-            "external h5ad.")
-        self._no_dataset_caption.setWordWrap(True)
-        nd_layout.addWidget(self._no_dataset_caption)
-        nd_btn_row = QHBoxLayout()
-        nd_import_btn = SecondaryButton("Import external dataset...")
-        nd_import_btn.clicked.connect(self._load_h5ad)
-        nd_btn_row.addWidget(nd_import_btn)
-        nd_btn_row.addStretch()
-        nd_layout.addLayout(nd_btn_row)
-        self._no_dataset_frame.hide()
-        layout.addWidget(self._no_dataset_frame)
+        # Buttons the messages offer (no dataset; scRNA not ready yet).
+        self._msg_import_btn = SecondaryButton("Import external dataset...")
+        self._msg_import_btn.clicked.connect(self._load_h5ad)
+        self._msg_import_btn.hide()
+        self._msg_scrna_btn = SecondaryButton("Go to single-cell analysis →")
+        self._msg_scrna_btn.clicked.connect(self.ws.open_scrna_requested.emit)
+        self._msg_scrna_btn.hide()
 
-        # === scRNA pipeline not ready for DE yet ===
-        self._not_ready_frame = QFrame()
-        self._not_ready_frame.setProperty("role", "drop_zone")
-        nr_layout = QVBoxLayout(self._not_ready_frame)
-        nr_layout.setContentsMargins(20, 18, 20, 18)
-        nr_layout.setSpacing(6)
-        self._not_ready_label = QLabel("scRNA pipeline isn't ready for DE yet.")
-        self._not_ready_label.setProperty("role", "file_row_name")
-        nr_layout.addWidget(self._not_ready_label)
-        self._not_ready_caption = CaptionLabel("")
-        self._not_ready_caption.setWordWrap(True)
-        nr_layout.addWidget(self._not_ready_caption)
-        nr_btn_row = QHBoxLayout()
-        nr_goto_btn = SecondaryButton("Go to scRNA →")
-        nr_goto_btn.clicked.connect(self.ws.open_scrna_requested.emit)
-        nr_btn_row.addWidget(nr_goto_btn)
-        nr_btn_row.addStretch()
-        nr_layout.addLayout(nr_btn_row)
-        self._not_ready_frame.hide()
-        layout.addWidget(self._not_ready_frame)
+        layout = ov.extra_layout
 
         # === Column Configuration (centered card) ===
         # Only meaningful once a dataset is loaded and turns out to
@@ -261,23 +208,34 @@ class SetupPage(SimplePage):
         self.combine_conditions_btn.setEnabled(False)
         config_layout.addWidget(self.combine_conditions_btn)
 
-        layout.addWidget(config_frame, alignment=Qt.AlignmentFlag.AlignHCenter)
+        layout.addWidget(config_frame, alignment=Qt.AlignmentFlag.AlignLeft)
 
-        # Same placement as scRNA's Dataset page: the column sits a
-        # little above centre, with the next step bottom-right.
-        body = self.body_layout
-        body.addStretch(2)
-        center_row = QHBoxLayout()
-        center_row.addStretch(1)
-        center_row.addWidget(ov)
-        center_row.addStretch(1)
-        body.addLayout(center_row)
-        body.addStretch(3)
+        # Same placement as scRNA's Load Data: top-left, at a width set by
+        # the window, so nothing moves as the page loads.
+        row = QHBoxLayout()
+        row.addWidget(ov, 1)
+        row.addStretch(0)
+        self.body_layout.addLayout(row)
+        self.body_layout.addStretch(1)
 
-        self.action_bar.set_continue(
+        bar = self.action_bar
+        # ADR-001: DE consumes the project's study; direct file loading
+        # is the escape hatch, not the workflow.
+        self._change_btn = SecondaryButton("Change study...")
+        self._change_btn.setToolTip("Switch to another study in this project.")
+        self._change_menu = QMenu(self._change_btn)
+        self._change_menu.aboutToShow.connect(self._populate_change_menu)
+        self._change_btn.setMenu(self._change_menu)
+        bar.add_secondary(self._change_btn)
+        self._import_btn = SecondaryButton("Import external dataset...")
+        self._import_btn.setToolTip(
+            "Load an h5ad from outside the project (one-off analyses).")
+        self._import_btn.clicked.connect(self._load_h5ad)
+        bar.add_secondary(self._import_btn)
+        bar.set_continue(
             "Gene DE", lambda: self.ws.switch_tab(self.ws.STEP_GENE_DE),
             "Go to the next step: gene differential expression.")
-        self.action_bar.set_continue_visible(False)
+        self._set_ready(False)
 
     # ------------------------------------------------------------------
     # Activation
@@ -310,119 +268,102 @@ class SetupPage(SimplePage):
         self._restore_counts_choice(path)
         self._start_load(str(path))
 
+    def _set_ready(self, ready: bool, status: str = "") -> None:
+        """The header chip and Continue: loaded, or not (yet)."""
+        self.action_bar.set_continue_enabled(ready, "Load a dataset first.")
+        if ready:
+            self.page_header.set_status('completed', "Loaded")
+        else:
+            self.page_header.set_status('not_run', status or "Not loaded")
+
     def show_loaded_state(self, label: str, detail: str) -> None:
-        """Refresh column combos and show the loaded status on the study card."""
-        self._not_ready_frame.hide()
+        """Fill the overview from the loaded dataset and show it."""
         self._refresh_from_adata()
         self._refresh_study_card()
-        self._set_study_status(label, 'success', tooltip=detail)
-        self._overview.set_ready(True)
-        self.action_bar.set_continue_visible(True)
+        self._overview.set_status("")
+        self._overview.show_content()
+        self._set_ready(True)
 
     def hide_loaded_state(self) -> None:
-        """Clear the loaded status (called when adata is cleared)."""
-        self._not_ready_frame.hide()
-        self._overview.set_ready(False)
-        self.action_bar.set_continue_visible(False)
+        """The dataset was released (called when adata is cleared)."""
+        self._set_ready(False)
         self._refresh_study_card()
 
     def show_not_ready_state(self, reason: str) -> None:
         """scRNA has data but 'de_readiness' failed -- show why, with a
         way to jump back to scRNA to finish the pipeline."""
-        self._study_card.hide()
-        self._panels_inner.hide()
-        self._no_dataset_frame.hide()
-        self._overview.set_ready(False)
-        self.action_bar.set_continue_visible(False)
-        self._not_ready_caption.setText(reason)
-        self._not_ready_frame.show()
+        self._set_ready(False, "Not ready")
+        self._overview.show_message(
+            "Single-cell analysis isn't ready for DE yet", reason,
+            [self._msg_scrna_btn])
 
     # ------------------------------------------------------------------
     # Study card (ADR-001)
     # ------------------------------------------------------------------
 
-    def _set_study_status(self, text: str, state: str, tooltip: str = "") -> None:
-        self._overview.set_status(text, state, tooltip)
-
     def _refresh_study_card(self):
-        """Reflect the active study's registered dataset (manifest +
-        disk flags) on the study card, or show the empty state."""
+        """Reflect the active study's registered dataset (manifest + disk
+        flags) on the overview, or say why there is none. A load in
+        progress keeps its loading panel."""
         from kosmic.manifest import study_overview
 
+        ov = self._overview
         proj = self.ws.project_dir
         adata = self.ws.current_adata
-
-        if adata is not None:
-            self._not_ready_frame.hide()
+        loading = ov.is_loading()
 
         if not proj:
             if adata is not None:
                 # External dataset loaded with no study context
                 name = (Path(self.ws.h5ad_path).stem
                         if getattr(self.ws, 'h5ad_path', None) else "External dataset")
-                self._overview.set_name(name)
-                self._overview.set_subtitle("External dataset")
-                self._set_study_status(
-                    f"Loaded: {adata.n_obs:,} cells × {adata.n_vars:,} genes",
-                    'success')
+                ov.set_name(name)
+                ov.set_subtitle("External dataset")
                 self._change_btn.setEnabled(False)
-                self._study_card.show()
-                self._panels_inner.show()
-                self._no_dataset_frame.hide()
-            else:
-                self._no_dataset_label.setText("No study selected.")
-                self._no_dataset_caption.setText(
-                    "Open a project and pick a study in the Project "
-                    "workspace, or import an external h5ad.")
-                self._study_card.hide()
-                self._panels_inner.hide()
-                self._no_dataset_frame.show()
+                ov.panels_widget.show()
+                if not loading:
+                    ov.show_content()
+            elif not loading:
+                ov.show_message(
+                    "No study selected",
+                    "Open a project and pick a study on the Overview, or "
+                    "import an external h5ad.", [self._msg_import_btn])
             return
 
         study_dir = Path(proj)
-        self._overview.set_name(study_dir.name)
+        ov.set_name(study_dir.name)
         self._change_btn.setEnabled(True)
         overview = study_overview(study_dir)
         dataset = overview["dataset"] or {}
 
         if adata is not None:
-            file_name = (Path(self.ws.h5ad_path).name
-                         if getattr(self.ws, 'h5ad_path', None)
-                         else dataset.get('file', ''))
-            self._overview.set_subtitle(
-                f"Processed dataset · {file_name}" if file_name
-                else "Processed dataset")
-            self._set_study_status(
-                f"✓ Loaded: {adata.n_obs:,} cells × {adata.n_vars:,} genes",
-                'success')
-            self._study_card.show()
-            self._panels_inner.show()
-            self._no_dataset_frame.hide()
-        elif overview["status"]["processed"]:
-            if dataset:
-                self._overview.set_subtitle(
-                    f"Processed dataset · {dataset.get('file', '')}")
-                self._set_study_status(
-                    f"{dataset.get('n_cells', 0):,} cells × "
-                    f"{dataset.get('n_genes', 0):,} genes · not loaded yet",
-                    'info')
+            h5ad_path = getattr(self.ws, 'h5ad_path', None)
+            file_path = Path(h5ad_path) if h5ad_path else None
+            if file_path is not None:
+                try:
+                    rel = file_path.relative_to(study_dir)
+                except ValueError:
+                    rel = file_path
+                ov.set_subtitle(str(rel), tooltip=str(file_path))
             else:
-                self._overview.set_subtitle("Processed dataset present")
-                self._set_study_status("Not loaded yet", 'info')
-            self._study_card.show()
-            self._panels_inner.hide()
-            self._no_dataset_frame.hide()
+                ov.set_subtitle(dataset.get('file', ''))
+            ov.panels_widget.show()
+            if not loading:
+                ov.show_content()
+        elif overview["status"]["processed"]:
+            ov.set_subtitle(dataset.get('file', '') or "Processed dataset")
+            ov.set_status("Not loaded yet", 'info')
+            ov.panels_widget.hide()
             self._config_frame.hide()
+            if not loading:
+                ov.show_content()
         else:
-            self._no_dataset_label.setText(
-                "No processed dataset is registered for this study.")
-            self._no_dataset_caption.setText(
-                "Run the scRNA pipeline on this study first, or import an "
-                "external h5ad.")
-            self._study_card.hide()
-            self._panels_inner.hide()
             self._config_frame.hide()
-            self._no_dataset_frame.show()
+            if not loading:
+                ov.show_message(
+                    f"{study_dir.name}: no processed dataset",
+                    "Run the single-cell pipeline on this study first, or "
+                    "import an external h5ad.", [self._msg_import_btn])
 
     def _populate_change_menu(self):
         """Fill the Change-study menu with the project's studies (and any
@@ -473,11 +414,6 @@ class SetupPage(SimplePage):
 
     _COUNTS_OPTIONS = ((None, "Original counts"),
                        ('decontX_counts', "DecontX-corrected counts"))
-
-    def _sync_counts_button(self):
-        short = {None: "original", 'decontX_counts': "DecontX"}
-        self._counts_btn.setText(
-            f"Counts: {short.get(self.ws.counts_choice, self.ws.counts_choice)}")
 
     def _populate_counts_menu(self):
         """Offer the counts the study's file holds; tick the one chosen."""
@@ -559,7 +495,6 @@ class SetupPage(SimplePage):
                 saved = None
         if saved != self.ws.counts_choice:
             self.ws.counts_choice = saved
-            self._sync_counts_button()
 
     def _choose_counts(self, layer):
         """Read 'layer' (None: the original counts) from now on, reloading
@@ -571,7 +506,6 @@ class SetupPage(SimplePage):
         key = self._counts_setting_key()
         if key is not None:
             self.ws.settings.setValue(key, layer or "")
-        self._sync_counts_button()
         path = getattr(self.ws, 'h5ad_path', None)
         if path and self.ws.current_adata is not None:
             self._start_load(str(path))
@@ -601,11 +535,17 @@ class SetupPage(SimplePage):
     def _start_load(self, path: str) -> None:
         if self._load_worker is not None and self._load_worker.isRunning():
             return
-        self._study_card.show()
-        self._no_dataset_frame.hide()
-        self._not_ready_frame.hide()
         self._config_frame.hide()
-        self._set_study_status(f"Loading {Path(path).name}...", 'info')
+        try:
+            size = file_size_text(Path(path).stat().st_size)
+        except OSError:
+            size = ""
+        counts = dict(self._COUNTS_OPTIONS).get(self.ws.counts_choice, "")
+        self._overview.show_loading(
+            f"Loading {Path(path).name}",
+            " · ".join(t for t in (size, counts) if t))
+        self.page_header.set_status('running', "Loading")
+        self.action_bar.set_continue_enabled(False, "Wait for the dataset to load.")
         self.ws.status_message.emit(f"DE: loading {Path(path).name}...")
         # Whatever another workspace holds is released before this study
         # is read, not after: with the atlas open in scRNA (27 GB) and its
@@ -690,10 +630,9 @@ class SetupPage(SimplePage):
 
     def _on_load_failed(self, message: str) -> None:
         self._counts_btn.setEnabled(True)
-        self._study_card.show()
-        self._no_dataset_frame.hide()
-        self._not_ready_frame.hide()
-        self._set_study_status(f"Error: {message}", 'error')
+        self._set_ready(False, "Failed")
+        self._overview.show_message("Could not load the dataset", message,
+                                    [self._msg_import_btn])
         self.ws.log_message.emit(f"Error loading h5ad: {message}")
 
     @staticmethod
@@ -886,8 +825,7 @@ class SetupPage(SimplePage):
         # column and the condition roles were both decided in Inspect --
         # so the whole grid goes rather than being shown greyed out.
         # The DATASET / CONDITION ROLES panels above carry the values.
-        if hasattr(self, '_config_frame'):
-            self._config_frame.setVisible(not has_role_source)
+        self._config_frame.setVisible(not has_role_source)
 
         self.sample_col_combo.setEnabled(not has_role_source)
         self.condition_col_combo.setEnabled(not has_role_source)
@@ -917,59 +855,58 @@ class SetupPage(SimplePage):
 
         proj = self.ws.project_dir
         h5ad_path = getattr(self.ws, 'h5ad_path', None)
-        self._dataset_panel.set_value(
-            'source', Path(proj).name if proj else "External dataset")
-        file_name = Path(h5ad_path).name if h5ad_path else "?"
-        self._dataset_panel.set_value(
-            'file', file_name, tooltip=str(h5ad_path) if h5ad_path else None)
+        details = self._overview.details
+        checks = self._overview.checks
+        details.set_value('source', Path(proj).name if proj else "External dataset")
+        details.set_value('file', str(h5ad_path) if h5ad_path else "?")
 
         from kosmic.scrna.counts import loaded_count_source
         loaded = loaded_count_source(adata)
         text = dict(self._COUNTS_OPTIONS).get(None if loaded == 'raw' else loaded, loaded)
         if loaded == (self.ws.counts_choice or 'raw'):
-            self._dataset_panel.set_value('counts', text, ok=True)
+            checks.set_value('counts', text, ok=True)
         else:
-            self._dataset_panel.set_value(
+            checks.set_value(
                 'counts', f"{text} (the chosen counts are not in this study)",
                 ok=False)
-        self._dataset_panel.set_value('saved_runs', self._saved_runs_text(loaded))
+        checks.set_value('saved_runs', self._saved_runs_text(loaded))
 
         sample_col = self.ws.sample_col
         if sample_col and sample_col in adata.obs.columns:
             n_samples = adata.obs[sample_col].nunique()
-            self._dataset_panel.set_value(
+            checks.set_value(
                 'sample_col', f"{sample_col} ({n_samples:,})", ok=True)
         else:
-            self._dataset_panel.set_value('sample_col', "Not set", ok=False)
+            checks.set_value('sample_col', "Not set", ok=False)
 
         condition_col = self.ws.condition_col
-        self._roles_panel.set_value(
+        checks.set_value(
             'condition_col', condition_col or "Not set", ok=bool(condition_col))
         if condition_col and condition_col in adata.obs.columns:
             counts = adata.obs[condition_col].astype(str).value_counts()
             control, disease = self.ws.control_label, self.ws.disease_label
             if control:
                 n = int(counts.get(str(control), 0))
-                self._roles_panel.set_value(
+                checks.set_value(
                     'control', f"{control} ({n:,} cells)", ok=n > 0)
             else:
-                self._roles_panel.set_value('control', "Not set", ok=False)
+                checks.set_value('control', "Not set", ok=False)
             if disease:
                 n = int(counts.get(str(disease), 0))
-                self._roles_panel.set_value(
+                checks.set_value(
                     'disease', f"{disease} ({n:,} cells)", ok=n > 0)
             else:
-                self._roles_panel.set_value('disease', "Not set", ok=False)
+                checks.set_value('disease', "Not set", ok=False)
         else:
-            self._roles_panel.set_value('control', "—")
-            self._roles_panel.set_value('disease', "—")
+            checks.set_value('control', "—")
+            checks.set_value('disease', "—")
 
-        self._hero_stats['cells'].set_value(f"{adata.n_obs:,}")
-        self._hero_stats['genes'].set_value(f"{adata.n_vars:,}")
+        self._overview.stats['cells'].set_value(f"{adata.n_obs:,}")
+        self._overview.stats['genes'].set_value(f"{adata.n_vars:,}")
         if sample_col and sample_col in adata.obs.columns:
-            self._hero_stats['samples'].set_value(f"{adata.obs[sample_col].nunique():,}")
+            self._overview.stats['samples'].set_value(f"{adata.obs[sample_col].nunique():,}")
         else:
-            self._hero_stats['samples'].set_value("—")
+            self._overview.stats['samples'].set_value("—")
 
     # ------------------------------------------------------------------
     # Column config sync

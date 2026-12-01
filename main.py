@@ -728,6 +728,7 @@ class AppWindow(QMainWindow):
         self._status_panel.update_status(text, state)
 
     def _on_de_dataset_loaded(self, path: str):
+        self._refresh_sidebar_context()
         # Same study or not: DE reads its own counts-only copy from disk,
         # so whatever scRNA holds is redundant from here on. (The same
         # file was the case that reached 48 GB: the atlas in scRNA plus
@@ -743,6 +744,7 @@ class AppWindow(QMainWindow):
             f"{Path(path).name}. One dataset is kept in memory at a time.")
 
     def _on_scrna_dataset_loaded(self, path: str):
+        self._refresh_sidebar_context()
         de = self._de_workspace
         if de is None or de.current_adata is None or not getattr(de, '_manual_load', False):
             return
@@ -820,20 +822,41 @@ class AppWindow(QMainWindow):
             self._sidebar.set_context(*self._project_context())
 
     def _study_context(self) -> tuple[str | None, str]:
-        """("Chaffin", "357,437 cells · 36,492 genes") from the study's
-        manifest; the size is left out when nothing is recorded."""
+        """("Chaffin", "346,908 cells · 36,492 genes"): the size of the
+        dataset the page has loaded, else the one the study's manifest
+        records (left out when nothing is recorded). The manifest's is the
+        imported file's, so after QC it differs from the working dataset."""
         study = self.current_study_path
         if study is None:
             return "No study selected", "Choose one on the Overview"
-        from kosmic.manifest import study_overview
-        try:
-            dataset = study_overview(study)["dataset"] or {}
-        except Exception:
-            dataset = {}
-        n_cells, n_genes = dataset.get("n_cells"), dataset.get("n_genes")
+        loaded = self._loaded_size(study)
+        if loaded is not None:
+            n_cells, n_genes = loaded
+        else:
+            from kosmic.manifest import study_overview
+            try:
+                dataset = study_overview(study)["dataset"] or {}
+            except Exception:
+                dataset = {}
+            n_cells, n_genes = dataset.get("n_cells"), dataset.get("n_genes")
         detail = (f"{n_cells:,} cells \u00b7 {n_genes:,} genes"
                   if n_cells and n_genes else "")
         return study.name, detail
+
+    def _loaded_size(self, study: Path) -> tuple[int, int] | None:
+        """(cells, genes) of the dataset the current page's workspace holds
+        for 'study', or None."""
+        page = self._stack.currentIndex()
+        if page == PAGE_SCRNA and self._scrna_workspace is not None:
+            ws, folder = self._scrna_workspace, self._scrna_workspace.current_project_dir
+        elif page == PAGE_DE and self._de_workspace is not None:
+            ws, folder = self._de_workspace, self._de_workspace.project_dir
+        else:
+            return None
+        adata = ws.current_adata
+        if adata is None or folder is None or Path(folder) != Path(study):
+            return None
+        return adata.n_obs, adata.n_vars
 
     def _project_context(self) -> tuple[str | None, str]:
         """("New_QC_DecontX", "5 studies"): independent studies only, not

@@ -3,7 +3,10 @@
 from pathlib import Path
 from kosmic import DEFAULT_FDR, MIN_STUDIES
 from kosmic.gui.shared import dialogs
-from kosmic.gui.shared.widgets import CaptionLabel, PrimaryButton, SecondaryButton
+from kosmic.gui.shared import tokens as T
+from kosmic.gui.shared.widgets import CaptionLabel, SecondaryButton
+from kosmic.gui.shared.widgets.dataset_overview import DatasetOverview
+from kosmic.gui.shared.widgets.page_frame import PageActionBar, PageHeader
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
@@ -188,9 +191,18 @@ class MetaAnalysisWorkspace(QWidget):
         #: Above this many discovered entries, nothing is pre-selected.
         self._selection_touched = False
 
+        # The page frame, as on the Load Data pages: header, a top-left
+        # column at a width set by the window, the action bar at the foot.
         page = QWidget()
         outer = QVBoxLayout(page)
         outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        header = PageHeader()
+        header.set_text(
+            "Select Studies",
+            "The DE results to pool: one counts source and one cell type.")
+        outer.addWidget(header)
+        self._select_header = header
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -198,56 +210,34 @@ class MetaAnalysisWorkspace(QWidget):
 
         content = QWidget()
         lay = QVBoxLayout(content)
-        lay.setContentsMargins(40, 30, 40, 30)
-        lay.setSpacing(16)
+        lay.setContentsMargins(T.SPACE_LG, T.SPACE_LG, T.SPACE_LG, T.SPACE_LG)
+        lay.setSpacing(T.SPACE_MD)
 
-        # No leading stretch: with one above and one below, the page
-        # centred itself, so every change in content height moved the
-        # whole block. Anchor to the top and let the trailing stretch
-        # take the slack.
-        lay.addSpacing(8)
+        # === Eligible studies card ===
+        data_frame = QFrame()
+        data_frame.setProperty("role", "dataset_card")
+        data_frame.setMaximumWidth(DatasetOverview.COLUMN_MAX_WIDTH)
+        data_layout = QVBoxLayout(data_frame)
+        data_layout.setContentsMargins(T.SPACE_LG, T.SPACE_MD, T.SPACE_LG, T.SPACE_MD)
+        data_layout.setSpacing(T.SPACE_SM)
 
-        # Title
-        title = QLabel("Select Studies")
-        title.setProperty("role", "header")
-        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lay.addWidget(title)
-
+        data_title = QLabel("Studies with DE results")
+        data_title.setProperty("role", "card_subtitle")
+        data_layout.addWidget(data_title)
         self._select_summary = CaptionLabel(
             "Studies with differential-expression results are discovered "
             "from the project automatically."
         )
-        self._select_summary.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._select_summary.setWordWrap(True)
-        lay.addWidget(self._select_summary)
-
-        lay.addSpacing(8)
-
-        # === Eligible studies card ===
-        data_frame = QFrame()
-        data_frame.setObjectName("info_panel")
-        data_frame.setMaximumWidth(560)
-        data_frame.setMinimumWidth(520)
-        data_layout = QVBoxLayout(data_frame)
-        data_layout.setContentsMargins(16, 14, 16, 14)
-        data_layout.setSpacing(8)
-
-        head_row = QHBoxLayout()
-        data_title = QLabel("STUDIES WITH DE RESULTS")
-        data_title.setProperty("role", "panel_title")
-        head_row.addWidget(data_title)
-        head_row.addStretch()
+        data_layout.addWidget(self._select_summary)
         self._rescan_btn = SecondaryButton("Rescan")
         self._rescan_btn.setToolTip(
             "Look for DE results again, e.g. after running DE on a study.")
         self._rescan_btn.clicked.connect(
             lambda: self._rescan_project(verbose=True))
-        head_row.addWidget(self._rescan_btn)
         self.add_btn = SecondaryButton("Import external result...")
         self.add_btn.setToolTip("Add a DE results CSV from outside this project.")
         self.add_btn.clicked.connect(self._add_datasets)
-        head_row.addWidget(self.add_btn)
-        data_layout.addLayout(head_row)
 
         # A per-cell-type run writes one accession per cell type, so this
         # list went from a handful of studies to a couple of dozen rows.
@@ -317,32 +307,27 @@ class MetaAnalysisWorkspace(QWidget):
         data_layout.addWidget(self._no_eligible_label)
 
         data_row = QHBoxLayout()
-        data_row.addStretch()
-        data_row.addWidget(data_frame)
-        data_row.addStretch()
+        data_row.addWidget(data_frame, 1)
+        data_row.addStretch(0)
         lay.addLayout(data_row)
+        lay.addStretch(1)
 
-        lay.addSpacing(16)
+        scroll.setWidget(content)
+        outer.addWidget(scroll)
 
-        # Next button
-        next_row = QHBoxLayout()
-        next_row.addStretch()
-        self._import_next_btn = PrimaryButton("Continue →")
-        self._import_next_btn.setMinimumHeight(32)
-        self._import_next_btn.setMinimumWidth(200)
+        bar = PageActionBar()
+        bar.add_secondary(self._rescan_btn)
+        bar.add_secondary(self.add_btn)
+
         def _confirm_and_continue():
             if self.datasets:
                 self.mark_step_complete(0)  # Select Studies
             self.switch_page(1)  # advance to Gene Meta-Analysis
-        self._import_next_btn.clicked.connect(_confirm_and_continue)
-        next_row.addWidget(self._import_next_btn)
-        next_row.addStretch()
-        lay.addLayout(next_row)
-
-        lay.addStretch(2)
-
-        scroll.setWidget(content)
-        outer.addWidget(scroll)
+        bar.set_continue("Gene Meta-Analysis", _confirm_and_continue,
+                         "Go to the next step: pool gene effects across the studies.")
+        bar.set_continue_enabled(False, "Select studies first.")
+        outer.addWidget(bar)
+        self._select_bar = bar
         return page
 
     def _log(self, message: str):
@@ -776,6 +761,11 @@ class MetaAnalysisWorkspace(QWidget):
                 where = str(e)
             self._select_summary.setText(f"{head} · {where}")
         self.status_message.emit(f"{n_sel} of {n_all} dataset(s) selected")
+        self._select_bar.set_continue_enabled(n_sel > 0, "Select studies first.")
+        if n_sel:
+            self._select_header.set_status('completed', f"{n_sel} selected")
+        else:
+            self._select_header.set_status('not_run', "None selected")
 
 
 
@@ -852,9 +842,14 @@ class MetaAnalysisWorkspace(QWidget):
             if n_ds > 0:
                 self.data_status.emit(
                     f"{n_ds} studies. Click Continue.", '#4CAF50')
+            elif not self._project_folder:
+                self.data_status.emit("Open a project first.", '#FF9800')
+            elif self._all_gene_datasets:
+                self.data_status.emit(
+                    "Choose a cell type to select its studies.", '#FF9800')
             else:
                 self.data_status.emit(
-                    "Set project directory first.", '#FF9800')
+                    "No DE results in this project yet.", '#FF9800')
 
         elif stack_page == self.PAGE_GENE_MA:
             meta_df = getattr(self._gene_ma_page, '_meta_df', None)

@@ -1173,27 +1173,60 @@ def get_stylesheet() -> str:
         border: 2px solid {c['success']};
     }}
 
-    /* === Overview primitives (widgets/overview.py) =================== */
+    /* === Dataset overview (widgets/dataset_overview.py) =============== */
 
-    /* Hero card for the active dataset (scRNA Dataset screen) */
-    QFrame#dataset_hero_card {{
+    /* The cards of the Load Data pages: the dataset, its checks, its file
+       details, the loading panel and messages. */
+    QFrame[role="dataset_card"] {{
         background-color: {c['bg_card']};
         border: 1px solid {c['border']};
         border-radius: {T.RADIUS_LG}px;
     }}
+    QFrame[role="dataset_card"] QLabel,
+    QFrame[role="dataset_card"] QWidget[role="check_row"] {{
+        background-color: transparent;
+    }}
+    QFrame[role="dataset_card"] QLabel[role="active_badge"] {{
+        background-color: {c['accent_primary']};
+    }}
+    /* One key number: an inset tile on the card. */
+    QFrame[role="stat_tile"] {{
+        background-color: {c['bg_secondary']};
+        border: none;
+        border-radius: {T.RADIUS_MD}px;
+    }}
+    QWidget[role="check_row"] {{
+        border-top: 1px solid {c['border']};
+    }}
+    QWidget[role="check_row"][first="true"] {{
+        border-top: none;
+    }}
+    QLabel[role="check_label"] {{
+        font-size: 13px;
+        color: {c['fg_primary']};
+    }}
+    QLabel[role="check_value"] {{
+        font-size: 13px;
+        color: {c['fg_secondary']};
+    }}
+    QToolButton[role="details_toggle"] {{
+        background: transparent;
+        border: none;
+        color: {c['accent_primary']};
+        font-size: 13px;
+        padding: 2px 0px;
+    }}
+    QToolButton[role="details_toggle"]:hover {{
+        color: {c['accent_hover']};
+    }}
+
+    /* === Overview primitives (widgets/overview.py) =================== */
 
     /* Card children paint no background of their own (the base QWidget
        rule would draw bg_secondary boxes on the lighter card). */
-    QFrame#dataset_hero_card QLabel,
     QFrame#info_panel QLabel,
     StatBlock {{
         background-color: transparent;
-    }}
-
-    /* Re-asserted after the transparent sweep above (higher-specificity
-       descendant selectors would otherwise win). */
-    QFrame#dataset_hero_card QLabel[role="active_badge"] {{
-        background-color: {c['accent_primary']};
     }}
 
     /* IconTile: rounded file-type / source tile */
@@ -1642,13 +1675,6 @@ def get_stylesheet() -> str:
     ImagePreviewWidget {{
         background-color: {c['bg_primary']};
         border: 1px solid {c['border']};
-    }}
-
-    /* === Bottom status strip (download_tab tab_status) ============== */
-
-    QLabel#tab_status_strip {{
-        padding: 4px 10px;
-        border-top: 1px solid {c['border']};
     }}
 
     /* === Emphasised inline headlines (bold + padding) =============== */
