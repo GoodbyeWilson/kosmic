@@ -90,7 +90,7 @@ class ScRNAWorkspace(QWidget):
         self.status_bar = _StatusBarProxy(self.status_message)
 
         main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(5, 5, 5, 5)
+        main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
         self.stack = QStackedWidget()
         main_layout.addWidget(self.stack)
@@ -397,6 +397,8 @@ class ScRNAWorkspace(QWidget):
             return ("Load data first (step 1)", "error")
 
         if tab_index == 0:  # Load Data
+            if self.download_tab.is_loading():
+                return ("Loading the dataset...", "info")
             if has_data:
                 return ("Data loaded. Proceed to Gene Names", "success")
             return ("Import or download a dataset", "warning")

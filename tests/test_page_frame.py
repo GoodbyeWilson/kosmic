@@ -37,7 +37,7 @@ def test_the_header_shows_the_four_step_states(app):
         header.set_status(status)
         assert header.chip.text() == text
         assert header.chip.property("role") == f"chip_{state}"
-    assert set(STEP_STATUS) == {'completed', 'not_run', 'optional', 'attention'}
+    assert set(STEP_STATUS) == {'running', 'completed', 'not_run', 'optional', 'attention'}
     header.set_status('attention', "2 samples failed")
     assert header.chip.text() == "2 samples failed"
     header.set_status(None)
@@ -89,7 +89,9 @@ def test_the_load_data_pages_continue_from_the_action_bar(app):
     de = DEWorkspace()
     bar = de.setup_page.action_bar
     assert bar.continue_btn.text() == "Continue to Gene DE"
-    assert bar.continue_btn.isHidden() and bar.isHidden()   # nothing loaded yet
+    # Nothing loaded yet: Continue is there but unavailable, so the bar
+    # does not appear and disappear as the page loads.
+    assert not bar.continue_btn.isHidden() and not bar.continue_btn.isEnabled()
     assert not hasattr(de.setup_page, '_continue_btn')
 
     from kosmic.gui.scrna.workspace import ScRNAWorkspace

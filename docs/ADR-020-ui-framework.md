@@ -362,6 +362,30 @@ new project. Agreed:
   that still exist, at most five), Open and New, and adds *All
   projects…*, which goes to Home.
 
+### 5c. The pages that load data: one layout, nothing moving
+
+Load Data in single-cell analysis and in differential expression, and
+Select Studies in the meta-analysis, looked different and moved while
+they loaded: content centred in the page jumped as its height changed,
+the action bar appeared and disappeared, and a 12 GB load showed only a
+line of small grey text. Agreed:
+
+- **One layout** (`DatasetOverview`): the page header, then a column
+  anchored top-left whose width comes from the window (at most 1,100 px),
+  never from its contents. In it, one of three states in one place:
+  *loading* (a large spinner, the file's size, the time so far), *the
+  dataset* (name and file, its key numbers once each, a list of checks
+  that pass or warn, file details folded away) or *a message* (why there
+  is no dataset, with the page's buttons).
+- **The action bar stays.** Continue is always shown and is unavailable
+  until the page is ready; the page's other actions sit beside it.
+- **Checks mean something:** a tick only where something passed, a
+  warning where something needs attention, no mark on a plain fact.
+- The header chip gains a fifth state, *running*, while a page loads.
+- The sidebar's cell and gene counts are those of the dataset the page
+  has loaded (the manifest records the imported file's, which differ
+  after QC).
+
 ## Migration
 
 Each stage is its own pull request. No analysis code changes. Tests pass at

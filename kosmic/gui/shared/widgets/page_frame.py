@@ -25,8 +25,10 @@ from kosmic.gui.shared.theme import get_color
 from kosmic.gui.shared.widgets.overview import StatusChip
 from kosmic.gui.shared.widgets.semantic import PrimaryButton, SecondaryButton
 
-#: The four step states (ADR-020 rule 4): (chip text, chip state).
+#: The four step states (ADR-020 rule 4), and 'running' while a page loads
+#: or runs: (chip text, chip state).
 STEP_STATUS = {
+    'running': ("Running", 'info'),
     'completed': ("Completed", 'success'),
     'not_run': ("Not run", 'neutral'),
     'optional': ("Optional", 'info'),
@@ -113,6 +115,7 @@ class PageActionBar(QWidget):
         row.addWidget(self.continue_btn)
         self._previous_cb: Optional[Callable] = None
         self._continue_cb: Optional[Callable] = None
+        self._continue_tip = ""
         self.previous_btn.clicked.connect(lambda: self._previous_cb and self._previous_cb())
         self.continue_btn.clicked.connect(lambda: self._continue_cb and self._continue_cb())
         self._watched: list[QWidget] = []
@@ -131,12 +134,22 @@ class PageActionBar(QWidget):
     def set_continue(self, step_name: str, callback: Callable,
                      tooltip: str = "") -> None:
         self.continue_btn.setText(f"Continue to {step_name}")
-        self.continue_btn.setToolTip(tooltip or f"Go to the next step: {step_name}.")
+        self._continue_tip = tooltip or f"Go to the next step: {step_name}."
+        self.continue_btn.setToolTip(self._continue_tip)
         self._continue_cb = callback
         self.continue_btn.show()
 
     def set_continue_visible(self, visible: bool) -> None:
         self.continue_btn.setVisible(visible and self._continue_cb is not None)
+
+    def set_continue_enabled(self, enabled: bool, why_not: str = "") -> None:
+        """Keep Continue in place but unavailable (the bar does not appear
+        and disappear as a page loads); 'why_not' becomes its tooltip."""
+        self.continue_btn.setEnabled(enabled)
+        if not enabled and why_not:
+            self.continue_btn.setToolTip(why_not)
+        elif enabled:
+            self.continue_btn.setToolTip(self._continue_tip)
 
     # ---- actions ---------------------------------------------------------
     def add_secondary(self, widget: QWidget) -> None:

@@ -1,8 +1,7 @@
 # Download Tab - Download scRNA-seq data from GEO with auto-detection.
 
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QMessageBox, QFrame, QScrollArea,
+    QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QMessageBox,
 )
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QCursor
@@ -15,11 +14,9 @@ if TYPE_CHECKING:
     pass
 
 from kosmic.gui.shared.widgets import (
-    DatasetOverview,
-    TabbedPage,
-    SecondaryLabel, SectionHeader, CaptionLabel, PrimaryButton,
-    SecondaryButton, InfoPanel,
+    DatasetOverview, SimplePage, SectionHeader, PrimaryButton, SecondaryButton,
 )
+from kosmic.gui.shared.widgets.dataset_overview import file_size_text
 from kosmic.paths import processed_data_dir, raw_data_dir
 from kosmic.gui.shared import borderless, dialogs, run_worker
 from kosmic.gui.intake.workers import (
@@ -31,10 +28,12 @@ from kosmic.gui.intake.workers import (
 
 
 
-class DownloadTab(TabbedPage):
-    """Tab for downloading GEO datasets with auto-detection."""
+class DownloadTab(SimplePage):
+    """Load Data: the study's working dataset, loaded and checked (the
+    shared DatasetOverview); converts raw data it finds first."""
 
     help_id = "scrna/load_data"
+    SCROLLABLE = True
 
     data_status_changed = pyqtSignal(str)  # status_text for sidebar panel
     log_message = pyqtSignal(str)  # routed to OutputPanel
@@ -53,115 +52,62 @@ class DownloadTab(TabbedPage):
         self._setup_ui()
 
     def _setup_ui(self):
-        # Single Dataset page (intake tools moved to the Project-hosted
-        # Add Data dialog, ADR-001 Phase E); the tab bar is hidden.
-        outer_layout = self.layout()
-        self._import_tabs = self.tabs
-        self.tabs.tabBar().setVisible(False)
-
-        # --- Tab 1: Dataset ---
-        local_scroll = QScrollArea()
-        local_scroll.setWidgetResizable(True)
-        local_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        local_page = QWidget()
-        page_layout = QVBoxLayout(local_page)
-        page_layout.setContentsMargins(20, 20, 20, 20)
-        page_layout.setSpacing(0)
-
-        # Content sits in a width-capped centered column so the dataset
-        # overview reads as a focused panel rather than a full-width strip.
-        column = QWidget()
-        column.setMaximumWidth(DatasetOverview.COLUMN_MAX_WIDTH)
-        ll = QVBoxLayout(column)
-        ll.setContentsMargins(0, 0, 0, 0)
-        ll.setSpacing(0)
-
-        # === State A: Data loaded (shown when h5ad is loaded) ===
-        # The dataset screen is the shared scaffold; this page only
-        # supplies its stats, actions and panels.
-        ov = DatasetOverview(
-            "Dataset", "Review your loaded dataset and its basic properties.",
-            stats=(("cells", "Cells"), ("genes", "Genes"),
-                   ("size", "File size")))
+        # Intake tools live in the Project-hosted Add Data dialog (ADR-001
+        # Phase E); this page loads and checks what is registered.
+        self.set_page_header(
+            "Load Data", "The study's working dataset, checked before the analysis.")
+        ov = DatasetOverview(stats=(("cells", "Cells"), ("genes", "Genes"),
+                                    ("size", "File size")))
         self._overview = ov
-        self._loaded_frame = ov
-        self._hero_name = ov.name
-        self._hero_stats = ov.stats
-        ov.set_subtitle("AnnData  •  h5ad format")
         ov.badge.show()
-        ov.set_ready(True)
 
-        # Data management (adding / replacing a study's data) lives on
-        # the Project page; this screen only shows what is registered.
-        self._reload_btn = ov.add_action(
-            SecondaryButton("Restore imported data..."))
-        self._reload_btn.setToolTip(
-            "Copy the originally imported file back as the working dataset,\n"
-            "discarding QC, clustering, and annotation."
-        )
-        self._reload_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self._reload_btn.clicked.connect(self._on_reload_raw)
-        self._reload_btn.hide()
-
-        self._overview_panel = ov.add_panel(InfoPanel("DATA OVERVIEW"))
-        self._overview_panel.add_row(
-            'cell_meta', "Cell metadata",
-            "Per-cell annotations (obs): sample, condition, cell type.")
-        self._overview_panel.add_row(
-            'gene_meta', "Gene metadata",
-            "Per-gene annotations (var): IDs, symbols, QC flags.")
-        self._overview_panel.add_row(
-            'layers', "Layers",
-            "Alternative count matrices stored alongside the main one.")
-        self._overview_panel.add_row(
-            'raw_counts', "Raw counts (.raw)",
-            "Original counts snapshot used by DE and pathway scoring.")
-        self._overview_panel.add_row(
-            'sparse', "Sparse matrix",
-            "Sparse storage keeps memory usage low.")
-        self._overview_panel.add_row(
-            'normalised', "Normalisation",
+        checks = ov.checks
+        checks.add_row(
+            'raw_counts', "Raw counts",
+            "Where the original integer counts are. Pseudobulk DE and\n"
+            "pathway scoring need them.")
+        checks.add_row(
+            'normalised', "Main matrix",
             "Whether the main matrix holds raw integer counts or already\n"
             "log-normalised values. The QC Normalize step expects raw counts.")
-
-        self._source_panel = ov.add_panel(InfoPanel("DATA SOURCE"))
-        self._source_panel.add_row('file_path', "File path")
-        self._source_panel.add_row('file_type', "File type")
-        self._source_panel.add_row(
-            'imported', "Imported",
-            "When the originally imported file was added to this study.")
-        self._source_panel.add_row(
-            'anndata_ver', "anndata version",
-            "Version of the anndata library reading this file.")
-
-        self._quality_panel = ov.add_panel(InfoPanel("DATA QUALITY CHECKS"))
-        self._quality_panel.add_row('dims', "Matrix dimensions")
-        self._quality_panel.add_row(
-            'total_counts', "Total counts",
-            "Sum of all counts in the matrix.")
-        self._quality_panel.add_row(
-            'detected', "Detected genes (≥1 count)",
+        checks.add_row(
+            'cell_meta', "Cell metadata",
+            "Per-cell annotations (obs): sample, condition, cell type.")
+        checks.add_row(
+            'detected', "Genes detected",
             "Genes with at least one count in at least one cell. A very low\n"
             "fraction can indicate a wrong species or a heavily filtered matrix.")
-        self._quality_panel.add_row(
+        checks.add_row(
             'median_genes', "Median genes per cell",
             "Below ~200 often indicates empty droplets or low-quality\n"
             "cells; refine at the Quality Control step.")
-        self._quality_panel.add_row(
-            'mito', "Mitochondrial genes (%)",
+        checks.add_row(
+            'mito', "Mitochondrial reads",
             "Share of counts from MT- genes. High values (>20%) suggest\n"
             "stressed or dying cells; filter at the Quality Control step.")
 
-        ov.set_note(
-            "ⓘ  These are summary statistics for the imported data. Detailed "
-            "exploration and quality control are available in the next steps.")
+        details = ov.details
+        details.add_row('file_path', "File")
+        details.add_row(
+            'imported', "Imported",
+            "When the originally imported file was added to this study.")
+        details.add_row(
+            'layers', "Layers",
+            "Alternative count matrices stored alongside the main one.")
+        details.add_row(
+            'gene_meta', "Gene metadata",
+            "Per-gene annotations (var): IDs, symbols, QC flags.")
+        details.add_row('sparse', "Storage", "Sparse storage keeps memory usage low.")
+        details.add_row('total_counts', "Total counts", "Sum of all counts in the matrix.")
+        details.add_row(
+            'anndata_ver', "anndata version",
+            "Version of the anndata library reading this file.")
 
         # Other h5ads in processed_data/ -- switch targets, shown only when
         # more than one dataset exists.
         self._others_section = QWidget()
         others_layout = borderless(QVBoxLayout, self._others_section)
         others_layout.setSpacing(4)
-        others_layout.addSpacing(8)
         others_layout.addWidget(SectionHeader("OTHER DATASETS"))
         self._dataset_list = QVBoxLayout()
         self._dataset_list.setSpacing(2)
@@ -169,94 +115,51 @@ class DownloadTab(TabbedPage):
         self._others_section.hide()
         ov.extra_layout.addWidget(self._others_section)
 
-        self._loaded_frame.hide()
-        ll.addWidget(self._loaded_frame)
-
-        # === State B: Convertible data found ===
-        self._detected_frame = QFrame()
-        self._detected_frame.setProperty("role", "panel")
-        det_layout = QVBoxLayout(self._detected_frame)
-        det_layout.setContentsMargins(12, 12, 12, 12)
-        det_layout.setSpacing(8)
-
-        self._detected_label = QLabel("")
-        self._detected_label.setWordWrap(True)
-        self._detected_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._detected_label.setProperty("role", "selection_header")
-        det_layout.addWidget(self._detected_label)
-
-        det_btn_row = QHBoxLayout()
-        det_btn_row.addStretch()
-        self._convert_btn = PrimaryButton("  Convert to h5ad")
-        self._convert_btn.setMinimumHeight(32)
-        self._convert_btn.setFixedWidth(200)
+        # Raw data found that is not an h5ad yet: the message offers this.
+        self._convert_btn = PrimaryButton("Convert to h5ad")
         self._convert_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self._convert_btn.clicked.connect(self._auto_convert)
-        det_btn_row.addWidget(self._convert_btn)
-        det_btn_row.addStretch()
-        det_layout.addLayout(det_btn_row)
+        self._convert_btn.hide()
 
-        self._detected_frame.hide()
-        ll.addWidget(self._detected_frame)
+        # Top-left, at a width set by the window: nothing moves as the
+        # page loads.
+        row = QHBoxLayout()
+        row.addWidget(ov, 1)
+        row.addStretch(0)
+        self.body_layout.addLayout(row)
+        self.body_layout.addStretch(1)
 
-        ll.addSpacing(16)
-
-        # === State C: nothing registered for this study. A message, not
-        # a form: intake starts from the Project page ("Import
-        # External..."), which opens the tools hosted on the sub-tabs
-        # above. ===
-        self._import_section = QWidget()
-        imp_layout = borderless(QVBoxLayout, self._import_section)
-
-        self._import_title = QLabel("")
-        self._import_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._import_title.setProperty("role", "page_header")
-        imp_layout.addWidget(self._import_title)
-
-        self._import_subtitle = CaptionLabel("")
-        self._import_subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._import_subtitle.setWordWrap(True)
-        imp_layout.addWidget(self._import_subtitle)
-
-        imp_layout.addSpacing(4)
-        ll.addWidget(self._import_section)
-
-        center_row = QHBoxLayout()
-        center_row.addStretch(1)
-        center_row.addWidget(column)
-        center_row.addStretch(1)
-        page_layout.addStretch(2)
-        page_layout.addLayout(center_row)
-        page_layout.addStretch(3)
-
-        # Forward navigation: the next pipeline step, in the action bar.
-        self.action_bar.set_continue(
+        bar = self.action_bar
+        # Data management (adding / replacing a study's data) lives on the
+        # Overview; restoring the imported file is the one action here.
+        self._reload_btn = SecondaryButton("Restore imported data...")
+        self._reload_btn.setToolTip(
+            "Copy the originally imported file back as the working dataset,\n"
+            "discarding QC, clustering, and annotation."
+        )
+        self._reload_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self._reload_btn.clicked.connect(self._on_reload_raw)
+        self._reload_btn.hide()
+        bar.add_secondary(self._reload_btn)
+        bar.set_continue(
             self.main_window.WORKFLOW_STEPS[1][0],
             lambda: self.main_window.switch_tab(1),
             "Go to the next step: harmonise gene symbols.")
-        self.action_bar.set_continue_visible(False)
-
-        local_scroll.setWidget(local_page)
-        self._import_tabs.addTab(local_scroll, "Dataset")
-
-
-
-        # --- In-tab status label (progress bar is in sidebar) ---
-        self._tab_status_label = SecondaryLabel("No data loaded")
-        self._tab_status_label.setObjectName("tab_status_strip")
-        outer_layout.addWidget(self._tab_status_label)
+        bar.set_continue_enabled(False, "Load a dataset first.")
 
         self._skip_confirm = False
-
-        # ==================================================================
-        # Shared widgets (progress bar / status label wired from sidebar)
-        # ==================================================================
-        self.progress_bar = None  # wired to sidebar by main.py
-        self.status_label = None  # wired to sidebar by main.py via set_status_label
+        self.progress_bar = None  # wired to the status bar by main.py
+        self.status_label = None  # wired to the status bar by main.py via set_status_label
 
     def set_status_label(self, label) -> None:
         """Wire a foreign QLabel (sidebar progress label) for status updates."""
         self.status_label = label
+
+    def _show_status(self, text: str) -> None:
+        """A one-line status in the window's status bar, while this page is
+        on screen (the bar belongs to the page in front)."""
+        if self.status_label is not None and self.isVisible():
+            self.status_label.setText(text)
 
     def set_project_directory(self, directory: str):
         self.project_dir = Path(directory)
@@ -411,8 +314,10 @@ class DownloadTab(TabbedPage):
 
         fmt_key = detected['format_key']
         self._log(f"Converting: {detected['format_name']}")
-        self._detected_frame.hide()
-        self._tab_status_label.setText(f"Converting {detected['format_name']}...")
+        self._overview.show_loading(f"Converting {detected['format_name']}",
+                                    "The converted dataset loads when it is ready.")
+        self._set_loading(True)
+        self._show_status(f"Converting {detected['format_name']}...")
 
         self._skip_confirm = True
         try:
@@ -476,7 +381,7 @@ class DownloadTab(TabbedPage):
             self.progress_bar.setRange(0, 100)
             self.progress_bar.setValue(0)
 
-        self._tab_status_label.setText(f"Importing {h5ad_file.name}...")
+        self._show_status(f"Importing {h5ad_file.name}...")
         self._log(f"Importing h5ad: {h5ad_file.name}")
 
     def _auto_extract_then_convert(self, tar_files):
@@ -593,7 +498,7 @@ class DownloadTab(TabbedPage):
             self.progress_bar.setRange(0, 100)
             self.progress_bar.setValue(0)
 
-        self._tab_status_label.setText(f"Converting RDS: {rds_file.name}...")
+        self._show_status(f"Converting RDS: {rds_file.name}...")
         self._log(f"Converting RDS: {rds_file.name}...")
 
     def _start_csv_conversion(self, csv_files, processed_dir):
@@ -613,7 +518,7 @@ class DownloadTab(TabbedPage):
             self.progress_bar.setRange(0, 100)
             self.progress_bar.setValue(0)
 
-        self._tab_status_label.setText(f"Converting CSV: {csv_file.name}...")
+        self._show_status(f"Converting CSV: {csv_file.name}...")
         self._log(f"Converting CSV: {csv_file.name}...")
 
     def _on_convert_progress(self, value: int):
@@ -628,7 +533,7 @@ class DownloadTab(TabbedPage):
         self._log(message)
         if self.progress_bar:
             self.progress_bar.setValue(100)
-        self._tab_status_label.setText(f"Converted: {Path(output_path).name}")
+        self._show_status(f"Converted: {Path(output_path).name}")
         self._refresh_local()
         self._run_auto_detect()
         self.main_window.mark_step_complete(0)
@@ -640,7 +545,9 @@ class DownloadTab(TabbedPage):
         self._log(message)
         if self.progress_bar:
             self.progress_bar.setValue(0)
-        self._tab_status_label.setText(f"Conversion failed: {message[:80]}")
+        self._show_status(f"Conversion failed: {message[:80]}")
+        self._set_loading(False)
+        self._overview.show_message("Conversion failed", message)
         dialogs.warning(self, "Conversion Failed", message)
 
     def _ensure_raw_copy(self, h5ad_path: str):
@@ -684,23 +591,24 @@ class DownloadTab(TabbedPage):
         h5ad_path = str(h5ad_path)
         file_name = Path(h5ad_path).name
 
-        # Show loading status in sidebar + in-tab
-        if self.status_label:
-            self.status_label.setText(f"Loading {file_name}...")
+        # The status bar and the page say what is happening now, not
+        # whatever the page showed last ('No data registered' from the
+        # previous study would sit there for the whole load).
         if self.progress_bar:
             self.progress_bar.setValue(0)
             self.progress_bar.setMaximum(0)  # indeterminate / animated bar
-        self._tab_status_label.setText(f"Loading {file_name}...")
+        self._show_status(f"Loading {file_name}...")
         self.data_status_changed.emit(f"Loading {file_name}...")
-        # The hero area must say what is happening now, not repeat
-        # whatever state it showed last ('No data registered' from the
-        # previous study would sit there for the whole load).
-        self._loaded_frame.hide()
-        self._detected_frame.hide()
-        self._import_title.setText(Path(self.project_dir).name
-                                   if self.project_dir else file_name)
-        self._import_subtitle.setText(f"Loading {file_name}...")
-        self._import_section.show()
+        try:
+            size = file_size_text(Path(h5ad_path).stat().st_size)
+        except OSError:
+            size = ""
+        study = Path(self.project_dir).name if self.project_dir else ""
+        self._overview.show_loading(
+            f"Loading {file_name}",
+            " · ".join(t for t in (study, size) if t)
+            + (" · large files take a few minutes" if "GB" in size else ""))
+        self._set_loading(True)
 
         # Load in background thread
         self._load_study_dir = self.project_dir
@@ -735,20 +643,17 @@ class DownloadTab(TabbedPage):
             return
 
         self._log(f"Loaded: {message}")
-        if self.status_label:
-            self.status_label.setText(f"Loaded {message}")
-        self._tab_status_label.setText("Ready")
+        self._show_status(f"Loaded {message}")
         self.data_status_changed.emit(f"<b>Loaded:</b> {file_name} ({message})")
-        # Dataset overview becomes the hero; data management lives on
-        # the Project page.
-        self._loaded_frame.show()
-        self._detected_frame.hide()
-        self._import_section.hide()
         self._ensure_raw_copy(h5ad_path)
         self.main_window.set_adata(adata, h5ad_path)
-        self.main_window.mark_step_complete(0)
         self._update_reload_btn_visibility()
         self._refresh_dataset_combo()
+        # The dataset replaces the loading panel only once it is filled in,
+        # and before the step is marked done (the status line reads it).
+        self._set_loading(False)
+        self._overview.show_content()
+        self.main_window.mark_step_complete(0)
         self._update_forward_nav()
 
     def _on_h5ad_load_failed(self, message: str):
@@ -756,11 +661,10 @@ class DownloadTab(TabbedPage):
             self.progress_bar.setMaximum(100)
             self.progress_bar.setValue(0)
         self._log(f"Load error: {message}")
-        if self.status_label:
-            self.status_label.setText(f"Load failed: {message}")
-        self._tab_status_label.setText(f"Load failed: {message}")
+        self._show_status(f"Load failed: {message}")
         self.data_status_changed.emit(f"<b>Error:</b> {message}")
-        self._import_subtitle.setText(f"Could not load the dataset: {message}")
+        self._set_loading(False)
+        self._overview.show_message("Could not load the dataset", message)
 
     def _find_sample_tarballs(self):
         """Find sample-level tar.gz files (e.g., GSM*_filtered_feature_bc_matrix.tar.gz)."""
@@ -1009,7 +913,7 @@ class DownloadTab(TabbedPage):
     def _on_status(self, message: str):
         """Progress callback for run_worker(on_progress=...): update the
         in-tab status label and mirror the message to the log panel."""
-        self._tab_status_label.setText(message)
+        self._show_status(message)
         self._log(message)
 
     # === MTX / SCP Converter Methods ===
@@ -1092,7 +996,7 @@ class DownloadTab(TabbedPage):
             self._run_auto_detect()
             if self.status_label:
                 self.status_label.setText("Conversion complete!")
-            self._tab_status_label.setText("Conversion complete!")
+            self._show_status("Conversion complete!")
             self.main_window.mark_step_complete(0)
 
         except Exception as e:
@@ -1105,14 +1009,11 @@ class DownloadTab(TabbedPage):
         if not self.project_dir:
             # No study context: point at the Project workspace.
             self.data_status_changed.emit("No study selected")
-            self._tab_status_label.setText("No study selected")
-            self._loaded_frame.hide()
-            self._detected_frame.hide()
-            self._import_title.setText("No study selected")
-            self._import_subtitle.setText(
-                "Open a project and choose a study in the Project "
-                "workspace.")
-            self._import_section.show()
+            self._show_status("No study selected")
+            self._overview.show_message(
+                "No study selected",
+                "Open a project and choose a study on the Overview.")
+            self._set_loading(False)
             self._update_forward_nav()
             return
 
@@ -1123,16 +1024,14 @@ class DownloadTab(TabbedPage):
             self.data_status_changed.emit(
                 "No data registered — add data from the Overview."
             )
-            self._tab_status_label.setText("No data registered")
-            self._loaded_frame.hide()
-            self._detected_frame.hide()
-            # Message, not a form: intake starts on the Project page.
-            self._import_title.setText(accession)
-            self._import_subtitle.setText(
+            self._show_status("No data registered")
+            # Message, not a form: intake starts on the Overview.
+            self._overview.show_message(
+                f"{accession}: no data yet",
                 "No data is registered for this study yet. Use "
                 "'Add Data...' on the Overview to import a local "
                 "file, download from GEO, or assemble from parts.")
-            self._import_section.show()
+            self._set_loading(False)
             self._update_forward_nav()
             return
 
@@ -1142,15 +1041,13 @@ class DownloadTab(TabbedPage):
             file_names = ", ".join(f.name for f in detected['files'][:3])
             if len(detected['files']) > 3:
                 file_names += f" (+{len(detected['files']) - 3} more)"
-            self.data_status_changed.emit(f"<b>Ready:</b> {file_names}")
-            self._tab_status_label.setText(f"Ready: {file_names}")
-            self._detected_frame.hide()
             self.main_window.mark_step_complete(0)
+            if not self.is_loading():      # a load in flight keeps its status
+                self.data_status_changed.emit(f"<b>Ready:</b> {file_names}")
+                self._show_status(f"Ready: {file_names}")
             if self.main_window.current_adata is not None:
-                # Loaded state: dataset overview is the hero; data
-                # management lives on the Project page.
-                self._loaded_frame.show()
-                self._import_section.hide()
+                if not self._overview.is_loading():
+                    self._overview.show_content()
             elif self.main_window.isVisible():
                 # Load the study's registered h5ad -- the manifest's file,
                 # else the newest -- the file DE and Figure Export open too,
@@ -1167,25 +1064,20 @@ class DownloadTab(TabbedPage):
                 # is loading its own copy: the atlas sat at 27 GB while DE
                 # needed 14. AppWindow._activate_scrna re-runs this when
                 # the workspace is opened, and the load happens then.
-                self._loaded_frame.hide()
-                self._import_section.hide()
-                self._tab_status_label.setText(
+                self._show_status(
                     f"Ready: {file_names} (loads when this workspace is opened)")
         else:
             desc = f"{detected['format_name']} — {detected['description']}"
             self.data_status_changed.emit(f"<b>Convertible:</b> {desc}")
-            self._tab_status_label.setText(f"Found: {desc}")
-            self._loaded_frame.hide()
-            # Show the detected banner with convert button
+            self._show_status(f"Found: {desc}")
             file_names = ", ".join(f.name for f in detected['files'][:3])
             if len(detected['files']) > 3:
                 file_names += f" (+{len(detected['files']) - 3} more)"
-            self._detected_label.setText(
-                f"<b>Found {detected['format_name']}</b><br>"
-                f"{file_names}"
-            )
-            self._detected_frame.show()
-            self._import_section.hide()
+            self._overview.show_message(
+                f"Found {detected['format_name']}",
+                f"{file_names}. Convert it to h5ad to load it.",
+                [self._convert_btn])
+            self._set_loading(False)
         self._update_forward_nav()
 
     def on_tab_activated(self):
@@ -1220,77 +1112,80 @@ class DownloadTab(TabbedPage):
             self._reload_btn.hide()
 
     def _update_forward_nav(self):
-        """Continue button appears once a dataset is loaded."""
-        self.action_bar.set_continue_visible(self.main_window.current_adata is not None)
+        """Continue is available once a dataset is loaded."""
+        loaded = self.main_window.current_adata is not None
+        self.action_bar.set_continue_enabled(loaded, "Load a dataset first.")
+        header = self.page_header
+        if not self._overview.is_loading():
+            header.set_status('completed' if loaded else 'not_run',
+                              "Loaded" if loaded else "Not loaded")
+
+    def is_loading(self) -> bool:
+        """Loading or converting the study's dataset now."""
+        return self._overview.is_loading()
+
+    def _set_loading(self, loading: bool) -> None:
+        """The header chip and Continue while something loads or converts."""
+        if loading:
+            self.page_header.set_status('running', "Loading")
+            self.action_bar.set_continue_enabled(False, "Wait for the dataset to load.")
 
     def _update_hero_card(self):
-        """Fill the hero card and the three overview panels from the loaded dataset."""
+        """Fill the summary, checks and file details from the loaded dataset."""
         path = self.main_window.current_h5ad_path
         adata = self.main_window.current_adata
         if not path or adata is None:
             return
         p = Path(path)
-        self._hero_name.setText(p.name)
+        ov = self._overview
+        ov.set_name(Path(self.project_dir).name if self.project_dir else p.stem)
         try:
-            size_mb = p.stat().st_size / (1024 * 1024)
-            size_text = (f"{size_mb / 1024:.2f} GB" if size_mb >= 1024
-                         else f"{size_mb:.1f} MB")
+            rel = p.relative_to(self.project_dir) if self.project_dir else p
+        except ValueError:
+            rel = p
+        try:
+            size_text = file_size_text(p.stat().st_size)
         except OSError:
             size_text = "?"
-        self._hero_stats['cells'].set_value(f"{adata.n_obs:,}")
-        self._hero_stats['genes'].set_value(f"{adata.n_vars:,}")
-        self._hero_stats['size'].set_value(size_text)
+        ov.set_subtitle(str(rel), tooltip=str(p))
+        ov.stats['cells'].set_value(f"{adata.n_obs:,}")
+        ov.stats['genes'].set_value(f"{adata.n_vars:,}")
+        ov.stats['size'].set_value(size_text)
 
-        # --- Data overview panel ---
-        import scipy.sparse as sp
-        n_obs_cols = adata.obs.shape[1]
-        n_var_cols = adata.var.shape[1]
-        self._overview_panel.set_value(
-            'cell_meta', "Available" if n_obs_cols else "None",
-            ok=bool(n_obs_cols),
-            tooltip=f"{n_obs_cols} column(s): " + ", ".join(list(adata.obs.columns[:8]))
-                    + ("..." if n_obs_cols > 8 else "") if n_obs_cols else None)
-        self._overview_panel.set_value(
-            'gene_meta', "Available" if n_var_cols else "None",
-            ok=bool(n_var_cols),
-            tooltip=f"{n_var_cols} column(s): " + ", ".join(list(adata.var.columns[:8]))
-                    + ("..." if n_var_cols > 8 else "") if n_var_cols else None)
-        # anndata 0.13+ lists X in 'layers' under the key None; count and
-        # name only the named layers.
-        layer_names = [k for k in adata.layers.keys() if k is not None]
-        n_layers = len(layer_names)
-        self._overview_panel.set_value(
-            'layers', str(n_layers),
-            tooltip=", ".join(layer_names) if n_layers else None)
-        has_raw = adata.raw is not None
-        self._overview_panel.set_value(
-            'raw_counts', "Available" if has_raw else "Not stored",
-            ok=True if has_raw else None)
-        self._overview_panel.set_value(
-            'sparse', "Yes" if sp.issparse(adata.X) else "No")
-
-        # Classify every candidate matrix, not just X: depositors disagree
-        # about where raw counts live, and using a normalised matrix for
-        # pseudobulk DE fails silently.
         import numpy as np
+        import scipy.sparse as sp
 
         from kosmic.scrna.load.matrices import (
             DEPTH_RESCALED, LOG_NORMALISED, RAW_COUNTS,
             describe_count_matrices, describe_depth,
         )
+        checks, details = ov.checks, ov.details
+
+        # Classify every candidate matrix, not just X: depositors disagree
+        # about where raw counts live, and using a normalised matrix for
+        # pseudobulk DE fails silently.
         candidates = describe_count_matrices(adata)
         by_slot = {d['slot']: d for d in candidates}
         x_info = by_slot.get('X', {})
         max_val = x_info.get('max', 0.0)
         depth = x_info.get('depth')
         depth_line = describe_depth(depth)
-        others = [d for d in candidates
-                  if d['slot'] != 'X' and d['verdict'] == RAW_COUNTS]
+        raw_slots = [d for d in candidates if d['verdict'] == RAW_COUNTS]
+        others = [d for d in raw_slots if d['slot'] != 'X']
         elsewhere = ("\n\nRaw counts are also in: "
                      + ", ".join(d['label'] for d in others)) if others else ""
+        if raw_slots:
+            checks.set_value('raw_counts', "Found in " + ", ".join(
+                "the main matrix" if d['slot'] == 'X' else d['label'] for d in raw_slots),
+                ok=True)
+        else:
+            checks.set_value(
+                'raw_counts', "Not found", ok=False,
+                tooltip="No matrix of integer counts: pseudobulk DE needs counts.\n"
+                        "Re-import from the deposit's raw counts.")
 
         if x_info.get('verdict') == LOG_NORMALISED:
-            self._overview_panel.set_value(
+            checks.set_value(
                 'normalised', "Log-normalised",
                 ok=True if others else False,
                 tooltip=f"X looks log-transformed (max {max_val:.1f}).\n"
@@ -1300,51 +1195,39 @@ class DownloadTab(TabbedPage):
                            if others else
                            "\nNo raw counts found: pseudobulk DE needs counts."))
         elif x_info.get('verdict') == RAW_COUNTS:
-            self._overview_panel.set_value(
+            checks.set_value(
                 'normalised', "Raw counts", ok=True,
                 tooltip=f"Integer values (max {max_val:,.0f}); {depth_line}.\n"
                         "Normalise at the QC step before clustering." + elsewhere)
         elif depth is not None and depth['verdict'] == DEPTH_RESCALED:
-            self._overview_panel.set_value(
+            checks.set_value(
                 'normalised', "Rescaled counts", ok=False,
                 tooltip=f"Integer values (max {max_val:,.0f}) but {depth_line}.\n"
                         "Pseudobulk DE needs the original counts: re-import "
                         "from the RNA assay or an uncorrected matrix." + elsewhere)
         else:
-            self._overview_panel.set_value(
+            checks.set_value(
                 'normalised', "Unclear", ok=False,
                 tooltip=f"Non-integer values with a large maximum ({max_val:,.1f}) "
                         "-- possibly\nscaled or corrected counts. Check the data source.")
 
-        # --- Data source panel ---
-        path_str = str(p)
-        short_path = path_str if len(path_str) <= 42 else "..." + path_str[-39:]
-        self._source_panel.set_value('file_path', short_path, tooltip=path_str)
-        self._source_panel.set_value('file_type', "AnnData (.h5ad)")
-        source_file = Path(self.main_window.raw_h5ad_path or path)
-        try:
-            from datetime import datetime
-            mtime = datetime.fromtimestamp(source_file.stat().st_mtime)
-            self._source_panel.set_value(
-                'imported', mtime.strftime("%d %b %Y, %H:%M"))
-        except OSError:
-            self._source_panel.set_value('imported', "?")
-        import importlib.metadata
-        self._source_panel.set_value(
-            'anndata_ver', importlib.metadata.version('anndata'))
+        n_obs_cols = adata.obs.shape[1]
+        checks.set_value(
+            'cell_meta', f"{n_obs_cols} column{'s' if n_obs_cols != 1 else ''}"
+            if n_obs_cols else "None", ok=bool(n_obs_cols),
+            tooltip=", ".join(map(str, adata.obs.columns[:12]))
+                    + ("..." if n_obs_cols > 12 else "") if n_obs_cols else
+                    "No per-cell annotations: samples and conditions cannot be set.")
 
-        # --- Quality checks panel (computed on the counts source) ---
+        # Quality numbers, computed on the counts source.
+        has_raw = adata.raw is not None
         mat_source = adata.raw if has_raw else adata
         X = mat_source.X
         n_genes = X.shape[1]
-        self._quality_panel.set_value(
-            'dims', f"{adata.n_obs:,} × {adata.n_vars:,}", ok=True)
         try:
             total = float(X.sum())
         except (TypeError, ValueError, MemoryError):
             total = float('nan')
-        self._quality_panel.set_value(
-            'total_counts', f"{total:,.0f}", ok=total > 0)
         if sp.issparse(X):
             detected = int((X.getnnz(axis=0) > 0).sum())
             genes_per_cell = np.asarray(X.getnnz(axis=1)).ravel()
@@ -1353,20 +1236,39 @@ class DownloadTab(TabbedPage):
             detected = int((X_arr > 0).any(axis=0).sum())
             genes_per_cell = (X_arr > 0).sum(axis=1)
         frac = detected / max(n_genes, 1)
-        self._quality_panel.set_value(
-            'detected', f"{detected:,} ({frac * 100:.1f}%)", ok=frac >= 0.5)
+        checks.set_value('detected', f"{detected:,} of {n_genes:,} ({frac * 100:.1f}%)",
+                         ok=frac >= 0.5)
         median_genes = int(np.median(genes_per_cell)) if len(genes_per_cell) else 0
-        self._quality_panel.set_value(
-            'median_genes', f"{median_genes:,}", ok=median_genes >= 200)
+        checks.set_value('median_genes', f"{median_genes:,}", ok=median_genes >= 200)
         mito_mask = mat_source.var_names.str.upper().str.startswith("MT-")
         if mito_mask.any() and total > 0:
             mito_idx = np.where(np.asarray(mito_mask))[0]
-            mito_total = float(X[:, mito_idx].sum())
-            mito_pct = mito_total / total * 100
-            self._quality_panel.set_value(
-                'mito', f"{mito_pct:.1f}%", ok=mito_pct <= 20)
+            mito_pct = float(X[:, mito_idx].sum()) / total * 100
+            checks.set_value('mito', f"{mito_pct:.1f}% of counts", ok=mito_pct <= 20)
         else:
-            self._quality_panel.set_value('mito', "No MT- genes")
+            checks.set_value('mito', "No MT- genes")
+
+        # File details.
+        details.set_value('file_path', str(p))
+        source_file = Path(self.main_window.raw_h5ad_path or path)
+        try:
+            from datetime import datetime
+            mtime = datetime.fromtimestamp(source_file.stat().st_mtime)
+            details.set_value('imported', mtime.strftime("%d %b %Y, %H:%M"))
+        except OSError:
+            details.set_value('imported', "?")
+        # anndata 0.13+ lists X in 'layers' under the key None; name only
+        # the named layers.
+        layer_names = [str(k) for k in adata.layers.keys() if k is not None]
+        details.set_value('layers', ", ".join(layer_names) if layer_names else "None")
+        n_var_cols = adata.var.shape[1]
+        details.set_value(
+            'gene_meta', f"{n_var_cols} column{'s' if n_var_cols != 1 else ''}",
+            tooltip=", ".join(map(str, adata.var.columns[:12])) if n_var_cols else None)
+        details.set_value('sparse', "Sparse" if sp.issparse(adata.X) else "Dense")
+        details.set_value('total_counts', f"{total:,.0f}")
+        import importlib.metadata
+        details.set_value('anndata_ver', importlib.metadata.version('anndata'))
 
     def _refresh_dataset_combo(self):
         """Refresh the hero card and list the other h5ads in processed_data/ as switch targets."""

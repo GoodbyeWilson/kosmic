@@ -6,30 +6,37 @@ this step is where you look at what arrived and confirm it is what you
 think it is.
 
 When you open a study in this workspace, KOSMIC loads its working h5ad
-in the background. The hero card says *Loading…* until it is in; then
-the panels fill. A study activated while another workspace is in front
+in the background. Until it is in, the page shows a spinner, the file's
+size and how long it has taken so far; then the dataset appears in the
+same place. A study activated while another workspace is in front
 (from the Overview, or from the study selector in Differential
 Expression) is not loaded here until you open this workspace, so only
 one dataset is held in memory at a time.
 
-![Load Data with a dataset loaded: hero card with cells, genes and file size; Data overview, Data source and Data quality panels](img/load_data.png)
+![Load Data with a dataset loaded: the dataset's cells, genes and file size, then its checks](img/load_data.png)
 
-## Reading the panels
+## Reading the page
 
-**Data overview** — what the file contains. *Cell metadata* and *Gene
-metadata* are the `obs` and `var` tables; *Layers* counts extra
-matrices; *Raw counts (.raw)* says whether a counts snapshot exists;
-*Normalisation* says whether the main matrix looks like counts or
-log-normalised values.
+**The dataset** — the study, where its file is, and its cells, genes
+and file size.
 
-**Data source** — the file path, its format, when it was imported, and
-the anndata version that wrote it.
+**Checks** — what matters before the analysis, one line each, with a ✓
+when it passes and a ⚠ when it needs attention (hover over the value for
+what to do). *Raw counts* says where the original integer counts are;
+*Main matrix* whether the main matrix looks like counts or
+log-normalised values; *Cell metadata* how many `obs` columns there are.
+*Genes detected*, *Median genes per cell* and *Mitochondrial reads* are
+the numbers to compare against the paper's methods section: a median of
+400 genes per cell where the paper reports 1,900 means you have the
+wrong matrix or the wrong file.
 
-**Data quality checks** — dimensions, total counts, how many genes are
-detected at all, median genes per cell, and the mitochondrial fraction.
-These are the numbers to compare against the paper's methods section: a
-median of 400 genes per cell where the paper reports 1,900 means you
-have the wrong matrix or the wrong file.
+**File details** (click to open) — the file's path, when it was
+imported, its layers, the `var` columns, how it is stored, the total
+counts and the anndata version reading it.
+
+**Restore imported data…**, at the foot of the page, copies the
+originally imported file back as the working dataset; it is shown once
+the working dataset has been processed.
 
 > **Note:** A processed h5ad from a repository has usually already been
 > filtered by its authors. Cells and genes here are what *they* kept.

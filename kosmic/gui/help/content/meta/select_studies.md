@@ -21,8 +21,9 @@ per-study results would count each study twice.
 
 The list is refreshed when you open the Meta-Analysis workspace, if DE
 results were added or rewritten since the last scan, so results from a
-DE run in the same session appear without restarting. **Rescan** looks
-again on demand.
+DE run in the same session appear without restarting. **Rescan**, at
+the foot of the page, looks again on demand; **Import external result…**
+beside it adds a DE results file from outside the project.
 
 ## Choosing the counts
 
