@@ -77,7 +77,7 @@ def test_the_mixed_warning_names_the_counts_folder():
     assert mixed_selection_warning(f"original_counts/{CELL}") is None
 
 
-# -- the Select Studies page -------------------------------------------------
+# -- the Load Data page ------------------------------------------------------
 
 def _write_run(project, study, counts_source):
     folder = de_run_dir(project / study, counts_source, CELL)

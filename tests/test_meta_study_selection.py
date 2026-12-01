@@ -2,7 +2,7 @@
 study it can find.
 
 'discover_de_results' walks the whole project folder, so it also returns
-studies the user unticked on the Select Studies page and any per-cell-type
+studies the user unticked on the Load Data page and any per-cell-type
 results written beside a whole-dataset one. 'select_de_entries' is the gate
 between discovery and pooling; these tests pin that gate open only for the
 selected accessions.

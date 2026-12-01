@@ -641,15 +641,21 @@ def get_stylesheet() -> str:
         color: {c['fg_primary']};
     }}
 
-    QCheckBox::indicator, QRadioButton::indicator {{
+    QCheckBox::indicator, QRadioButton::indicator,
+    QTableView::indicator {{
         width: 16px;
         height: 16px;
-        border: 1px solid {c['border']};
+        border: 1px solid {c['button_border']};
         background-color: {c['bg_input']};
     }}
 
-    QCheckBox::indicator {{
+    QCheckBox::indicator, QTableView::indicator {{
         border-radius: {T.RADIUS_SM}px;
+    }}
+
+    QTableView::indicator:checked {{
+        background-color: {c['accent_primary']};
+        border-color: {c['accent_primary']};
     }}
 
     QRadioButton::indicator {{
