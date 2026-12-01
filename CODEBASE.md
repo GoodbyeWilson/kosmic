@@ -404,7 +404,7 @@ from.
 | where a file lives within a project or study | `kosmic/paths.py` |
 | an analysis default | `config.toml`, then the constant bound in `kosmic/__init__.py` |
 | what is recorded for a stage | the `record_stage` call in that stage's worker or page |
-| what a Project step considers complete | `kosmic/project_workflow.py` |
+| when a Project stage is done, and the Project page's next action | `kosmic/project_workflow.py` |
 | what a scRNA or DE step considers complete | the workspace's `mark_step_complete` calls |
 | the page F1 opens for a screen | the page's `help_id` and the matching file under `kosmic/gui/help/content/` |
 | a screenshot in the documentation | re-run `dev/scripts/capture_help_screenshots.py` |

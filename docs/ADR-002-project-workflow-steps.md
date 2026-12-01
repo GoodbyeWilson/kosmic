@@ -1,6 +1,10 @@
 # ADR-002: Project workspace as a five-step workflow
 
 - Status: Accepted (Calum, 2026-09-11)
+- Amended 2026-11-30 by ADR-020 section 5: the five steps are one page.
+  The rules of when each is done stay in `project_workflow.py`, now as
+  the stages of a horizontal indicator; the step sidebar and its five
+  panels are gone.
 
 ## Problem
 

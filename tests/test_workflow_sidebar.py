@@ -74,10 +74,10 @@ project = tmp / 'Project'
 project.mkdir()
 win._on_project_open_requested(str(project))
 win._on_mode_selected('project')
-assert link.folder() == str(project), link.folder()
-assert link._folder_btn.text() == 'Open project folder'
+# Project is one page with its own stages and folder button: no sidebar.
+assert link.isHidden()
+assert not win._project_workspace._page.page_header.isHidden()
 scaffold_study(project / 'StudyA')
-assert [g.text() for g in link._workflow_steps._group_labels] == ['PROJECT SETUP']
 win.set_active_study('StudyA')
 win._on_mode_selected('scrna')
 assert link.folder() == str(project / 'StudyA'), link.folder()
@@ -89,10 +89,10 @@ win._on_mode_selected('meta')
 assert link._folder_btn.text() == 'Open project folder'
 assert [g.text() for g in link._workflow_steps._group_labels] == ['DATA', 'ANALYSIS', 'REPORT']
 assert not link.isHidden()
-for empty in ('compare', 'figures', 'home'):  # no steps: no sidebar
+for empty in ('compare', 'figures', 'home', 'project'):  # no steps: no sidebar
     win._on_mode_selected(empty)
     assert link.isHidden(), empty
-win._on_mode_selected('project')
+win._on_mode_selected('scrna')
 assert not link.isHidden()
 sys.stdout.write('WINDOW_OK\\n')
 sys.stdout.flush()
@@ -101,8 +101,8 @@ os._exit(0)
 
 
 def test_the_link_follows_the_page_in_front(tmp_path):
-    """Study pages open the active study's folder; Project and Meta open the
-    project's."""
+    """Study pages open the active study's folder; Meta opens the project's.
+    Project, Methods comparison, Figures and Home have no sidebar."""
     import subprocess
     import sys
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

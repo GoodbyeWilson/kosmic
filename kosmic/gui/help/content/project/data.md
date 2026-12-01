@@ -1,4 +1,4 @@
-# 3. Data
+# Import data
 
 Gets data into the study you have selected in the table. Whatever route
 you pick, the result is the same: the file lands in the study's
@@ -7,7 +7,8 @@ you pick, the result is the same: the file lands in the study's
 
 ## The routes
 
-**Add Data…** offers five:
+**Add data** in the study's menu (right-click its row, or its *…*)
+offers five:
 
 | Menu item | Use it for |
 |---|---|
@@ -17,10 +18,9 @@ you pick, the result is the same: the file lands in the study's
 | **Download from GEO…** | Fetch a GEO series by accession |
 | **Assemble from parts…** | Build from a matrix + features + barcodes triplet |
 
-The sidebar lists which studies still have no data, so with several
-studies you can work down the list.
-
-![The Data step: the selected study, the Add Data menu, and which studies still lack data](img/step3_data.png)
+With several studies, the *Without data* chip above the table lists the
+ones still to do, and the next action at the foot names the first of
+them (*Add data to GSE183852*).
 
 ## Raw counts are required
 
@@ -97,8 +97,9 @@ R had already compressed). That is handled.
 
 The table fills in Cells and Genes and ticks **Processed**. The dataset
 is not yet ready to analyse — it still needs gene names harmonised,
-sample and condition columns identified, and QC. The details panel's
-**Next step** says *Open in scRNA*; do that.
+sample and condition columns identified, and QC; see
+[Study analysis](analysis.md). *Samples and conditions…* in the study's
+menu opens scRNA Inspect, where the columns are set.
 
 ## Several studies
 

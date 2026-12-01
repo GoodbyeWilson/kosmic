@@ -41,13 +41,11 @@ SETTLE_MS = 400     # let layouts and background scans finish before grabbing
 # States to photograph
 # ---------------------------------------------------------------------------
 
-def _project_step(window, step: int, select: str | None = None):
+def _project_page(window, select: str | None = None):
     window._top_bar.set_active("project")
     window._on_mode_selected("project")
-    ws = window._project_workspace
     if select:
-        ws._select_study_row(select)
-    ws.on_sidebar_step(step)
+        window._project_workspace._select_study_row(select)
 
 
 def _scrna_tab(window, study: str, tab: int):
@@ -120,12 +118,7 @@ def _wait_workers(page):
 
 CAPTURES = [
     # section, image name, setup(window), extra settle seconds
-    ("project", "step1_project",  lambda w: _project_step(w, 0), 0),
-    ("project", "step2_studies",  lambda w: _project_step(w, 1), 0),
-    ("project", "step3_data",     lambda w: _project_step(w, 2), 0),
-    ("project", "step4_atlas",    lambda w: _project_step(w, 3), 2),   # shared-gene count
-    ("project", "step5_review",   lambda w: _project_step(w, 4), 0),
-    ("project", "details_subset", lambda w: _project_step(w, 4, "_master_ECs"), 0),
+    ("project", "project_page",   lambda w: _project_page(w), 2),    # shared-gene count
     # scRNA: the first entry pays for the h5ad load; the rest are quick.
     ("scrna",   "load_data",    lambda w: _scrna_tab(w, "GSE292067", 0), 20),
     ("scrna",   "gene_names",   lambda w: _scrna_tab(w, "GSE292067", 1), 4),

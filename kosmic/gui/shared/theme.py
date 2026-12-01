@@ -128,6 +128,14 @@ def get_color(key: str) -> str:
     return colors.get(key, '#000000')
 
 
+def tint(hex_colour: str, alpha: float) -> str:
+    """``rgba(...)`` of a '#rrggbb' colour at ``alpha``: a chip or highlight
+    that takes its hue from the palette."""
+    h = hex_colour.lstrip('#')
+    r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+    return f"rgba({r}, {g}, {b}, {round(alpha * 255)})"
+
+
 def get_colors() -> dict:
     """Return the full colour dictionary for the current theme."""
     return DARK_COLORS if _current_mode == ThemeMode.DARK else LIGHT_COLORS
@@ -1371,6 +1379,89 @@ def get_stylesheet() -> str:
         color: {c['fg_secondary']};
         background-color: transparent;
     }}
+    /* === Project page (ADR-020 section 5) ======================== */
+
+    /* Cards: a title row, then their content. */
+    QLabel[role="card_title"] {{
+        font-size: 16px;
+        font-weight: 600;
+        color: {c['fg_primary']};
+        background: transparent;
+    }}
+    QLabel[role="card_heading"] {{
+        font-size: 21px;
+        font-weight: 600;
+        color: {c['fg_primary']};
+        background: transparent;
+    }}
+    QLabel[role="card_subtitle"] {{
+        font-size: 13px;
+        font-weight: 600;
+        color: {c['fg_primary']};
+        background: transparent;
+    }}
+    QLabel[role="section_heading"] {{
+        font-size: 21px;
+        font-weight: 600;
+        color: {c['fg_primary']};
+        background: transparent;
+    }}
+    QLabel[role="checklist_item"] {{
+        font-size: 13px;
+        color: {c['fg_secondary']};
+        background: transparent;
+    }}
+    QLabel[role="checklist_item"][done="true"] {{
+        color: {c['fg_primary']};
+    }}
+    QLabel[role="foot_title"] {{
+        font-size: 15px;
+        font-weight: 600;
+        color: {c['fg_primary']};
+        background: transparent;
+    }}
+
+    /* Small filled status chips (the Status column, card badges). */
+    QLabel[role="cell_chip"],
+    QFrame#info_panel QLabel[role="cell_chip"] {{
+        border-radius: 10px;
+        padding: 2px 10px;
+        font-size: 12px;
+        font-weight: 600;
+        background-color: {c['bg_active']};
+        color: {c['fg_secondary']};
+    }}
+    QLabel[role="cell_chip"][state="active"],
+    QFrame#info_panel QLabel[role="cell_chip"][state="active"] {{
+        background-color: {c['accent_primary']};
+        color: {c['fg_inverse']};
+    }}
+    QLabel[role="cell_chip"][state="ready"],
+    QFrame#info_panel QLabel[role="cell_chip"][state="ready"] {{
+        background-color: {tint(c['success'], 0.22)};
+        color: {c['success']};
+    }}
+    QLabel[role="cell_chip"][state="attention"],
+    QFrame#info_panel QLabel[role="cell_chip"][state="attention"] {{
+        background-color: {tint(c['warning'], 0.22)};
+        color: {c['warning']};
+    }}
+
+    /* A card's actions: left-aligned, icon first; '...' buttons icon only. */
+    QPushButton#secondary_button[action_row="true"] {{
+        text-align: left;
+        padding-left: {T.SPACE_MD}px;
+    }}
+    QPushButton#secondary_button[action_row="true"]::menu-indicator,
+    QPushButton#secondary_button[icon_only="true"]::menu-indicator {{
+        image: none;
+        width: 0px;
+    }}
+    QPushButton#secondary_button[icon_only="true"] {{
+        padding: 0px;
+        min-height: 0px;
+    }}
+
     QWidget[role="action_bar"] {{
         background-color: {c['bg_secondary']};
         border-top: 1px solid {c['border']};

@@ -1,4 +1,4 @@
-# 4. Shared atlas (optional)
+# Shared atlas (optional)
 
 Combining the studies into one **shared atlas** lets you define cell
 types once, across all of them, and then push those labels back onto
@@ -8,19 +8,24 @@ thing in each one.
 
 The atlas is a study like any other, in `_master/`, and opens in the
 scRNA workspace the same way. It is optional: if every study is already
-annotated to a scheme you trust, skip this step. Review does not depend
+annotated to a scheme you trust, skip it. Meta-analysis does not depend
 on it.
 
-![The Shared Atlas step: Create shared atlas, the shared-gene count, Propagate labels](img/step4_atlas.png)
+On the Project page the **Shared atlas** line, under the studies table,
+says how far it has got: *Optional* before it exists (with *Create
+atlas*), then *Built*, *Annotated* and *Labels propagated*, beside its
+size and the genes the studies share. *Manage* holds *Rebuild atlas*,
+*Propagate labels to the studies*, and opening the atlas in single-cell
+analysis, differential expression or Figures.
 
 ## The sequence
 
 ```
 1. Prepare each study      Data → scRNA: Gene Names, Inspect (roles), QC
-2. Create shared atlas     this step
+2. Create atlas            Project page, Shared atlas line
 3. Cluster the atlas       scRNA → Cluster, with Harmony on 'study'
 4. Annotate the atlas      scRNA → Cluster / Marker Check
-5. Propagate labels        this step
+5. Propagate labels        Project page, Shared atlas > Manage
 ```
 
 Steps 1 and 2 are the ones to be careful about; the rest is ordinary
@@ -36,14 +41,14 @@ anything you skip is skipped for good.
 on gene names: a gene missing from any one study is dropped from all of
 them. A study still using an older annotation build shares far fewer
 genes than it should, and the loss is silent — you just get a narrower
-atlas. The sidebar shows the shared-gene count before you commit, and
+atlas. The Shared atlas line shows the shared-gene count before you commit, and
 how many more you would get by harmonising.
 
 **Set roles before combining**, so off-target arms can be left out.
 
-## 2. Create shared atlas
+## 2. Create atlas
 
-**Create shared atlas…** opens the Combine dialog. Tick the studies to
+**Create atlas…** (*Rebuild atlas…* once one exists) opens the Combine dialog. Tick the studies to
 include. Every condition value needs a role, or the dialog will say
 which are unmapped.
 
@@ -107,8 +112,8 @@ step is not needed for this.
 
 ## 5. Propagate labels
 
-**Propagate labels to studies…** becomes available once the atlas
-exists. Labels land in each study as **`cell_type_atlas`** and
+**Propagate labels…** becomes available once the atlas
+is annotated (it has a `cell_type` column). Labels land in each study as **`cell_type_atlas`** and
 **`leiden_atlas`**, and as **`leiden_sub_atlas`** when the atlas was
 subclustered. Each study keeps its own `cell_type` and `leiden` from
 when it was processed alone, so you can compare the two. A study that

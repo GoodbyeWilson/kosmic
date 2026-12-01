@@ -100,7 +100,7 @@ All three are the existing bases plus two optional slots, `header` and
   Methods pages, Home.
 - **B. Data exploration**: a compact context panel beside a searchable,
   filterable table. Base: `SidebarPage`. Pages: Gene Names, Inspect, Marker
-  Check, Subset, and Project (with a stage indicator; section 5).
+  Check, Subset, and Project (with its workflow and guidance; section 5).
 - **C. Analysis workspace**: settings and status on the left, interactive
   results on the right. Base: `SidebarPage` / `SidebarTabbedPage`. Pages: QC,
   Cluster, Gene DE, Pathway DE, Enrichment (DE, Meta), Gene MA, Validation,
@@ -155,26 +155,37 @@ left panel changes: `ProjectWorkspace._side_stack` holds one panel per step
 (`gui/project/workspace.py:178`). Moving between steps is navigation
 without new content.
 
-**Decision.** One Project page, with no workflow sidebar:
+**Decision.** One Project page, with no workflow sidebar, but with the
+workflow kept as a guide:
 
-- **Page header**: "Project setup", one line of purpose, and the readiness
-  chip ("3 of 5 ready for meta-analysis").
-- **Stage indicator**: a compact horizontal row of the project's stages,
-  each ticked when done: Add studies · Import data · Shared atlas
-  (optional) · Study analysis · Review. A stage is a link to its help page,
-  not a page of its own.
-- **Studies table**: Add study, search, status filters, and the existing
-  row menu. Only independent studies and their subsets are listed. The
-  atlas (`_master`) is not a row.
-- **Context panel** (right): the selected study's details (the four
-  panels now under the table, stacked) and its actions (Add data, Open in
-  scRNA / DE / Meta / Figures, Open folder, Remove).
-- **Shared atlas section** in the context panel, marked Optional: genes
-  shared by all studies, atlas size, Create / rebuild, Open atlas (in
-  scRNA), Propagate labels.
-- **Next action**: the action bar shows the one recommended next action
-  for the project's state, and "Continue to Meta-analysis →" once two
-  studies are ready.
+- **Page header**: "Project setup" and one line of purpose.
+- **Workflow**: the six steps across the page (Project, Studies, Data,
+  Shared atlas (optional), Study analysis, Review), each ticked when done,
+  the next one to do numbered in the accent colour, and a summary at the
+  right ("Ready · All 5 studies prepared"). Clicking a step selects it.
+- **Guidance**, just under the steps: the selected step's name ("STEP 3
+  OF 6 · Data"), what it is for, where the project stands on it ("Without
+  data: GSE1, GSE2."), its buttons, and *Help on this step*. These are
+  the old step panels' contents, laid out across the page. A project
+  opens on its first step not done; a refresh keeps the step chosen.
+  (A first version had only a progress row; it showed completion but not
+  what to do, which is what new users need.)
+- **Studies table**, the full height of the left: search, status filters,
+  and a Status column (Active, Ready, Needs data, Not analysed). Only
+  independent studies and their subsets are listed; the atlas
+  (`_master`) is not a row.
+- **Right column**: the selected study's card (Overview / Data / Mapping
+  tabs, a "next steps for this study" checklist, the workspaces to open it
+  in, *More* for Add data, Open folder, Remove), then the shared atlas
+  card (size, shared and protein-coding genes, labels on studies; *…* to
+  open it in single-cell analysis, DE or Figures). The study card sits on
+  the right rather than under the table so that, at 900 px of window
+  height, the table still shows every study.
+- **Foot**: where the project stands ("Project ready for meta-analysis")
+  with the one recommended next action, or "Continue to meta-analysis →"
+  once two studies are ready.
+- **Buttons look like buttons**: secondary buttons have their own fill
+  and border (`button_bg`, `button_border`), not the card's colour.
 
 | Project state | Next action |
 |---|---|
@@ -187,8 +198,11 @@ without new content.
 | Studies without DE results or pseudobulk counts | Open the first in DE |
 | Two or more studies ready | Continue to Meta-analysis |
 
-Project selection, creation and recent projects are already in the top
-bar's project menu, which replaces the Project step's panel.
+Two ready studies come before the atlas rows: the atlas is optional, and
+its labels only matter to DE that has not yet been run.
+
+Project selection, creation and recent projects are in the top bar's
+project menu, and in the Project step.
 
 This is layout B (table plus context panel) with one extra slot, the stage
 indicator, so it is not a fourth layout.
@@ -197,15 +211,16 @@ indicator, so it is not a fourth layout.
 
 | Today | After |
 |---|---|
-| Step 1 panel: open, create, recent projects | Top bar project menu (done); the welcome page when no project is open |
-| Step 2 panel: Add study, Remove study, counts | Table header (Add study); row menu and context panel (Remove) |
-| Step 3 panel: Add Data menu (h5ad, RDS, CSV, GEO, assemble), studies missing data | Context panel (Add data); the next action names a study without data |
-| Step 4 panel: Create atlas, gene overlap, Propagate labels | Shared atlas section |
-| Step 5 panel: status filter list, Go to Meta-Analysis | Filter chips on the table (the `filter_chip` role exists); action bar Continue |
-| Details panel: four `InfoPanel`s in a row under the table | Context panel, stacked; this ends the wrapping of their values |
-| `_master` as a table row | Shared atlas section |
-| `project_progress()` completion rules (`project_workflow.py`, Qt-free, tested) | Kept; they drive the stage ticks |
-| F1: one help page per step | F1 opens the Project overview; each stage links to its page |
+| Step 1 panel: open, create, recent projects | Project step's guidance; also the top bar's project menu and the welcome page |
+| Step 2 panel: Add study, Remove study, counts | Studies step's guidance; Remove also in the study card's *More* |
+| Step 3 panel: Add Data menu (h5ad, RDS, CSV, GEO, assemble), studies missing data | Data step's guidance ("Import data into GSE1", "Without data: ..."); Add data also in the study card's *More* |
+| Step 4 panel: Create atlas, gene overlap, Propagate labels | Shared atlas step's guidance; the atlas card shows its figures |
+| Step 5 panel: status filter list, Go to Meta-Analysis | Review step's guidance; filter chips on the table; Continue in the foot |
+| (none) | Study analysis step: what is done in scRNA and DE for each study |
+| Details panel: four `InfoPanel`s in a row under the table | The study card in the right column, with tabs; this ends the wrapping of their values |
+| `_master` as a table row | The atlas card and the Shared atlas step |
+| `project_progress()` completion rules (`project_workflow.py`, Qt-free, tested) | Kept; they drive the step ticks |
+| F1: one help page per step | F1 opens the Project overview; each step's guidance links to its page |
 
 **New logic.** Two of the next actions need facts that are not read
 today: whether the atlas is annotated and whether its labels are on the
@@ -250,6 +265,80 @@ Comparable in size to one of the expensive pages in stage 4.
    modification time changes, so a refresh reads only files that changed.
    The studies are checked for `cell_type_atlas` only once the atlas is
    annotated.
+
+### 5a. Proposed revision: a setup wizard and a plain project workspace
+
+Status: agreed 2026-11-30 (the four decisions below, as recommended).
+The project workspace (A) is #130; the wizard (B) follows. Section 5's
+one-page version, with its six steps and guidance, was replaced by A.
+
+**Problem with section 5.** One page was asked to do two jobs: guide
+someone through creating a project, and be the everyday place to work
+with an existing one. Reintroducing the old step panels' guidance onto
+the one page (the six steps and their guidance) made it cluttered, and a
+user three weeks into an analysis does not need "how to create a project"
+or "import your data" in front of them.
+
+**Proposal.**
+
+1. **New project wizard**, shown only when creating a project (New
+   project in the top bar's menu, and on the welcome page): four pages,
+   *Create project* (name and parent folder), *Add studies* (a list of
+   accessions, add and remove), *Import data* (each study's route:
+   local h5ad / RDS / CSV, GEO, assemble, or "later"), *Review*
+   (what was made; Finish opens the project). No tables, inspectors or
+   analysis controls.
+2. **Project workspace**, the everyday landing page: the project's name
+   and one line ("5 studies · Shared atlas available"); the studies table
+   with Add study; a one-line atlas strip ("1,160,268 nuclei · Labels
+   propagated", *Manage* for Rebuild, Propagate, Open in…); a one-line
+   readiness strip ("5 of 5 studies ready", *Open meta-analysis*, or the
+   next thing to do, from `next_action`). Study actions come from
+   selecting a row or its context menu (right-click and a … in the row):
+   Open in single-cell analysis / DE / Figures, Samples and conditions,
+   Add data, Open folder, Remove. No permanent workflow or guidance.
+3. The analysis workspaces keep their vertical workflows; Methods
+   comparison and Figures keep their own layouts. Consistent appearance,
+   not identical navigation.
+
+**Audit: what exists and what it costs.**
+
+| Piece | Today | Work |
+|---|---|---|
+| Create a project | `choose_new_project` (folder + name) and `set_project_directory`, which scaffolds | Move into the wizard's first page; small |
+| Add studies | `_parse_accessions`, `studies_add_requested`, `AppWindow.add_study` (scaffolds a folder) | A list editor on the wizard page instead of the paste-in dialog; small |
+| Import, local files | `import_local_file` (pick and copy) then `_start_study_import` (convert in the background) | **Needs a change**: the converting worker is held in one attribute (`_study_import_worker`), so imports run one at a time, and each ends in an "Import Complete" message box. The wizard needs a small queue that converts studies in turn and reports each study's state to the page, without the message boxes. Medium |
+| Import, GEO and assemble | `AddDataDialog` (modal, its own pages; downloads can take hours) | Opened from the wizard's row as today; the wizard offers "Import later" so it never waits on a download. Small |
+| Readiness and next action | `project_progress`, `next_action`, the atlas facts (`project_workflow.py`, tested) | Kept as they are |
+| Studies table, Status column, subset ordering, chips, button styling, the 6-studies fix | Built in #130 | Kept |
+| The six steps, the guidance panel, the study card, the atlas card | Built in #130 | Removed; the study card's actions go to the row's context menu, its details to a *Details…* item |
+| Help | Project pages written for #130 | Rewritten again: one page for the wizard, one for the workspace, the stage pages folded in |
+
+**Cost.** Two pull requests, each about the size of #130:
+
+- **A. The workspace**: #130's page cut down to the table and the two
+  strips, with the context menu. Mostly removal; it keeps #130's rules,
+  table and styling.
+- **B. The wizard**: about 500 lines with tests, plus the import queue
+  (about 150 lines in `main.py` or a small intake module) and its tests.
+  The queue is the one part with real risk: imports currently assume one
+  study at a time and the active study.
+
+**Decisions needed.**
+
+1. The wizard as a **modal dialog** (focused; cannot be half-left) or as
+   **full pages** in the Project workspace. Recommendation: modal dialog.
+2. Whether the wizard's *Import data* page **waits for conversions** to
+   finish or lets you finish with them still running in the background.
+   Recommendation: let them run; the workspace's Status column shows
+   them arriving.
+3. Where a study's **details** (dataset size, data assets, sample and
+   condition mapping) go once the study card is removed: a *Details…*
+   dialog from the context menu, or a slim panel that appears when a row
+   is selected. Recommendation: the dialog.
+4. Whether to merge #130's **cross-app fixes** on their own first (button
+   fill and border, the 6-studies count), so they are not held up by the
+   redesign. Recommendation: yes.
 
 ## Migration
 

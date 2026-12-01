@@ -1,11 +1,11 @@
-"""Project workspace workflow: the five steps and when each is complete.
+"""The Project page's rules: how ready a project is, and its next action.
 
 Qt-free. The Project page renders these rules; this module owns them so
 they can be tested and so the documentation can state them exactly
-(ADR-002).
+(ADR-002, ADR-020 section 5).
 
 A project folder holds three kinds of subfolder that look alike on
-disk and in the study table:
+disk:
 
 - a **study** -- one published dataset, named by accession
 - the **atlas** -- ``_master``, the Combine output
@@ -13,7 +13,8 @@ disk and in the study table:
   by the scRNA Subset step as a new sibling folder
 
 The kind is read from the provenance record (``source`` points at the
-parent h5ad for a subset), never guessed from the name.
+parent h5ad for a subset), never guessed from the name. The studies
+table lists studies and subsets; the atlas has its own section.
 """
 from __future__ import annotations
 
@@ -23,20 +24,12 @@ from pathlib import Path
 from kosmic import provenance
 from kosmic.paths import MASTER_ACCESSION, processed_data_dir
 
-STEP_PROJECT, STEP_STUDIES, STEP_DATA, STEP_ATLAS, STEP_REVIEW = range(5)
-
-# (name, hint) pairs in the shape 'WorkflowSidebar.set_workflow_steps' takes.
-STEPS = (
-    ("Project", "Choose the folder that holds this analysis."),
-    ("Studies", "Add each dataset you want to compare as a study."),
-    ("Data", "Import or download data for every study."),
-    ("Shared Atlas (optional)",
-     "Combine studies so cell types are annotated consistently."),
-    ("Review", "Check every study is ready for analysis."),
-)
-
 # Two studies is the floor for both pooling and the shared-gene count.
 MIN_STUDIES = 2
+
+# The atlas's annotation, and where propagation writes it in a study.
+ATLAS_LABEL_COL = "cell_type"
+PROPAGATED_LABEL_COL = "cell_type_atlas"
 
 
 def study_kind(study_dir) -> tuple[str, str | None]:
@@ -56,20 +49,31 @@ def study_kind(study_dir) -> tuple[str, str | None]:
 
 
 @dataclass
+class AtlasFacts:
+    """What the atlas's files say; read by ``read_atlas_facts``."""
+
+    annotated: bool = False            # the atlas has cell-type labels
+    unlabelled: tuple[str, ...] = ()   # studies without its labels yet
+
+
+@dataclass
 class ProjectProgress:
-    """What the five steps see, computed from per-folder status flags."""
+    """What the page and the next action see, computed from per-folder
+    status flags."""
 
     project_open: bool = False
     n_studies: int = 0            # real datasets only (kind == 'study')
-    n_rows: int = 0               # every folder in the table
+    n_rows: int = 0               # studies and subsets: the table's rows
     missing_data: list[str] = field(default_factory=list)
+    unconfigured: list[str] = field(default_factory=list)  # no sample/condition set
+    not_analysed: list[str] = field(default_factory=list)  # no DE + pseudobulk
     has_atlas: bool = False
+    atlas: AtlasFacts = field(default_factory=AtlasFacts)
     n_ready: int = 0              # rows with DE results + pseudobulk
-    complete: tuple[bool, bool, bool, bool, bool] = (False,) * 5
 
     @property
     def status(self) -> tuple[str, str]:
-        """One line for the explorer STATUS panel: ``(text, state)``."""
+        """One line for the status bar: ``(text, state)``."""
         if not self.project_open:
             return "Open or create a project to begin", "warning"
         if self.n_studies < MIN_STUDIES:
@@ -88,39 +92,127 @@ class ProjectProgress:
 
 
 def project_progress(rows: dict[str, dict] | None,
-                     project_open: bool = True) -> ProjectProgress:
-    """Compute step completion.
+                     project_open: bool = True,
+                     atlas: AtlasFacts | None = None) -> ProjectProgress:
+    """Compute the project's readiness.
 
-    ``rows`` maps accession -> ``{'kind': str, 'status': study_status
-    dict}``; pass None (or ``project_open=False``) for no project.
+    ``rows`` maps accession -> ``{'kind': str, 'status': study_status dict,
+    'configured': bool}``, the atlas included; pass None (or
+    ``project_open=False``) for no project. ``atlas`` is what the atlas's
+    files say (``read_atlas_facts``).
     """
     if rows is None or not project_open:
         return ProjectProgress()
 
+    def flags(a):
+        return rows[a].get("status") or {}
+
     studies = [a for a, r in rows.items() if r.get("kind") == "study"]
-    missing = [a for a in studies
-               if not (rows[a].get("status") or {}).get("processed")]
-    ready = sum(1 for a, r in rows.items()
-                if a != MASTER_ACCESSION
-                and (r.get("status") or {}).get("de_results")
-                and (r.get("status") or {}).get("pseudobulk"))
+    listed = [a for a, r in rows.items() if r.get("kind") != "atlas"]
+    missing = [a for a in studies if not flags(a).get("processed")]
+    unconfigured = [a for a in studies
+                    if flags(a).get("processed") and not rows[a].get("configured", True)]
+    not_analysed = [a for a in studies
+                    if flags(a).get("processed")
+                    and not (flags(a).get("de_results") and flags(a).get("pseudobulk"))]
+    ready = sum(1 for a in listed
+                if flags(a).get("de_results") and flags(a).get("pseudobulk"))
     has_atlas = bool((rows.get(MASTER_ACCESSION, {}).get("status") or {})
                      .get("processed"))
 
     n_studies = len(studies)
-    complete = (
-        True,
-        n_studies >= MIN_STUDIES,
-        n_studies >= 1 and not missing,
-        has_atlas,
-        ready >= MIN_STUDIES,
-    )
     return ProjectProgress(
         project_open=True,
         n_studies=n_studies,
-        n_rows=len(rows),
+        n_rows=len(listed),
         missing_data=missing,
+        unconfigured=unconfigured,
+        not_analysed=not_analysed,
         has_atlas=has_atlas,
+        atlas=atlas or AtlasFacts(),
         n_ready=ready,
-        complete=complete,
     )
+
+
+@dataclass(frozen=True)
+class NextAction:
+    """The one action the Project page recommends."""
+
+    key: str            # what to do; the page maps it to a handler
+    label: str          # the button's text
+    accession: str | None = None   # the study it applies to, if one
+
+
+def next_action(p: ProjectProgress) -> NextAction | None:
+    """The recommended next action for the project's state (ADR-020
+    section 5), or None when no project is open.
+
+    Once two studies are ready they can be pooled, so that comes before
+    the atlas: the atlas is optional, and its labels only matter to DE
+    that has not been run yet."""
+    if not p.project_open:
+        return None
+    if p.n_studies < MIN_STUDIES:
+        return NextAction("add_study", "Add study")
+    if p.missing_data:
+        a = p.missing_data[0]
+        return NextAction("add_data", f"Add data to {a}", a)
+    if p.unconfigured:
+        a = p.unconfigured[0]
+        return NextAction("open_scrna", f"Open {a} in scRNA", a)
+    # Two ready studies can be pooled; the table shows any still behind.
+    if p.n_ready >= MIN_STUDIES:
+        return NextAction("continue_meta", "Continue to Meta-analysis")
+    if p.has_atlas and not p.atlas.annotated:
+        return NextAction("open_atlas", "Open atlas in scRNA", MASTER_ACCESSION)
+    if p.has_atlas and p.atlas.unlabelled:
+        return NextAction("propagate", "Propagate atlas labels", MASTER_ACCESSION)
+    if p.not_analysed:
+        a = p.not_analysed[0]
+        return NextAction("open_de", f"Open {a} in DE", a)
+    return None
+
+
+# -- The atlas's facts, read from its files -----------------------------------
+
+# path -> (mtime_ns, obs column names): a refresh reads only changed files.
+_COLUMN_CACHE: dict[str, tuple[int, tuple[str, ...]]] = {}
+
+
+def _obs_columns(h5ad: Path | None) -> tuple[str, ...]:
+    if h5ad is None:
+        return ()
+    try:
+        mtime = h5ad.stat().st_mtime_ns
+    except OSError:
+        return ()
+    key = str(h5ad)
+    hit = _COLUMN_CACHE.get(key)
+    if hit and hit[0] == mtime:
+        return hit[1]
+    from kosmic.scrna.load.h5ad_meta import read_obs_columns
+    try:
+        cols = tuple(read_obs_columns(h5ad))
+    except Exception:
+        cols = ()
+    _COLUMN_CACHE[key] = (mtime, cols)
+    return cols
+
+
+def read_atlas_facts(project_dir, studies) -> AtlasFacts:
+    """Whether the atlas is annotated, and which of ``studies`` lack its
+    labels. Reads obs column names only, and only from files that changed
+    since the last call; the studies are not read until the atlas is
+    annotated."""
+    from kosmic.scrna.load.h5ad_meta import registered_h5ad
+    project = Path(project_dir)
+    master = project / MASTER_ACCESSION
+    if not master.is_dir():
+        return AtlasFacts()
+    annotated = ATLAS_LABEL_COL in _obs_columns(registered_h5ad(master))
+    if not annotated:
+        return AtlasFacts()
+    unlabelled = tuple(
+        a for a in studies
+        if PROPAGATED_LABEL_COL not in _obs_columns(registered_h5ad(project / a)))
+    return AtlasFacts(annotated=True, unlabelled=unlabelled)
