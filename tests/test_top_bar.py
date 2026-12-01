@@ -89,7 +89,7 @@ bar = win._top_bar
 texts = lambda menu: [a.text() for a in menu.actions() if a.text()]
 assert texts(bar.settings_menu) == ['Plot settings...', 'Dark theme'], texts(bar.settings_menu)
 assert texts(bar.help_menu) == ['Help on this page', 'Offline help browser',
-                                'Start tutorial', 'Output log', 'About KOSMIC'], texts(bar.help_menu)
+                                'Output log', 'About KOSMIC'], texts(bar.help_menu)
 assert texts(bar.project_menu) == ['Open project...', 'New project...',
                                    'All projects...'], texts(bar.project_menu)
 shortcuts = {{a.shortcut().toString() for a in win.actions()}}

@@ -5,7 +5,6 @@
 #   shared/icon_provider.py   - SVG icon loader with LRU cache
 #   shared/widgets/           - CopyableTableWidget + future shared QWidgets
 #   shared/plots/             - interactive pyqtgraph plot widgets
-#   shared/tutorial/          - guided tutorial state machine + overlay + data
 #   shared/run_worker.py      - uniform helper for wiring + starting a BaseWorker
 
 from kosmic.gui.shared.borderless import borderless

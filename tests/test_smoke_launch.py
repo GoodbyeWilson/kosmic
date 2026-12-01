@@ -78,7 +78,7 @@ _SMOKE_SCRIPT = textwrap.dedent(
     # parent via pipes and os._exit skips the usual atexit flush.
     sys.stdout.write('SMOKE_OK\\n')
     sys.stdout.flush()
-    # Force exit: Qt timers from splash/tutorial can keep Python alive
+    # Force exit: Qt timers from the splash can keep Python alive
     # past the final line if we rely on normal shutdown.
     os._exit(0)
     """
