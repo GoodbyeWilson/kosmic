@@ -104,7 +104,7 @@ def test_select_subcluster_annotate_apply_and_close(app, scripted, tmp_path):
     ws.switch_tab(ws.stack.indexOf(tab))
     tab.set_data(a, str(path))
     tab._show_embedding(a, 'leiden')
-    tab._pager.show('clustering')
+    tab._pager.show('subcluster')          # groups are picked here
     app.processEvents()
     w = tab._umap_widget
     # the study's own cells, to click on
@@ -112,12 +112,14 @@ def test_select_subcluster_annotate_apply_and_close(app, scripted, tmp_path):
     two = a.obsm['X_umap'][(a.obs['leiden'] == '2').to_numpy()][0]
 
     _click(tab, one)
-    assert w.selection() == ('leiden', ['1'], 240) and tab._focus_bar.isVisibleTo(tab)
+    assert w.selection() == ('leiden', ['1'], 240)
+    assert tab._focus_sel_label.text().startswith("Selected: leiden 1")
+    assert tab._focus_clear_btn.isVisibleTo(tab)
     _click(tab, two, ctrl=True)
     assert w.selection()[1] == ['1', '2']
     _click(tab, two, ctrl=True)
     _click(tab, (30, 30))                                      # empty space
-    assert w.selection() is None and not tab._focus_bar.isVisibleTo(tab)
+    assert w.selection() is None and not tab._focus_clear_btn.isVisibleTo(tab)
     _click(tab, one)
 
     tab.focus_resolution_spin.setValue(0.3)
@@ -127,7 +129,8 @@ def test_select_subcluster_annotate_apply_and_close(app, scripted, tmp_path):
     assert isinstance(ws.annotate_tab._source, SubsetSource) and w._adata is focus.adata
     assert tab._step_bar.current() == 'subcluster'
     assert not tab._step_bar.is_enabled('pca') and not tab._step_bar.is_enabled('clustering')
-    assert tab._focus_apply_btn.isVisibleTo(tab) and not tab._focus_go_btn.isVisibleTo(tab)
+    assert tab._focus_apply_btn.isVisibleTo(tab) and not tab._focus_clear_btn.isVisibleTo(tab)
+    assert tab._focus_sel_label.text().startswith("Open: leiden 1")
 
     ws.annotate_tab._apply_cluster_reannotation(0, 'Fib_state')     # name subcluster 0
     named = focus.adata.obs_names[(focus.adata.obs['cell_type'] == 'Fib_state').to_numpy()]
@@ -193,8 +196,12 @@ def test_legend_selects_groups_like_the_plot(app, scripted, tmp_path):
     ws.switch_tab(ws.stack.indexOf(tab))
     tab.set_data(a, str(path))
     tab._show_embedding(a, 'leiden')
+    tab._pager.show('clustering')
     app.processEvents()
     w = tab._umap_widget
+    assert not _legend_rows(w)     # on Clustering the legend does not select
+    tab._pager.show('subcluster')
+    app.processEvents()
 
     _press(_legend_rows(w)['1'])
     assert w.selection() == ('leiden', ['1'], 240)

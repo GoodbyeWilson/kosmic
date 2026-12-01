@@ -227,26 +227,27 @@ neighbour graph, UMAP and Leiden clusters, because the genes and
 components chosen over every cell are the ones that separate the major
 cell types, not the states within one of them.
 
-1. Colour the UMAP by the column that defines the population, usually
-   `leiden` or `cell_type`, and click a cell of it, or its row in the
-   legend. The other groups turn grey, the selected rows in the legend
-   turn bold, and a bar above the plot names the selection and its cell
-   count. Ctrl-click adds or removes groups of the same column, so two
-   clusters of one cell type can be subclustered together. Clicking
-   empty space clears the selection. The legend is the easier way to
-   pick a small cluster, or one that overlaps others on the plot; with
-   many clusters it scrolls.
-2. Check the settings on the **Subcluster** screen. They start from how
-   the study itself was embedded and clustered: HVG count, Harmony and
-   its batch key, PCs, neighbours and resolution. Click **Subcluster** in
-   the bar above the plot.
-3. The plot and the Annotate screen now show only the population,
-   and the bar reads *All cells › …*. PCA and Clustering are greyed out
-   in the stage bar, because they act on the whole study. Name the subclusters as you would
-   name clusters: from the top differential genes, by hand, or with any
-   of the annotation methods. **Re-run** with only a new resolution keeps
-   the population's UMAP and the labels given so far; changing any other
-   setting subclusters it afresh.
+1. On the **Subcluster** screen, colour the UMAP by the column that
+   defines the population, usually `leiden` or `cell_type`, and click a
+   cell of it, or its row in the legend. The other groups turn grey, the
+   selected rows in the legend turn bold, and the top of the settings
+   says what is selected and how many cells. Ctrl-click adds or removes
+   groups of the same column, so two clusters of one cell type can be
+   subclustered together; **Clear**, or clicking empty space, clears the
+   selection. The legend is the easier way to pick a small cluster, or
+   one that overlaps others on the plot; with many clusters it scrolls.
+   Groups are picked only on this screen.
+2. Check the settings. They start from how the study itself was
+   embedded and clustered: HVG count, Harmony and its batch key, PCs,
+   neighbours and resolution. Click **Subcluster selection**.
+3. The plot and the Annotate screen now show only the population, and
+   the top of the settings names it. PCA and Clustering are greyed out
+   in the stage bar, because they act on the whole study. Name the
+   subclusters as you would name clusters: from the top differential
+   genes, by hand, or with any of the annotation methods. **Re-run with
+   these settings** with only a new resolution keeps the population's
+   UMAP and the labels given so far; changing any other setting
+   subclusters it afresh.
 4. **Apply** writes the result onto the study and saves it. **Discard**
    closes the population and leaves the study as it was. Switching study
    or closing KOSMIC with a population open asks which.

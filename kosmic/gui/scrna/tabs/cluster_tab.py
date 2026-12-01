@@ -23,7 +23,7 @@ from kosmic.gui.shared.theme import get_color, style_pg_plot, NoScrollComboBox, 
 from kosmic.gui.shared.plots import InteractivePlot
 from kosmic.gui.shared.widgets import (
     BaseWorker, SidebarPage, SecondaryLabel, SectionHeader, PrimaryButton,
-    SecondaryButton, StagePager, emphasise, settings_panel, stage_screen,
+    SecondaryButton, StagePager, StatusLabel, emphasise, settings_panel, stage_screen,
 )
 from kosmic.paths import processed_data_dir, processed_h5ad_path
 from kosmic.gui.shared import borderless, dialogs, run_worker
@@ -1858,15 +1858,15 @@ class ClusterTab(SidebarPage):
         focus_layout.setSpacing(8)
 
         focus_hint = SecondaryLabel(
-            "Click a cluster or cell type on the UMAP or in its legend to "
-            "select it; Ctrl-click adds groups of the same column. The selection gets "
-            "its own genes, PCA, graph, UMAP and clusters, and is annotated "
-            "on its own. The study is not changed until you apply the "
-            "result.")
+            "Click a cluster or cell type on the UMAP or in its legend; "
+            "Ctrl-click adds more of the same column. The selection gets its "
+            "own genes, PCA, graph, UMAP and clusters, and is annotated on "
+            "its own. The study is not changed until you apply the result.")
         focus_hint.setWordWrap(True)
         focus_layout.addWidget(focus_hint)
 
-        self._focus_sel_label = SecondaryLabel("No selection")
+        # What is selected, or the population open (and its subclusters).
+        self._focus_sel_label = StatusLabel("Nothing selected yet.")
         self._focus_sel_label.setWordWrap(True)
         focus_layout.addWidget(self._focus_sel_label)
 
@@ -1968,20 +1968,8 @@ class ClusterTab(SidebarPage):
         self._umap_widget.tsne_computed.connect(self._on_tsne_ready)
         self._umap_widget.selection_changed.connect(self._update_focus_bar)
 
-        # Focus bar: the selected groups, then the open focus (ADR-008)
-        self._focus_bar = QFrame()
-        self._focus_bar.setObjectName("info_panel")
-        focus_bar_layout = QHBoxLayout(self._focus_bar)
-        focus_bar_layout.setContentsMargins(12, 6, 12, 6)
-        focus_bar_layout.setSpacing(8)
-        self._focus_bar_label = QLabel("")
-        self._focus_bar_label.setWordWrap(True)
-        focus_bar_layout.addWidget(self._focus_bar_label, 1)
-        self._focus_go_btn = PrimaryButton("Subcluster")
-        self._focus_go_btn.setToolTip(
-            "Subcluster the selection with the settings under Subcluster\n"
-            "in the sidebar (taken from how this study was clustered).")
-        self._focus_go_btn.clicked.connect(self._run_focus)
+        # The Subcluster panel's buttons (ADR-008): Clear the selection;
+        # with a population open, Discard or Apply it.
         self._focus_clear_btn = SecondaryButton("Clear")
         self._focus_clear_btn.clicked.connect(self._umap_widget.clear_selection)
         self._focus_apply_btn = PrimaryButton("Apply")
@@ -1993,11 +1981,6 @@ class ClusterTab(SidebarPage):
         self._focus_discard_btn.setToolTip(
             "Close the population without changing the study.")
         self._focus_discard_btn.clicked.connect(self._discard_focus)
-        for btn in (self._focus_go_btn, self._focus_clear_btn,
-                    self._focus_apply_btn, self._focus_discard_btn):
-            focus_bar_layout.addWidget(btn)
-        self._focus_bar.setVisible(False)
-        umap_container_layout.addWidget(self._focus_bar)
 
         # Visualization toolbar sits above the plot
         umap_container_layout.addWidget(self._umap_widget.build_toolbar())
@@ -2048,6 +2031,9 @@ class ClusterTab(SidebarPage):
         for key, btn in (('pca', self.run_pca_btn), ('clustering', self.run_cluster_btn),
                          ('annotate', self._annot_go), ('subcluster', self.focus_run_btn)):
             self._pager.add_action(key, btn, primary=True)
+        self._pager.add_action('subcluster', self._focus_clear_btn, primary=False)
+        self._pager.add_action('subcluster', self._focus_discard_btn, primary=False)
+        self._pager.add_action('subcluster', self._focus_apply_btn, primary=True)
         # Your own relabels: Undo and Save beside Annotate. Continue waits
         # until they are saved.
         self._pager.add_action('annotate', a.undo_annot_btn, primary=False)
@@ -2091,7 +2077,7 @@ class ClusterTab(SidebarPage):
         self._focus_source = None
         self._focus_requested = {}
         self._focus_target = None
-        self._umap_widget.set_selectable(True)
+        self._sync_selectable()
         for key in ('pca', 'clustering'):
             self._step_bar.set_enabled(key, True)
         # Reset UI
@@ -2220,8 +2206,15 @@ class ClusterTab(SidebarPage):
         btn = self._annot_methods[self.annotate_tab.method_combo.currentIndex()]
         self._annot_go.setEnabled(btn.isEnabled())
 
+    def _sync_selectable(self) -> None:
+        """Groups are picked on the UMAP only on the Subcluster screen, and
+        not while a population is open."""
+        self._umap_widget.set_selectable(
+            self._pager.current == 'subcluster' and self._focus is None)
+
     def _on_stage_shown(self, key: str) -> None:
         """Clustering and Subcluster share the UMAP: it moves to the one shown."""
+        self._sync_selectable()
         if key in self._umap_slots and self._umap_container.parent() is not None:
             slot = self._umap_slots[key]
             if slot.indexOf(self._umap_container) < 0:
@@ -3094,7 +3087,7 @@ class ClusterTab(SidebarPage):
         self._focus_source = SubsetSource(focus.adata)
         self.annotate_tab.set_source(self._focus_source)
         self._pager.want(self.annotate_tab.save_annot_btn, False)
-        self._umap_widget.set_selectable(False)
+        self._sync_selectable()
         # The population is subclustered and annotated on its own; the
         # study's PCA and clustering wait until the focus closes.
         for key in ('pca', 'clustering'):
@@ -3108,7 +3101,7 @@ class ClusterTab(SidebarPage):
         self._focus_requested = {}
         self.annotate_tab.set_source(None)
         self._pager.want(self.annotate_tab.save_annot_btn, True)
-        self._umap_widget.set_selectable(True)
+        self._sync_selectable()
         for key in ('pca', 'clustering'):
             self._step_bar.set_enabled(key, True)
         if self.adata is not None:
@@ -3257,38 +3250,34 @@ class ClusterTab(SidebarPage):
         return True
 
     def _update_focus_bar(self):
-        """Show the selection, a subclustering in progress, or the open focus."""
+        """The Subcluster panel: the selection, a subclustering in progress,
+        or the open population, and the buttons that go with each."""
         running, saving = self._focus_running, self._saving
         focus = self._focus
         selection = self._umap_widget.selection() if focus is None else None
-        if focus is not None:
+        if running:
+            text, state = self._focus_running_text, 'info'
+        elif focus is not None:
             n_sub = focus.adata.obs['leiden'].nunique()
-            text = (f"All cells  ›  {focus.column} {', '.join(focus.groups)}"
-                    f"  ·  {focus.adata.n_obs:,} cells  ·  "
-                    f"{n_sub} subclusters")
-            summary = [f"{focus.column} {', '.join(focus.groups)}",
-                       f"{n_sub} subclusters · resolution "
-                       f"{focus.settings.get('resolution', 0):g}"]
+            text = (f"Open: {focus.column} {', '.join(focus.groups)}, "
+                    f"{focus.adata.n_obs:,} cells in {n_sub} subclusters. "
+                    "Name them on Annotate, then Apply.")
+            state = 'success'
         elif selection is not None:
             column, groups, n = selection
-            text = f"Selected {column} {', '.join(groups)}  ·  {n:,} cells"
-            summary = [f"Selected: {column} {', '.join(groups)}", f"{n:,} cells"]
+            text, state = f"Selected: {column} {', '.join(groups)}, {n:,} cells.", 'info'
         else:
-            text = ""
-            summary = ["Click a group on the UMAP"]
-        if running:
-            text = self._focus_running_text
-        self._focus_bar_label.setText(text)
-        self._focus_bar.setVisible(bool(text))
-        self._focus_go_btn.setVisible(focus is None)
-        self._focus_clear_btn.setVisible(focus is None)
-        self._focus_apply_btn.setVisible(focus is not None)
-        self._focus_discard_btn.setVisible(focus is not None)
-        for btn in (self._focus_go_btn, self._focus_clear_btn,
-                    self._focus_apply_btn, self._focus_discard_btn):
+            text, state = "Nothing selected yet.", 'info'
+        self._focus_sel_label.setText(text)
+        self._focus_sel_label.set_state(state)
+        self._pager.want(self._focus_clear_btn, focus is None and selection is not None)
+        self._pager.want(self._focus_apply_btn, focus is not None)
+        self._pager.want(self._focus_discard_btn, focus is not None)
+        for btn in (self._focus_clear_btn, self._focus_apply_btn, self._focus_discard_btn):
             btn.setEnabled(not running and not saving)
-        self._focus_sel_label.setText(summary[0])
-        self.focus_run_btn.setText("Re-run" if focus is not None
+        # One blue button: Subcluster until a population is open, then Apply.
+        emphasise(self.focus_run_btn, focus is None)
+        self.focus_run_btn.setText("Re-run with these settings" if focus is not None
                                    else "Subcluster selection")
         self.focus_run_btn.setEnabled(
             not running and not saving
