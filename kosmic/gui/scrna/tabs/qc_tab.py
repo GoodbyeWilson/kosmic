@@ -1112,7 +1112,6 @@ class QCTab(SidebarPage):
         self.doublet_status.set_state('info')
         self.norm_status.setText("")
         self.norm_status.set_state('info')
-        self._accordion.collapse_all()
         self.apply_qc_btn.setEnabled(False)
         self.run_scrublet_btn.setEnabled(False)
         self.filter_doublets_btn.setEnabled(False)
