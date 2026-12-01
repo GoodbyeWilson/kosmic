@@ -97,7 +97,8 @@ class _GeneOverlapWorker(BaseWorker):
     stays cheap even where the matrices run to tens of gigabytes. Runs off
     the GUI thread anyway because it touches every study's file. Only the
     independent studies are passed in: the atlas and the subsets are made
-    from them, so they would not change the intersection.
+    from them, so they would not change the intersection, and counting them
+    as studies overstated the count ("across 6 studies" for five).
     """
 
     def __init__(self, project_dir, accessions, parent=None):
