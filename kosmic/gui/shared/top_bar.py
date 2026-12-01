@@ -1,10 +1,11 @@
-# Top bar of the main window: logo (opens Home), the workspaces as tabs
-# across the top, and on the right the project menu, settings and help.
+# Top bar of the main window: logo (opens Home), the project menu (the open
+# project's name: open, create or switch project), the workspaces as tabs,
+# and on the right settings and help.
 from __future__ import annotations
 
 from PyQt6.QtCore import Qt, QPointF, QRectF, QSize, pyqtSignal
 from PyQt6.QtGui import QPainter, QPen, QColor, QFont, QFontMetrics, QCursor
-from PyQt6.QtWidgets import QWidget, QHBoxLayout, QToolButton, QMenu
+from PyQt6.QtWidgets import QFrame, QWidget, QHBoxLayout, QToolButton, QMenu
 
 from kosmic.gui.shared.theme import get_color
 from kosmic.gui.shared.icon_provider import make_icon, render_svg_to_painter
@@ -237,6 +238,7 @@ class TopBar(QWidget):
 
     HEIGHT = 52
     _PROJECT_NAME_WIDTH = 220   # longer names are elided; the tooltip has the path
+    _GAP = 10                   # around the project menu and its divider
 
     def __init__(self):
         super().__init__()
@@ -248,15 +250,7 @@ class TopBar(QWidget):
         self._logo = _Logo()
         self._logo.clicked.connect(self.home_clicked.emit)
         lay.addWidget(self._logo)
-        lay.addSpacing(20)
-
-        self._tabs: dict[str, _Tab] = {}
-        for mode, icon, label in self._MODE_ITEMS:
-            tab = _Tab(icon, label)
-            tab.clicked.connect(lambda m=mode: self._select(m))
-            self._tabs[mode] = tab
-            lay.addWidget(tab)
-        lay.addStretch()
+        lay.addSpacing(self._GAP)
 
         self.project_menu = QMenu(self)
         self._project_btn = self._menu_button("folder", "No project open",
@@ -266,7 +260,20 @@ class TopBar(QWidget):
         self._project_btn.setToolButtonStyle(
             Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         lay.addWidget(self._project_btn)
-        lay.addSpacing(6)
+        lay.addSpacing(self._GAP)
+        self._divider = QFrame()
+        self._divider.setProperty("role", "top_bar_divider")
+        self._divider.setFixedSize(1, 22)
+        lay.addWidget(self._divider)
+        lay.addSpacing(self._GAP)
+
+        self._tabs: dict[str, _Tab] = {}
+        for mode, icon, label in self._MODE_ITEMS:
+            tab = _Tab(icon, label)
+            tab.clicked.connect(lambda m=mode: self._select(m))
+            self._tabs[mode] = tab
+            lay.addWidget(tab)
+        lay.addStretch()
 
         self.settings_menu = QMenu(self)
         self._settings_btn = self._menu_button("settings", "", self.settings_menu)
@@ -339,13 +346,13 @@ class TopBar(QWidget):
         """Labelled tabs when they all fit, icons only when they do not."""
         lay = self.layout()
         m = lay.contentsMargins()
-        fixed = (m.left() + m.right() + self._logo.width() + 20 + 6
+        fixed = (m.left() + m.right() + self._logo.width() + 3 * self._GAP + 1
                  + self._project_btn.sizeHint().width()
                  + self._settings_btn.sizeHint().width()
                  + self._help_btn.sizeHint().width()
                  + sum(_WindowButton.WIDTH for b in self._window_buttons
                        if not b.isHidden()) + 8
-                 + lay.spacing() * (len(self._tabs) + 4))
+                 + lay.spacing() * (len(self._tabs) + 9))
         need = fixed + sum(t.full_width for t in self._tabs.values())
         compact = need > self.width()
         for tab in self._tabs.values():

@@ -703,6 +703,35 @@ def get_stylesheet() -> str:
         padding: 2px 8px;
     }}
 
+    /* === Menus ============================================ */
+
+    /* Every pop-up menu (the project menu, settings, help, row "..."
+       menus): a raised panel with a clear border, roomy items, a visible
+       highlight, and dim headings (disabled items) and shortcuts. */
+    QMenu {{
+        background-color: {c['bg_card']};
+        color: {c['fg_primary']};
+        border: 1px solid {c['button_border']};
+        border-radius: {T.RADIUS_MD}px;
+        padding: {T.SPACE_XS}px;
+    }}
+    QMenu::item {{
+        padding: 6px 28px 6px 12px;
+        border-radius: {T.RADIUS_SM}px;
+        background: transparent;
+    }}
+    QMenu::item:selected {{
+        background-color: {c['bg_active']};
+    }}
+    QMenu::item:disabled {{
+        color: {c['fg_tertiary']};
+    }}
+    QMenu::separator {{
+        height: 1px;
+        background: {c['border']};
+        margin: {T.SPACE_XS}px {T.SPACE_SM}px;
+    }}
+
     /* === Tooltips ========================================= */
 
     QToolTip {{
@@ -1076,6 +1105,9 @@ def get_stylesheet() -> str:
     }}
     QToolButton[role="top_bar"]::menu-indicator {{
         image: none;
+    }}
+    QFrame[role="top_bar_divider"] {{
+        background-color: {c['border']};
     }}
     /* The project menu looks like a button: outlined, with room for the
        down arrow the button draws. */

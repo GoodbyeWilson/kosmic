@@ -50,8 +50,13 @@ def test_the_project_button_names_the_project(bar):
     bar.set_project_name('x' * 200, 'D:/projects/' + 'x' * 200)
     assert bar._project_btn.text().endswith('…')
     assert bar._project_btn.toolTip().startswith('D:/projects/')
-    # It looks like a menu button: outlined, with a down arrow.
+    # It looks like a menu button: outlined, with a down arrow, and sits
+    # after the logo, before the workspace tabs.
     assert bar._project_btn.property('project_menu') is True
+    bar.show()
+    bar.resize(2000, bar.HEIGHT)
+    assert (bar._logo.geometry().right() < bar._project_btn.geometry().left()
+            < bar._tabs['project'].geometry().left())
 
 
 def test_the_tabs_drop_their_labels_when_the_window_is_narrow(bar):
@@ -96,8 +101,17 @@ win.set_project_directory(str(first))
 win.set_project_directory(str(second))
 assert bar._project_btn.text() == 'Second project'
 win._fill_project_menu()
-assert texts(bar.project_menu) == ['Recent projects', 'First project',
+assert texts(bar.project_menu) == ['Recent', 'First project',
                                    'Open project...', 'New project...'], texts(bar.project_menu)
+# Folders that are gone are left out; a name used twice shows its parent.
+other = tmp / 'elsewhere' / 'First project'
+other.mkdir(parents=True)
+recents = [str(other), str(second), str(tmp / 'gone'), str(first)]
+win.settings.setValue('kosmic/recent_projects', recents)
+win._fill_project_menu()
+assert texts(bar.project_menu) == [
+    'Recent', f'First project  ({{other.parent}})', f'First project  ({{tmp}})',
+    'Open project...', 'New project...'], texts(bar.project_menu)
 
 dark = win._is_dark
 win._dark_theme_action.trigger()
@@ -160,7 +174,7 @@ def test_the_bars_empty_space_is_the_title_bar(app):
     frame._window, frame._title_bar = win, bar   # the hit test needs no Windows calls
     at = lambda w, x, y: w.mapToGlobal(QPoint(x, y))  # noqa: E731
     gap = (bar._tabs['figures'].geometry().right()
-           + bar._project_btn.geometry().left()) // 2   # between the tabs and the menus
+           + bar._settings_btn.geometry().left()) // 2  # between the tabs and the menus
     assert frame.hit_test(at(bar, gap, bar.height() // 2)) == window_frame._HTCAPTION
     assert frame.hit_test(at(bar._tabs['de'], 5, 5)) == window_frame._HTCLIENT
     assert frame.hit_test(at(bar._logo, 5, 5)) == window_frame._HTCLIENT

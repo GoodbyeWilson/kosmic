@@ -99,6 +99,11 @@ PAGE_HOME = 5
 PAGE_COMPARISON = 6
 
 
+def _same_path(a, b) -> bool:
+    """Two paths naming the same folder (case and slashes aside)."""
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
 # Our main app. All other files moved out of here to clean up
 class AppWindow(QMainWindow):
     """Main application window: top bar of workspaces over the stacked workspaces."""
@@ -358,20 +363,36 @@ class AppWindow(QMainWindow):
 
         self.addAction(action("Exit", self.close, "Ctrl+Q"))
 
+    _MENU_RECENTS = 5
+
     def _fill_project_menu(self):
-        """Recent projects, then Open and New."""
+        """Recent projects, then Open and New. Only folders that still exist,
+        not the open project, at most five; a name shared by two folders
+        gets its parent folder so they can be told apart."""
         menu = self._top_bar.project_menu
         menu.clear()
-        current = str(self.current_project_dir) if self.current_project_dir else None
-        recents = [p for p in self._load_recent_projects() if p != current]
+        current = self.current_project_dir
+        recents = []
+        for raw in self._load_recent_projects():
+            path = Path(raw)
+            if not path.is_dir() or (current is not None and _same_path(path, current)):
+                continue
+            if any(_same_path(path, p) for p in recents):
+                continue
+            recents.append(path)
+        recents = recents[: self._MENU_RECENTS]
         if recents:
-            header = menu.addAction("Recent projects")
+            header = menu.addAction("Recent")
             header.setEnabled(False)
+            names = [p.name for p in recents]
             for path in recents:
-                act = menu.addAction(Path(path).name)
-                act.setToolTip(path)
+                label = path.name
+                if names.count(label) > 1:
+                    label = f"{label}  ({path.parent})"
+                act = menu.addAction(label)
+                act.setToolTip(str(path))
                 act.triggered.connect(
-                    lambda _=False, p=path: self._on_project_open_requested(p))
+                    lambda _=False, p=str(path): self._on_project_open_requested(p))
             menu.addSeparator()
         menu.addAction(self._open_project_action)
         menu.addAction(self._new_project_action)
