@@ -27,7 +27,7 @@ total counts, or mitochondrial % — with the current thresholds drawn as
 lines you can drag. **Log** switches the x-axis to log scale, which is
 where count data reads properly.
 
-![Quality Control: the four stage cards on the left and the genes-per-cell histogram with draggable threshold lines](img/qc.png)
+![Quality Control: the stage bar across the top and the genes-per-cell histogram with draggable threshold lines, the filter settings beside it](img/qc.png)
 
 ## Filter
 

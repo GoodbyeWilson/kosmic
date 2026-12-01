@@ -104,7 +104,7 @@ def test_select_subcluster_annotate_apply_and_close(app, scripted, tmp_path):
     ws.switch_tab(ws.stack.indexOf(tab))
     tab.set_data(a, str(path))
     tab._show_embedding(a, 'leiden')
-    tab._right_tabs.setCurrentIndex(1)
+    tab._pager.show('clustering')
     app.processEvents()
     w = tab._umap_widget
     # the study's own cells, to click on
@@ -125,7 +125,8 @@ def test_select_subcluster_annotate_apply_and_close(app, scripted, tmp_path):
     focus = tab._focus
     assert focus is not None and focus.groups == ['1'] and focus.adata.n_obs == 240
     assert isinstance(ws.annotate_tab._source, SubsetSource) and w._adata is focus.adata
-    assert not tab._pca_card.isEnabled() and not tab._cluster_card.isEnabled()
+    assert tab._step_bar.current() == 'subcluster'
+    assert not tab._step_bar.is_enabled('pca') and not tab._step_bar.is_enabled('clustering')
     assert tab._focus_apply_btn.isVisibleTo(tab) and not tab._focus_go_btn.isVisibleTo(tab)
 
     ws.annotate_tab._apply_cluster_reannotation(0, 'Fib_state')     # name subcluster 0
@@ -137,7 +138,7 @@ def test_select_subcluster_annotate_apply_and_close(app, scripted, tmp_path):
 
     assert tab._apply_focus(wait=True)
     assert tab._focus is None and isinstance(ws.annotate_tab._source, WorkspaceSource)
-    assert tab._pca_card.isEnabled()
+    assert tab._step_bar.is_enabled('pca') and tab._step_bar.is_enabled('clustering')
     saved = ad.read_h5ad(path)
     assert set(saved.obs.loc[saved.obs['leiden'] == '1', 'leiden_sub'].astype(str)) == {
         f'1.{c}' for c in focus.adata.obs['leiden'].cat.categories}

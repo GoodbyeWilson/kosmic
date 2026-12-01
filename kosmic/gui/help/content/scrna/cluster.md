@@ -1,14 +1,20 @@
 # Cluster
 
-Turns a normalised matrix into cell types, in three stages the sidebar
-shows as cards: **PCA**, **Clustering**, **Annotate**. A fourth card,
-**Subcluster**, refines the labels of one population at a time. The
-UMAP fills the screen; the *Elbow Plot* tab sits beside it, and a strip
-of resolution thumbnails runs underneath. Each card says what it did
-once it has run; the study's methods record is in its **Details** on the
-Overview, under **Methods**.
+Turns a normalised matrix into cell types, in three stages chosen from
+the bar across the top: **PCA**, **Clustering**, **Annotate**. A fourth,
+**Subcluster** (optional), refines the labels of one population at a
+time. Each stage has its own screen, built around what you decide from,
+with its settings beside it: PCA shows the elbow plot; Clustering shows
+the UMAP with a strip of resolution thumbnails underneath; Annotate
+shows the cluster table; Subcluster shows the UMAP again. The stage's
+action is in the bar at the foot (**Run PCA**, **Run clustering**,
+**Annotate with CellTypist**, **Subcluster selection**); it is blue
+while the stage still needs doing. When you arrive, the next stage to do
+is shown; after a stage runs it stays on screen so you can look at the
+result, and **Next** takes you on. The study's methods record is in its
+**Details** on the Overview, under **Methods**.
 
-![Cluster: PCA, Clustering and Annotate cards; the UMAP coloured by cell type; Elbow Plot and Annotate tabs above it](img/cluster.png)
+![Cluster: the stage bar across the top; the UMAP coloured by cell type with the clustering settings beside it](img/cluster.png)
 
 ## PCA
 
@@ -34,7 +40,7 @@ Two options that matter more than they look:
   dataset costs more memory than everything else together. HVG
   selection has already removed most of what scaling would help with.
 
-**Run PCA**, then look at the **Elbow Plot**. KOSMIC marks the elbow —
+**Run PCA**, then look at the elbow plot beside the settings. KOSMIC marks the elbow —
 the knee of the variance curve on a log scale, which is where the decay
 slows rather than the corner of the first few PCs' steep drop — with a
 floor of 10, and puts it in *PCs to use*; you can change it. On the DCM
@@ -221,13 +227,13 @@ cell types, not the states within one of them.
    empty space clears the selection. The legend is the easier way to
    pick a small cluster, or one that overlaps others on the plot; with
    many clusters it scrolls.
-2. Check the settings in the **Subcluster** card. They start from how
+2. Check the settings on the **Subcluster** screen. They start from how
    the study itself was embedded and clustered: HVG count, Harmony and
    its batch key, PCs, neighbours and resolution. Click **Subcluster** in
-   the bar.
-3. The plot and the Annotate controls now show only the population,
-   and the bar reads *All cells › …*. PCA and Clustering are greyed out,
-   because they act on the whole study. Name the subclusters as you would
+   the bar above the plot.
+3. The plot and the Annotate screen now show only the population,
+   and the bar reads *All cells › …*. PCA and Clustering are greyed out
+   in the stage bar, because they act on the whole study. Name the subclusters as you would
    name clusters: from the top differential genes, by hand, or with any
    of the annotation methods. **Re-run** with only a new resolution keeps
    the population's UMAP and the labels given so far; changing any other

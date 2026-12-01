@@ -24,7 +24,7 @@ Eight steps, in the order you meet them:
 Steps are gated: each needs the one before it, and the STATUS panel in
 the explorer says what is missing.
 
-![The scRNA workspace: eight steps in the explorer, the step's analysis summary cards on the left, and the main view — here the UMAP after clustering and annotation](img/cluster.png)
+![The scRNA workspace: the steps on the left, and the step's screen — here Cluster, with the UMAP after clustering and annotation](img/cluster.png)
 
 ## What order the data goes through
 
