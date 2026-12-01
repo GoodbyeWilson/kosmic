@@ -1,15 +1,17 @@
 # Quality Control
 
-Four numbered stages down the side panel, in the standard order:
-**Filter cells**, remove **Ambient RNA** with SoupX (optional), **Find
-doublets** (optional), then **Normalise**. Both optional stages work on
-raw counts, so they come before normalising. Each stage's row says what
-it will run with (or, once run, what it did) and has its own buttons:
-**Run**, which is blue on the next stage to do; **Settings…**, which
-opens the stage's settings in a box beside the page so the histogram
-stays in view; and **Skip** on the optional stages. Find doublets runs
-in two steps: **Find doublets** scores the cells, then **Remove
-doublets**. The header counts the stages done.
+Four stages in the standard order, chosen from the bar across the top:
+**Filter cells**, **Ambient RNA** with SoupX (optional), **Doublets**
+(optional), then **Normalise**. Both optional stages work on raw counts,
+so they come before normalising. Each stage has its own screen, built
+around what you decide from: Filter shows the histogram with the
+thresholds beside it and a live count of the cells they would remove;
+Doublets shows each cell's doublet score. The stage's action is in the
+bar at the foot and says what it does (**Remove 2,121 cells**,
+**Remove 35 doublets**); it is blue while the stage still needs doing.
+Optional stages have **Skip**. When you arrive, the next stage to do is
+shown, and a note above the histogram says what the data already is
+(normalised; the fewest genes and highest mitochondrial share present).
 
 SoupX is locked once the data is normalised: its corrected counts would
 replace the normalised values. To run it then, restore the imported data

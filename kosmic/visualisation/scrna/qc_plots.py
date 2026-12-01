@@ -317,32 +317,3 @@ def create_cell_filtering_plot(
             h=min(1.8, box_h + 0.3 * max(0, len(lines) - 2)))
     fig.tight_layout(pad=0.5)
     return fig
-
-
-def create_scrublet_histogram(
-    doublet_scores: np.ndarray,
-    threshold: Optional[float],
-    dark_mode: bool = True,
-):
-    """Histogram of Scrublet doublet scores, with the threshold line when
-    there is a single one (per-sample runs have one threshold each).
-
-    Returns
-    -------
-    matplotlib.figure.Figure
-    """
-    fig, ax = plt.subplots(figsize=(4.5, 3.0))
-    _apply_theme(fig, [ax], dark_mode)
-
-    color = "#4fc1ff" if dark_mode else "#1976d2"
-    ax.hist(doublet_scores, bins=50, color=color, alpha=0.7, edgecolor="none")
-    if threshold is not None:
-        ax.axvline(threshold, color="#ff4444", linestyle="--", linewidth=1.5,
-                   label=f"Threshold: {threshold:.3f}")
-        ax.legend(fontsize=8, framealpha=0.6)
-    ax.set_xlabel("Doublet score", fontsize=9)
-    ax.set_ylabel("Count", fontsize=9)
-    ax.set_title("Scrublet Doublet Scores", fontsize=10)
-
-    fig.tight_layout(pad=1.0)
-    return fig

@@ -3,22 +3,22 @@
 # Each tab has controls on the left and an inline plot on the right.
 
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QDialog, QDialogButtonBox,
+    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QFrame, QScrollArea, QStackedWidget,
     QLabel, QPushButton, QButtonGroup,
     QCheckBox,
     QSizePolicy,
 )
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QPixmap
 from pathlib import Path
 import numpy as np
 import pyqtgraph as pg
 
 from kosmic.gui.shared.theme import get_color, NoScrollComboBox, NoScrollSpinBox, NoScrollDoubleSpinBox
 from kosmic.gui.shared.widgets import (
-    BaseWorker, SecondaryLabel, SecondaryButton, SidebarPage,
-    StageSummaryCard, StatusLabel,
+    BaseWorker, CaptionLabel, PrimaryButton, SecondaryLabel, SecondaryButton,
+    SidebarPage, StatusLabel, StepBar,
 )
+from kosmic.gui.shared import tokens as T
 from kosmic.gui.shared import borderless, dialogs, run_worker
 from kosmic.reference.contamination import builtin_panels
 from kosmic.scrna.load.h5ad_meta import save_h5ad
@@ -45,6 +45,7 @@ class _QCHistogramWidget(QWidget):
     """
 
     threshold_changed = pyqtSignal(str, str, float)  # metric, "min"/"max", value
+    preview_changed = pyqtSignal(int, int, str)       # cells kept, in all, by threshold
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -340,6 +341,52 @@ class _QCHistogramWidget(QWidget):
             parts.append(f"{n_excl:,} excluded cells not shown; the same "
                          "thresholds apply to them")
         self._info_label.setText("    ".join(parts))
+        self.preview_changed.emit(n_pass, n_total, " · ".join(per_metric))
+
+
+class _DoubletScoreHistogram(QWidget):
+    """Each cell's doublet score as a histogram, drawn like the Filter
+    histogram, with the cut when there is one (a per-sample run has one
+    cut per sample, so none is drawn)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        layout = borderless(QVBoxLayout, self)
+        from kosmic.gui.shared.plots import InteractivePlot
+        self._plot = InteractivePlot(
+            title='Doublet scores', left_label='Cells',
+            unavailable_message="Find doublets to see each cell's doublet score.")
+        self._plot.setMouseEnabled(x=True, y=False)
+        self._plot.getPlotItem().hideButtons()
+        # Scores are 0-1: no 'x0.001' rescaling of the axis.
+        self._plot.getPlotItem().getAxis('bottom').enableAutoSIPrefix(False)
+        layout.addWidget(self._plot, 1)
+
+    def set_scores(self, scores, threshold=None) -> None:
+        self._plot.clear_plot_items()
+        scores = np.asarray(scores, dtype=float)
+        scores = scores[np.isfinite(scores)]
+        if not scores.size:
+            self._plot.show_unavailable_message()
+            return
+        self._plot.hide_unavailable_message()
+        hist_y, edges = np.histogram(scores, bins=50)
+        widths = np.diff(edges)
+        self._plot.addItem(pg.BarGraphItem(
+            x=edges[:-1] + widths / 2, height=hist_y, width=widths * 0.9,
+            brush=pg.mkBrush(get_color('accent_primary') + 'cc'),
+            pen=pg.mkPen(get_color('accent_primary'), width=0.5)))
+        self._plot.setLabel('bottom', 'Doublet score')
+        if threshold is not None:
+            self._plot.addItem(pg.InfiniteLine(
+                pos=float(threshold), angle=90, movable=False,
+                pen=pg.mkPen('#e74c3c', style=Qt.PenStyle.DashLine, width=2),
+                label='cut', labelOpts={'position': 0.95, 'color': '#e74c3c'}))
+        self._plot.setYRange(0, hist_y.max() * 1.1, padding=0)
+
+    def clear(self) -> None:
+        self._plot.clear_plot_items()
+        self._plot.show_unavailable_message()
 
 
 # ---------------------------------------------------------------------------
@@ -595,46 +642,6 @@ class QCMetricsWorker(BaseWorker):
         return self.adata
 
 
-class ScrubletPlotWorker(BaseWorker):
-    """
-    Worker for generating Scrublet histogram off the main thread.
-
-    Always emits 'finished_ok' with bytes (empty on failure) -- the caller
-    interprets empty bytes as 'no plot available'.
-    """
-
-    def __init__(self, doublet_scores, threshold, dark_mode=True):
-        super().__init__()
-        self.doublet_scores = doublet_scores
-        self.threshold = threshold
-        self.dark_mode = dark_mode
-
-    def _run(self):
-        try:
-            from kosmic.visualisation.scrna.qc_plots import create_scrublet_histogram
-            import io
-            import matplotlib.pyplot as plt
-            fig = create_scrublet_histogram(
-                self.doublet_scores,
-                self.threshold,
-                dark_mode=self.dark_mode,
-            )
-            if fig is None:
-                return b""
-            buf = io.BytesIO()
-            fig.savefig(buf, format="png", dpi=120, bbox_inches="tight",
-                        facecolor=fig.get_facecolor(), edgecolor='none')
-            plt.close(fig)
-            buf.seek(0)
-            return buf.getvalue()
-        except Exception:
-            return b""
-
-
-# ---------------------------------------------------------------------------
-# QCTab
-# ---------------------------------------------------------------------------
-
 class QCTab(SidebarPage):
     """
     QC & Preprocessing tab: filtering, doublet detection, normalization.
@@ -656,7 +663,6 @@ class QCTab(SidebarPage):
         self.scrublet_worker = None
         self._qc_filter_worker = None
         self._qc_plot_worker = None
-        self._scrublet_plot_worker = None
         self._soupx_worker = None
         self._filter_doublets_worker = None
         self.progress_bar = None  # wired to sidebar by main.py
@@ -668,81 +674,187 @@ class QCTab(SidebarPage):
         self._setup_ui()
 
     def _setup_ui(self):
-        # Sidebar lives on self.sidebar_layout (provided by SidebarPage).
-        left_layout = self.sidebar_layout
+        # One screen per stage, each built around its own picture with the
+        # stage's settings beside it: the histogram for Filter, the score
+        # plot for Doublets. A step bar on top switches stage; the stage's
+        # action is in the action bar and names what it does. The stages
+        # run in the standard order (filter, ambient RNA, doublets,
+        # normalise): both optional stages work on raw counts, so they come
+        # before normalising. No side panel.
+        self.splitter.widget(0).hide()
+        lay = self.content_layout
 
-        def _page(builder):
+        def _panel(builder):
             page = QWidget()
-            lay = QVBoxLayout(page)
-            lay.setContentsMargins(0, 4, 0, 0)
-            lay.setSpacing(4)
-            builder(lay)
-            lay.addStretch()
-            return page
+            pl = QVBoxLayout(page)
+            pl.setContentsMargins(T.SPACE_SM, 0, T.SPACE_SM, 0)
+            pl.setSpacing(T.SPACE_SM)
+            builder(pl)
+            pl.addStretch()
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.Shape.NoFrame)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            scroll.setFixedWidth(290)
+            scroll.setWidget(page)
+            return scroll, pl
 
-        # The stages in the standard order (filter low-quality cells, correct
-        # ambient RNA, remove doublets, normalise: both optional stages work
-        # on raw counts, so they come before normalising). Each row runs its
-        # stage with the settings its line shows; Settings... opens them in
-        # a box beside the page (the histogram stays in view); optional
-        # stages can be skipped. The next stage's Run is blue.
+        def _screen(visual, panel):
+            w = QWidget()
+            h = QHBoxLayout(w)
+            h.setContentsMargins(0, 0, 0, 0)
+            h.setSpacing(T.SPACE_MD)
+            h.addWidget(visual, 1)
+            h.addWidget(panel)
+            return w
+
+        def _words(text):
+            w = QWidget()
+            v = QVBoxLayout(w)
+            v.setContentsMargins(T.SPACE_MD, T.SPACE_MD, T.SPACE_MD, T.SPACE_MD)
+            label = CaptionLabel(text)
+            label.setWordWrap(True)
+            v.addWidget(label)
+            v.addStretch()
+            return w
+
         #: Optional stages skipped, per working file (this session only).
         self._skipped: dict[str, set] = {}
-        self._settings_boxes: dict[str, QDialog] = {}
-        stages = (
-            ('filter', "Filter cells", "filter-funnel", self._setup_qc_panel,
-             "Filter cells", self._apply_qc_filters, False),
-            ('soupx', "Ambient RNA (SoupX)", "flask-conical", self._setup_soupx_panel,
-             "Run SoupX", self._run_soupx, True),
-            ('doublets', "Find doublets", "cells", self._setup_doublet_panel,
-             "Find doublets", self._run_doublet_stage, True),
-            ('normalise', "Normalise", "bar-chart-2", self._setup_norm_panel,
-             "Normalise", self._normalize_data, False),
-        )
+        stages = (('filter', 'filter-funnel', "Filter cells", False),
+                  ('soupx', 'flask-conical', "Ambient RNA", True),
+                  ('doublets', 'cells', "Doublets", True),
+                  ('normalise', 'bar-chart-2', "Normalise", False))
         self._stage_order = tuple(key for key, *_ in stages)
-        self._stage_cards: dict[str, StageSummaryCard] = {}
-        for number, (key, title, icon, builder, run_text, run, optional) in enumerate(
-                stages, start=1):
-            card = StageSummaryCard(title, icon=icon)
-            self._settings_boxes[key] = self._settings_box(title, _page(builder))
-            card.set_step(number, run_text, run,
-                          on_settings=lambda _c=False, k=key: self._show_settings(k),
-                          on_skip=(lambda _c=False, k=key: self._skip_stage(k))
-                          if optional else None,
-                          optional=optional)
-            left_layout.addWidget(card)
-            self._stage_cards[key] = card
-        self._filter_card = self._stage_cards['filter']
-        self._soupx_card = self._stage_cards['soupx']
-        self._doublet_card = self._stage_cards['doublets']
-        self._norm_card = self._stage_cards['normalise']
-        # Their Run buttons are the rows' (the settings boxes hold settings).
+
+        top = QHBoxLayout()
+        self._step_bar = StepBar()
+        for key, icon, label, optional in stages:
+            self._step_bar.add_step(key, icon, label, optional=optional)
+        self._step_bar.step_chosen.connect(self._show_stage)
+        top.addWidget(self._step_bar)
+        top.addStretch(1)
+        self.status_label = SecondaryLabel("No data loaded — go to Load Data first")
+        top.addWidget(self.status_label)
+        lay.addLayout(top)
+
+        self._data_note = QLabel("")
+        self._data_note.setProperty("role", "info_note")
+        self._data_note.setWordWrap(True)
+        self._data_note.hide()
+
+        self._stage_stack = QStackedWidget()
+        lay.addWidget(self._stage_stack, 1)
+        self._stage_index: dict[str, int] = {}
+
+        # Filter: the histogram, the thresholds beside it, and what they
+        # would remove.
+        panel, pl = _panel(self._setup_qc_panel)
+        self._filter_preview = QLabel("")
+        self._filter_preview.setProperty("role", "preview_count")
+        self._filter_preview.setWordWrap(True)
+        pl.insertWidget(pl.count() - 1, self._filter_preview)
+        self._qc_histogram.preview_changed.connect(self._on_filter_preview)
+        self._qc_histogram._info_label.hide()      # the count is in the panel
+        # What the data already is, above the histogram it is about.
+        filter_visual = QWidget()
+        fv = QVBoxLayout(filter_visual)
+        fv.setContentsMargins(0, 0, 0, 0)
+        fv.setSpacing(T.SPACE_SM)
+        fv.addWidget(self._data_note)
+        fv.addWidget(self._qc_histogram, 1)
+        self._stage_index['filter'] = self._stage_stack.addWidget(
+            _screen(filter_visual, panel))
+
+        # Ambient RNA: settings, for now.
+        panel, _pl = _panel(self._setup_soupx_panel)
+        self._stage_index['soupx'] = self._stage_stack.addWidget(_screen(_words(
+            "SoupX subtracts the background RNA that leaks into every droplet "
+            "from the surrounding solution. It corrects the raw counts, so it "
+            "runs before Normalise. Optional."), panel))
+
+        # Doublets: each cell's doublet score, the settings beside it.
+        self._doublet_hist = _DoubletScoreHistogram()
+        panel, _pl = _panel(self._setup_doublet_panel)
+        self._stage_index['doublets'] = self._stage_stack.addWidget(
+            _screen(self._doublet_hist, panel))
+
+        # Normalise: settings, for now.
+        panel, _pl = _panel(self._setup_norm_panel)
+        self._stage_index['normalise'] = self._stage_stack.addWidget(_screen(_words(
+            "Rescales every cell's counts to the same total and log-transforms "
+            "them, so cells sequenced to different depths can be compared. "
+            "The raw counts are kept."), panel))
+
+        # The stage's actions, in the action bar; only the shown stage's.
+        bar = self.action_bar
+        self._filter_go = PrimaryButton("Apply filters")
+        self._filter_go.clicked.connect(self._apply_qc_filters)
+        self._soupx_go = PrimaryButton("Run SoupX")
+        self._soupx_go.clicked.connect(self._run_soupx)
+        self._soupx_skip = SecondaryButton("Skip")
+        self._soupx_skip.clicked.connect(lambda: self._skip_stage('soupx'))
+        self._doublet_go = PrimaryButton("Find doublets")
+        self._doublet_go.clicked.connect(self._run_doublet_stage)
+        self._doublet_rescore = SecondaryButton("Score again")
+        self._doublet_rescore.clicked.connect(self._run_scrublet)
+        self._doublet_skip = SecondaryButton("Skip")
+        self._doublet_skip.clicked.connect(lambda: self._skip_stage('doublets'))
+        self._norm_go = PrimaryButton("Normalise")
+        self._norm_go.clicked.connect(self._normalize_data)
+        self._stage_actions = {
+            'filter': [self._filter_go],
+            'soupx': [self._soupx_skip, self._soupx_go],
+            'doublets': [self._doublet_skip, self._doublet_rescore, self._doublet_go],
+            'normalise': [self._norm_go],
+        }
+        self._action_wanted: dict[QPushButton, bool] = {}
+        for buttons in self._stage_actions.values():
+            for btn in buttons:
+                (bar.add_primary if isinstance(btn, PrimaryButton) else bar.add_secondary)(btn)
+                self._action_wanted[btn] = True
+                btn.hide()
+        # The panels' own run buttons: the action bar has them now.
         for btn in (self.apply_qc_btn, self.run_soupx_btn, self.run_scrublet_btn,
                     self.filter_doublets_btn, self.normalize_btn):
             btn.hide()
 
-        left_layout.addStretch()
+        self._progress_for: str | None = None
+        self._finished_before: set = set()
+        self._current_stage = 'filter'
+        self._show_stage('filter')
 
-        # Status label
-        self.status_label = QLabel("No data loaded — go to Load Data first")
-        self.status_label.setProperty("role", "padded_status")
-        left_layout.addWidget(self.status_label)
+    def _show_stage(self, key: str) -> None:
+        """Show a stage's screen and its actions."""
+        self._current_stage = key
+        self._step_bar.set_current(key)
+        self._stage_stack.setCurrentIndex(self._stage_index[key])
+        if key == 'doublets':
+            self._draw_saved_doublet_scores()
+        for stage, buttons in self._stage_actions.items():
+            for btn in buttons:
+                btn.setVisible(stage == key and self._action_wanted[btn])
 
+    def _draw_saved_doublet_scores(self) -> None:
+        """Doublet scores already in the data (an earlier run) are drawn
+        when the stage is shown, once per dataset."""
+        if self.adata is None or 'doublet_score' not in self.adata.obs.columns:
+            return
+        if getattr(self, '_scores_drawn_for', None) == id(self.adata):
+            return
+        self._scores_drawn_for = id(self.adata)
+        self._generate_scrublet_plot(
+            self.adata.obs['doublet_score'].to_numpy(dtype=float), None)
 
-        # ── Right: QC histogram + scrublet plot ──
-        right_layout = self.content_layout
-        right_layout.addWidget(self._qc_histogram, 1)
-
-        # Scrublet plot (shown when doublet detection runs)
-        self._doublet_plot_label = QLabel()
-        self._doublet_plot_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._doublet_plot_label.setMinimumHeight(200)
-        self._doublet_plot_label.hide()
-        right_layout.addWidget(self._doublet_plot_label)
-
-        # Lock the splitter handle so the sidebar can't be dragged wider
-        # (qc_tab keeps its fixed-width sidebar invariant).
-        self.splitter.handle(1).setEnabled(False)
+    def _on_filter_preview(self, n_pass: int, n_total: int, by_threshold: str = "") -> None:
+        """What the thresholds would do, under them and on the action."""
+        removed = n_total - n_pass
+        pct = removed / n_total * 100 if n_total else 0.0
+        detail = f"<br>{by_threshold.replace(': -', ': ')}" if by_threshold else ""
+        self._filter_preview.setText(
+            f"<b>{removed:,}</b> cells would be removed ({pct:.1f}%){detail}"
+            f"<br><b>{n_pass:,}</b> kept")
+        self._filter_go.setText(f"Remove {removed:,} cells" if removed
+                                else "Apply filters (removes none)")
 
     # ------------------------------------------------------------------
     def _get_save_path(self) -> Path:
@@ -954,10 +1066,6 @@ class QCTab(SidebarPage):
         self.filter_doublets_btn.setEnabled(False)
         left_layout.addWidget(self.filter_doublets_btn)
 
-        skip = SecondaryButton("Skip")
-        skip.setToolTip("Go on without doublet detection.")
-        skip.clicked.connect(lambda: self._skip_stage('doublets'))
-        left_layout.addWidget(skip)
 
     def _setup_soupx_panel(self, parent_layout):
         """SoupX ambient-RNA correction controls."""
@@ -1027,10 +1135,6 @@ class QCTab(SidebarPage):
         self.run_soupx_btn.setEnabled(False)
         left_layout.addWidget(self.run_soupx_btn)
 
-        skip = SecondaryButton("Skip")
-        skip.setToolTip("Go on without ambient RNA correction.")
-        skip.clicked.connect(lambda: self._skip_stage('soupx'))
-        left_layout.addWidget(skip)
 
     def _setup_norm_panel(self, parent_layout):
         """Normalization controls."""
@@ -1085,7 +1189,7 @@ class QCTab(SidebarPage):
         """Clear all cached state (called on raw data reload)."""
         # Kill running workers
         for attr in ('normalize_worker', 'scrublet_worker', '_qc_filter_worker',
-                     '_qc_plot_worker', '_scrublet_plot_worker', '_soupx_worker',
+                     '_qc_plot_worker', '_soupx_worker',
                      '_filter_doublets_worker'):
             w = getattr(self, attr, None)
             if w is not None and w.isRunning():
@@ -1095,7 +1199,6 @@ class QCTab(SidebarPage):
         self.scrublet_worker = None
         self._qc_filter_worker = None
         self._qc_plot_worker = None
-        self._scrublet_plot_worker = None
         self._soupx_worker = None
         self._filter_doublets_worker = None
         self.adata = None
@@ -1112,14 +1215,6 @@ class QCTab(SidebarPage):
         self.doublet_status.set_state('info')
         self.norm_status.setText("")
         self.norm_status.set_state('info')
-        self._filter_card.set_completed(False)
-        self._filter_card.set_summary(["Not run yet"])
-        self._doublet_card.set_completed(False)
-        self._doublet_card.set_summary(["Optional; not analysed"])
-        self._soupx_card.set_completed(False)
-        self._soupx_card.set_summary(["Optional; not run"])
-        self._norm_card.set_completed(False)
-        self._norm_card.set_summary(["Not run yet"])
         self._accordion.collapse_all()
         self.apply_qc_btn.setEnabled(False)
         self.run_scrublet_btn.setEnabled(False)
@@ -1293,32 +1388,8 @@ class QCTab(SidebarPage):
         # status_label is updated by _update_controls() above
 
     def _generate_scrublet_plot(self, scores, threshold):
-        """Launch ScrubletPlotWorker to create histogram."""
-        self._doublet_plot_label.setText("Generating histogram...")
-
-        self._scrublet_plot_worker = ScrubletPlotWorker(
-            scores, threshold, dark_mode=True,
-        )
-        run_worker(
-            self._scrublet_plot_worker,
-            on_finished=self._on_scrublet_plot_finished,
-        )
-
-    def _on_scrublet_plot_finished(self, data: bytes):
-        """Display scrublet histogram in the doublet panel."""
-        if not data:
-            self._doublet_plot_label.setText("Could not generate histogram")
-            return
-        pixmap = QPixmap()
-        pixmap.loadFromData(data)
-        if not pixmap.isNull():
-            scaled = pixmap.scaled(
-                self._doublet_plot_label.width() - 4,
-                self._doublet_plot_label.height() - 4,
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
-            )
-            self._doublet_plot_label.setPixmap(scaled)
+        """Draw the doublet scores (and the cut, when there is one)."""
+        self._doublet_hist.set_scores(scores, threshold)
 
     # ------------------------------------------------------------------
     # Status / progress handlers
@@ -1342,28 +1413,19 @@ class QCTab(SidebarPage):
             return
 
         n = self.adata.n_obs
-        file_info = f"  [{self.h5ad_path.name}]" if self.h5ad_path else ""
-        self.status_label.setText(f"{n:,} cells x {self.adata.n_vars:,} genes{file_info}")
+        self.status_label.setText("")        # the sidebar shows the dataset
 
         # QC — detect if already filtered
         qc_done = 'n_genes_by_counts' in self.adata.obs.columns
         if qc_done:
-            self.qc_status.setText(f"QC metrics present — {n:,} cells")
-            self.qc_status.set_state('success')
-            self._filter_card.set_completed(True)
             params = getattr(self, '_last_qc_params', None)
-            if params:
-                self._filter_card.set_summary([
-                    f"{params['min_genes']}-{params['max_genes']:,} genes · "
-                    f"MT ≤ {params['max_mt']}%",
-                    f"{n:,} cells kept",
-                ])
-            else:
-                self._filter_card.set_summary([f"QC metrics present · {n:,} cells"])
+            self.qc_status.setText(
+                f"Filtered to {n:,} cells: genes {params['min_genes']}–"
+                f"{params['max_genes']:,}, MT under {params['max_mt']}%" if params
+                else f"QC metrics present — {n:,} cells")
+            self.qc_status.set_state('success')
         else:
             self.qc_status.setText("")
-            self._filter_card.set_completed(False)
-            self._filter_card.set_summary(["Not run yet"])
         self.apply_qc_btn.setEnabled(True)
 
         # Doublet detection
@@ -1375,22 +1437,14 @@ class QCTab(SidebarPage):
             self.doublet_status.setText(f"Detected: {n_doublets:,} doublets ({pct:.1f}%)")
             self.doublet_status.set_state('warning' if n_doublets else 'success')
             self.filter_doublets_btn.setEnabled(bool(n_doublets))
-            self._doublet_card.set_completed(True)
-            self._doublet_card.set_summary(
-                [f"{n_doublets:,} doublets flagged ({pct:.1f}%)"])
         elif getattr(self, '_doublets_removed', 0):
             self.doublet_status.setText("Doublets filtered")
             self.doublet_status.set_state('success')
             self.filter_doublets_btn.setEnabled(False)
-            self._doublet_card.set_completed(True)
-            self._doublet_card.set_summary(
-                [f"{self._doublets_removed:,} doublets removed"])
         else:
             self.doublet_status.setText("Not analyzed")
             self.doublet_status.set_state('info')
             self.filter_doublets_btn.setEnabled(False)
-            self._doublet_card.set_completed(False)
-            self._doublet_card.set_summary(["Not run"])
 
         # SoupX corrects raw counts, so it runs before Normalise: once the
         # main matrix is normalised it is locked (writing corrected counts
@@ -1402,19 +1456,13 @@ class QCTab(SidebarPage):
         if already_corrected:
             self.soupx_status.setText("Ambient correction already applied")
             self.soupx_status.set_state('success')
-            self._soupx_card.set_completed(True)
-            self._soupx_card.set_summary(["Ambient correction applied"])
         elif normalised_now:
             self.soupx_status.setText(
                 "SoupX runs before Normalise. To run it now, restore the "
                 "imported data on Load Data and redo QC.")
             self.soupx_status.set_state('info')
-            self._soupx_card.set_completed(False)
-            self._soupx_card.set_summary(["Not run (runs before Normalise)"])
         else:
             self.soupx_status.setText("")
-            self._soupx_card.set_completed(False)
-            self._soupx_card.set_summary(["Not run"])
 
         # Normalization
         max_val = float(self.adata.X.max()) if hasattr(self.adata.X, 'max') else 0
@@ -1422,42 +1470,19 @@ class QCTab(SidebarPage):
         if is_normalized:
             self.norm_status.set_state('success')
             self.normalize_btn.setEnabled(False)
-            self.norm_status.setText("Data is already normalized. Proceed to Cluster.")
-            self._norm_card.set_completed(True)
             target = getattr(self, '_last_norm_target', None)
-            self._norm_card.set_summary(
-                [f"target {target:,} · log1p"] if target else ["Log-normalised"])
+            self.norm_status.setText(
+                f"Normalised (target {target:,}, log1p)." if target
+                else "Data is already normalised.")
         else:
             self.norm_status.set_state('warning')
             self.normalize_btn.setEnabled(True)
             self.norm_status.setText("Normalize after QC filtering and doublet removal")
-            self._norm_card.set_completed(False)
-            self._norm_card.set_summary(["Not run yet"])
 
         self._show_stage_progress(qc_done, already_corrected,
                                   'predicted_doublet' in self.adata.obs.columns
                                   or bool(getattr(self, '_doublets_removed', 0)),
                                   is_normalized)
-
-    def _settings_box(self, title: str, page: QWidget) -> QDialog:
-        """A stage's settings in a box beside the page: not modal, so the
-        histogram stays in view while thresholds change."""
-        box = QDialog(self)
-        box.setWindowTitle(f"{title}: settings")
-        box.setModal(False)
-        lay = QVBoxLayout(box)
-        lay.addWidget(page)
-        close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        close.rejected.connect(box.close)
-        lay.addWidget(close)
-        box.finished.connect(lambda _r: self._update_controls())
-        return box
-
-    def _show_settings(self, key: str) -> None:
-        box = self._settings_boxes[key]
-        box.show()
-        box.raise_()
-        box.activateWindow()
 
     def _run_doublet_stage(self) -> None:
         """Find doublets, then (once scored) remove them: one stage, two
@@ -1467,64 +1492,89 @@ class QCTab(SidebarPage):
         else:
             self._run_scrublet()
 
-    def _settings_line(self, key: str) -> str:
-        """What the stage would run with, for its row before it has run."""
-        if key == 'filter':
-            hi = self.qc_max_genes_spin.value()
-            genes = f"{self.qc_min_genes_spin.value():,}–{hi:,}" if hi else \
-                f"over {self.qc_min_genes_spin.value():,}"
-            return f"genes {genes} · MT under {self.qc_max_mt_spin.value():g}%"
-        if key == 'soupx':
-            if self.soupx_mode_combo.currentText() == "Manual fraction":
-                return f"contamination {self.soupx_frac_spin.value():.0%}"
-            return "contamination estimated"
-        if key == 'doublets':
-            return f"expected rate {self.doublet_rate_spin.value():g}%"
-        log = " · log1p" if self.log_transform_check.isChecked() else ""
-        return f"target {self.target_sum_spin.value():,}{log}"
-
     def _skip_stage(self, key: str) -> None:
         """Go on without an optional stage."""
         self._skipped.setdefault(str(self.h5ad_path), set()).add(key)
         self._update_controls()
 
     def _show_stage_progress(self, filtered, corrected, doublets, normalised) -> None:
-        """Each row's line and Run button, the skipped stages, and the
-        progress in the header chip. The next stage's Run is blue (none
-        once the data is normalised: both optional stages come before it)."""
+        """The step bar's ticks, the header's count, the note on the data,
+        and each stage's actions. On new data, or when a stage has just
+        finished, the next stage to do is shown."""
         skipped = self._skipped.get(str(self.h5ad_path), set())
         done = {'filter': filtered, 'soupx': corrected,
                 'doublets': doublets, 'normalise': normalised}
-        for key, card in self._stage_cards.items():
-            is_skipped = key in skipped and not done[key]
-            card.set_skipped(is_skipped)
-            if is_skipped:
-                card.set_summary(["Skipped"])
-            elif not done[key] and key != 'soupx' or (key == 'soupx' and not done[key]
-                                                         and self.run_soupx_btn.isEnabled()):
-                card.set_summary([self._settings_line(key)])
+        for key in self._stage_order:
+            self._step_bar.set_state(
+                key, 'done' if done[key] else 'skipped' if key in skipped else 'todo')
         finished = {k for k in self._stage_order if done[k] or k in skipped}
         if self.page_header is not None:          # the workspace frames the page
             self.page_header.set_status(
                 'completed' if normalised else 'not_run',
                 f"{len(finished)} of {len(self._stage_order)} done")
-        nxt = None if normalised else next(
-            (k for k in self._stage_order if k not in finished), None)
-        scored = self.filter_doublets_btn.isEnabled()
-        runs = {
-            'filter': ("Filter again" if filtered else "Filter cells",
-                       self.apply_qc_btn.isEnabled()),
-            'soupx': ("Run SoupX", self.run_soupx_btn.isEnabled()),
-            'doublets': ("Remove doublets" if scored else
-                         "Find again" if doublets else "Find doublets",
-                         self.run_scrublet_btn.isEnabled() or scored),
-            'normalise': ("Normalise", self.normalize_btn.isEnabled()),
-        }
-        for key, (text, enabled) in runs.items():
-            self._stage_cards[key].set_run(
-                text, enabled, is_next=key == nxt or (key == 'doublets' and scored),
-                skippable=not done[key] and not normalised)
+        self._show_data_note(normalised)
 
+        # The actions: what each would do, and whether it can.
+        self._filter_go.setEnabled(self.apply_qc_btn.isEnabled())
+        self._soupx_go.setEnabled(self.run_soupx_btn.isEnabled())
+        self._action_wanted[self._soupx_skip] = not corrected and not normalised
+        scored = self.filter_doublets_btn.isEnabled()
+        if scored:
+            n = int(self.adata.obs['predicted_doublet'].sum())
+            self._doublet_go.setText(f"Remove {n:,} doublets")
+        else:
+            self._doublet_go.setText("Find again" if doublets else "Find doublets")
+        self._doublet_go.setEnabled(scored or self.run_scrublet_btn.isEnabled())
+        self._action_wanted[self._doublet_rescore] = scored
+        self._action_wanted[self._doublet_skip] = not doublets and not normalised
+        self._norm_go.setEnabled(self.normalize_btn.isEnabled())
+        for btn, due in ((self._filter_go, not filtered),
+                         (self._soupx_go, not corrected and 'soupx' not in skipped),
+                         (self._doublet_go, scored or (not doublets and 'doublets' not in skipped)),
+                         (self._norm_go, not normalised)):
+            self._emphasise(btn, due)
+
+        data = str(self.h5ad_path)
+        if data != self._progress_for or finished - self._finished_before:
+            nxt = None if normalised else next(
+                (k for k in self._stage_order if k not in finished), None)
+            self._current_stage = nxt or 'filter'
+        self._progress_for, self._finished_before = data, finished
+        self._show_stage(self._current_stage)
+
+    @staticmethod
+    def _emphasise(btn, due: bool) -> None:
+        """Blue while the stage still needs doing; plain once done, so the
+        screen has one blue button (Continue, once QC is done)."""
+        name = "primary_button" if due else "secondary_button"
+        if btn.objectName() != name:
+            btn.setObjectName(name)
+            btn.style().unpolish(btn)
+            btn.style().polish(btn)
+
+    def _show_data_note(self, normalised: bool) -> None:
+        """What the data already is: filtered (the lowest genes per cell
+        and highest mitochondrial share present) and normalised."""
+        obs = self.adata.obs
+        facts = []
+        if 'n_genes_by_counts' in obs.columns and len(obs):
+            facts.append(f"at least {int(obs['n_genes_by_counts'].min()):,} genes")
+        if 'pct_counts_mt' in obs.columns and len(obs):
+            facts.append(f"at most {float(obs['pct_counts_mt'].max()):.1f}% "
+                         "mitochondrial reads")
+        has = " and ".join(facts)
+        if normalised and facts:
+            text = (f"This data is already normalised, and every cell has {has}: "
+                    "thresholds at or below these remove nothing.")
+        elif normalised:
+            text = "This data is already normalised."
+        elif facts:
+            text = (f"Every cell has {has}: thresholds at or below these "
+                    "remove nothing.")
+        else:
+            text = ""
+        self._data_note.setText(text)
+        self._data_note.setVisible(bool(text))
 
     # ------------------------------------------------------------------
     # QC filtering

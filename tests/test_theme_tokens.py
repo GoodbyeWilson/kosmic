@@ -47,7 +47,7 @@ def test_radii_come_from_the_tokens():
     """A literal radius is only allowed where it is half the element's
     height (pills and circles)."""
     pills = re.compile(r'QScrollBar|QRadioButton::indicator|active_badge|role="tag"|'
-                       r'thin_scroll|QProgressBar|step_badge|stage_badge|chip_|cell_chip|'
+                       r'thin_scroll|QProgressBar|step_badge|step_pill|chip_|cell_chip|'
                        r'filter_chip')
     selector, offenders = "", []
     for line in THEME.splitlines():

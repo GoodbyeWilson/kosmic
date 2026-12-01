@@ -57,18 +57,8 @@ class StageSummaryCard(QFrame):
 
         header = QHBoxLayout()
         header.setSpacing(8)
-        # A numbered step (set_step): the number, a tick once done, a dash
-        # when skipped. Hidden on cards that are not steps.
-        self._badge = QLabel()
-        self._badge.setProperty("role", "stage_badge")
-        self._badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._badge.setFixedSize(20, 20)
-        self._badge.hide()
-        header.addWidget(self._badge)
-        self._icon_label = None
         if icon:
             icon_label = QLabel()
-            self._icon_label = icon_label
             icon_label.setPixmap(
                 make_icon(icon, get_color('accent_primary'), 18).pixmap(18, 18))
             header.addWidget(icon_label)
@@ -81,10 +71,6 @@ class StageSummaryCard(QFrame):
         self._check.hide()
         header.addWidget(self._check)
         header.addStretch()
-        self._optional = QLabel("Optional")
-        self._optional.setProperty("role", "stage_optional")
-        self._optional.hide()
-        header.addWidget(self._optional)
         self._edit_btn = QPushButton("Edit  ›")
         self._edit_btn.setProperty("role", "link_accent")
         self._edit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -98,82 +84,6 @@ class StageSummaryCard(QFrame):
         self._summary_box = QVBoxLayout()
         self._summary_box.setSpacing(2)
         self._layout.addLayout(self._summary_box)
-
-    # -- a numbered step ----------------------------------------------
-
-    def set_step(self, number: int, run_text: str, on_run, *, on_settings=None,
-                 on_skip=None, optional: bool = False) -> None:
-        """Show the card as step 'number' of a page's stages: a number badge
-        in place of the icon, "Optional" when it may be skipped, and its own
-        buttons -- Run (with the settings its summary shows), Settings...
-        and, for an optional stage, Skip. Nothing to open first."""
-        self._number = number
-        self._skipped = False
-        self._badge.show()
-        if self._icon_label is not None:
-            self._icon_label.hide()
-        self._optional.setVisible(optional)
-        self.setMinimumHeight(0)
-        self.setMaximumHeight(16777215)       # its own height, not COLLAPSED_HEIGHT
-        row = QHBoxLayout()
-        row.setSpacing(6)
-        self.run_btn = QPushButton(run_text)
-        self.run_btn.setObjectName("secondary_button")
-        self.run_btn.clicked.connect(on_run)
-        row.addWidget(self.run_btn)
-        self.settings_btn = None
-        if on_settings is not None:
-            self.settings_btn = QPushButton("Settings\u2026")
-            self.settings_btn.setObjectName("secondary_button")
-            self.settings_btn.clicked.connect(on_settings)
-            row.addWidget(self.settings_btn)
-        self.skip_btn = None
-        if on_skip is not None:
-            self.skip_btn = QPushButton("Skip")
-            self.skip_btn.setObjectName("secondary_button")
-            self.skip_btn.clicked.connect(on_skip)
-            row.addWidget(self.skip_btn)
-        row.addStretch(1)
-        self._layout.addLayout(row)
-        self._sync_badge()
-
-    def set_run(self, text: str, enabled: bool, *, is_next: bool = False,
-                skippable: bool = True) -> None:
-        """The step's Run button: its words, whether it can run, and blue
-        when it is the next thing to do."""
-        self.run_btn.setText(text)
-        self.run_btn.setEnabled(enabled)
-        name = "primary_button" if is_next and enabled else "secondary_button"
-        if self.run_btn.objectName() != name:
-            self.run_btn.setObjectName(name)
-            style = self.run_btn.style()
-            style.unpolish(self.run_btn)
-            style.polish(self.run_btn)
-        if self.skip_btn is not None:
-            self.skip_btn.setVisible(skippable)
-
-    def set_skipped(self, skipped: bool) -> None:
-        self._skipped = bool(skipped)
-        self._sync_badge()
-
-    def _is_step(self) -> bool:
-        return getattr(self, '_number', None) is not None
-
-    def _sync_badge(self) -> None:
-        if not self._is_step():
-            return
-        done = not self._check.isHidden() or getattr(self, '_completed', False)
-        if self._skipped:
-            text, state = "–", "skipped"
-        elif done:
-            text, state = "✓", "done"
-        else:
-            text, state = str(self._number), "todo"
-        self._badge.setText(text)
-        self._badge.setProperty("state", state)
-        style = self._badge.style()
-        style.unpolish(self._badge)
-        style.polish(self._badge)
 
     # -- summary -----------------------------------------------------
 
@@ -208,11 +118,7 @@ class StageSummaryCard(QFrame):
                 "Details  \u203a" if self._read_only else "Edit  \u203a")
 
     def set_completed(self, completed: bool) -> None:
-        self._completed = bool(completed)
-        # A step shows done in its badge; other cards keep the tick.
-        self._check.setVisible(completed and not self._is_step())
-        self._sync_badge()
-        self._sync_edit_label()
+        self._check.setVisible(completed)
 
     def set_summary(self, lines: list[str]) -> None:
         """Replace the summary lines under the header."""
@@ -276,7 +182,6 @@ class StageSummaryCard(QFrame):
             if w:
                 w.setVisible(not expanded)
         self._sync_edit_label()
-        self._sync_badge()
         # Collapsed cards are all exactly COLLAPSED_HEIGHT; the expanded
         # card is freed to take the accordion's spare space.
         if expanded:

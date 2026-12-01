@@ -1172,22 +1172,39 @@ def get_stylesheet() -> str:
         border: 2px solid {c['success']};
     }}
 
-    /* === Numbered stages (StageSummaryCard.set_step) ================ */
+    /* === Stages of a page (widgets/step_bar.py) and their screens ===== */
 
-    QLabel[role="stage_badge"] {{
-        border-radius: 10px;
-        font-size: 11px;
-        font-weight: 600;
-        background-color: {c['bg_tertiary']};
+    QToolButton[role="step_pill"] {{
+        background: transparent;
+        border: 1px solid transparent;
+        border-radius: 15px;
+        padding: 5px 12px;
         color: {c['fg_secondary']};
+        font-size: 13px;
     }}
-    QLabel[role="stage_badge"][state="done"] {{
-        background-color: {tint(c['success'], 0.18)};
-        color: {c['success']};
+    QToolButton[role="step_pill"]:hover {{
+        background-color: {c['bg_hover']};
     }}
-    QLabel[role="stage_optional"] {{
-        font-size: 11px;
-        color: {c['fg_tertiary']};
+    QToolButton[role="step_pill"]:checked {{
+        background-color: {tint(c['accent_primary'], 0.14)};
+        border-color: {tint(c['accent_primary'], 0.55)};
+        color: {c['fg_primary']};
+    }}
+    /* A fact about the data that changes what the page asks of you. */
+    QLabel[role="info_note"] {{
+        background-color: {tint(c['accent_primary'], 0.10)};
+        border: 1px solid {tint(c['accent_primary'], 0.35)};
+        border-radius: {T.RADIUS_MD}px;
+        padding: 8px 12px;
+        color: {c['fg_primary']};
+        font-size: 12px;
+    }}
+    /* What the stage's action would do, under its settings. */
+    QLabel[role="preview_count"] {{
+        border-top: 1px solid {c['border']};
+        padding-top: 8px;
+        color: {c['fg_secondary']};
+        font-size: 13px;
         background: transparent;
     }}
 
