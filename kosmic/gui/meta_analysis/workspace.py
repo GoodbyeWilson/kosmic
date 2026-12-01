@@ -176,10 +176,15 @@ class MetaAnalysisWorkspace(QWidget):
 
         # ADR-020 stage 2: header and Previous / Continue.
         from kosmic.gui.shared.widgets import frame_workflow_page
-        for step, page in ((self.PAGE_ENRICHMENT, self._enrichment_page),
+        self._framed_pages = {}
+        for step, page in ((self.PAGE_GENE_MA, self._gene_ma_page),
+                           (self.PAGE_ENRICHMENT, self._enrichment_page),
                            (self.PAGE_VALIDATION, self._validation_page),
                            (self.PAGE_METHODS, self._methods_page)):
             frame_workflow_page(page, self.STEPS, step, self.switch_page)
+            self._framed_pages[step] = page
+        self.step_completed.connect(self._sync_continue)
+        self._sync_continue()
 
         # Initial status
         self.status_message.emit("Ready — set a project directory to begin")
@@ -810,6 +815,12 @@ class MetaAnalysisWorkspace(QWidget):
     def gene_ma_page(self):
         """The consensus meta-analysis page (used by the MA plot dialog)."""
         return self._gene_ma_page
+
+    def _sync_continue(self, *_):
+        from kosmic.gui.shared.widgets import sync_continue_emphasis
+        sync_continue_emphasis(self._framed_pages, self._step_completed)
+        self._select_bar.set_continue_emphasis(
+            bool(self._step_completed.get(self.PAGE_SELECT)))
 
     def mark_step_complete(self, step_index: int):
         """Mark a workflow step as complete (shows tick in sidebar)."""

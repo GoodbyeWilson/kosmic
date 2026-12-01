@@ -196,10 +196,15 @@ class DEWorkspace(QWidget):
 
         # ADR-020 stage 2: header and Previous / Continue.
         from kosmic.gui.shared.widgets import frame_workflow_page
-        for step, page in ((self.STEP_PATHWAY_DE, self.pathway_de_page),
+        self._framed_pages = {self.STEP_LOAD: self.setup_page}
+        for step, page in ((self.STEP_GENE_DE, self.gene_de_page),
+                           (self.STEP_PATHWAY_DE, self.pathway_de_page),
                            (self.STEP_ENRICHMENT, self.enrichment_page),
                            (self.STEP_METHODS, self.methods_page)):
             frame_workflow_page(page, self.STEPS, step, self.switch_tab)
+            self._framed_pages[step] = page
+        self.step_completed.connect(self._sync_continue)
+        self._sync_continue()
 
         # Gene DE complete → step marking + export for meta-analysis
         self.gene_de_page.analysis_complete.connect(self._on_gene_de_complete)
@@ -620,6 +625,10 @@ class DEWorkspace(QWidget):
     # ------------------------------------------------------------------
     # Workflow progress
     # ------------------------------------------------------------------
+
+    def _sync_continue(self, *_):
+        from kosmic.gui.shared.widgets import sync_continue_emphasis
+        sync_continue_emphasis(self._framed_pages, self._step_completed)
 
     def mark_step_complete(self, step_index: int):
         self._step_completed[step_index] = True

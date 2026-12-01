@@ -261,15 +261,16 @@ class GeneNamesTab(SidebarPage):
             self._stat_rows[key] = value
         side.addWidget(stats_box)
 
-        self._apply_btn = PrimaryButton("Apply Harmonisation")
+        # The page's actions sit in the action bar (ADR-020): apply, or
+        # keep the names as they are.
+        self._apply_btn = PrimaryButton("Apply harmonisation")
         self._apply_btn.clicked.connect(self._on_apply)
         self._apply_btn.setEnabled(False)
-        side.addWidget(self._apply_btn)
-
         self._skip_btn = SecondaryButton("Skip (keep original names)")
         self._skip_btn.clicked.connect(self._on_skip)
         self._skip_btn.setEnabled(False)
-        side.addWidget(self._skip_btn)
+        self.action_bar.add_secondary(self._skip_btn)
+        self.action_bar.add_primary(self._apply_btn)
 
         # Genes that harmonisation would build by summing two or more source
         # columns. Within this study the sum is correct -- the table says the loci

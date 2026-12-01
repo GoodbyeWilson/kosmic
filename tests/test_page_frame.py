@@ -145,3 +145,29 @@ def test_stage_two_pages_have_the_frame(app):
     volcano = next(p for p in figures.findChildren(VolcanoPage))
     assert volcano.page_header.title.text() == "Volcano Plot"
     assert volcano.page_header.purpose.text().startswith("Every gene's change")
+
+
+def test_every_workflow_page_leads_on(app):
+    """Each step page has its step as the header, Previous (but the first)
+    and Continue (but the last); Continue turns blue once the step is done."""
+    from kosmic.gui.de_analysis.workspace import DEWorkspace
+    from kosmic.gui.meta_analysis.workspace import MetaAnalysisWorkspace
+    from kosmic.gui.scrna.workspace import ScRNAWorkspace
+    scrna, de, meta = ScRNAWorkspace(), DEWorkspace(), MetaAnalysisWorkspace()
+    for ws, steps in ((scrna, scrna.WORKFLOW_STEPS), (de, de.STEPS), (meta, meta.STEPS)):
+        pages = dict(ws._framed_pages)
+        if ws is meta:
+            pages[0] = None                         # Load Data: its own bar
+        assert sorted(pages) == list(range(len(steps))), (type(ws).__name__, sorted(pages))
+        for i, page in ws._framed_pages.items():
+            assert page.page_header.title.text() == steps[i][0]
+            bar = page.action_bar
+            assert bar.continue_btn.isHidden() == (i == len(steps) - 1), (steps[i][0])
+            if 0 < i:
+                assert bar.previous_btn.text() == steps[i - 1][0], steps[i][0]
+    bar = scrna.gene_names_tab.action_bar
+    assert bar.continue_btn.objectName() == "secondary_button"      # not done yet
+    scrna.mark_step_complete(1)
+    assert bar.continue_btn.objectName() == "primary_button"
+    assert scrna.gene_names_tab._apply_btn.parent() is bar
+    assert scrna.inspect_tab.save_setup_btn.parent() is scrna.inspect_tab.action_bar

@@ -139,15 +139,14 @@ class ConvertTab(SidebarTabbedPage):
             "analysis."))
         st_header.addLayout(st_col)
         st_header.addStretch()
-        self.save_setup_btn = PrimaryButton("Save && continue")
+        # Saving is the page's action, in the action bar (ADR-020).
+        self.save_setup_btn = PrimaryButton("Save setup")
         self.save_setup_btn.setToolTip(
-            "Write the mapping and roles to the h5ad, then continue to "
-            "the Samples overview.")
+            "Write the mapping and roles to the h5ad, then show the "
+            "Samples overview.")
         self.save_setup_btn.clicked.connect(self._save_setup)
         self.save_setup_btn.setEnabled(False)
-        self.save_setup_btn.setMinimumHeight(32)
-        st_header.addWidget(self.save_setup_btn,
-                            alignment=Qt.AlignmentFlag.AlignTop)
+        self.action_bar.add_primary(self.save_setup_btn)
         page_layout.addLayout(st_header)
 
         # The summary that used to sit in this tab's right column is now
