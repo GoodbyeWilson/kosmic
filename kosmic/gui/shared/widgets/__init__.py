@@ -9,6 +9,7 @@ from kosmic.gui.shared.widgets.results_table_view import ResultsTableView
 from kosmic.gui.shared.widgets.overview import IconTile, InfoPanel, StatBlock, StatusChip
 from kosmic.gui.shared.widgets.page_frame import (
     STEP_STATUS, PageActionBar, PageHeader, frame_workflow_page,
+    sync_continue_emphasis,
 )
 from kosmic.gui.shared.widgets.settings_group import SettingsGroup
 from kosmic.gui.shared.widgets.sidebar_page import SidebarPage
@@ -50,6 +51,7 @@ __all__ = [
     "STEP_STATUS",
     "PageActionBar",
     "frame_workflow_page",
+    "sync_continue_emphasis",
     "PageHeader",
     "DatasetOverview",
     "show_methods_report",

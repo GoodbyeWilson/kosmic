@@ -115,10 +115,18 @@ class ScRNAWorkspace(QWidget):
                   self.decontx_tab, self.filter_tab):
             self.stack.addWidget(w)
 
-        # ADR-020 stage 2: the pages on a base get the header and the
-        # Previous / Continue bar.
+        # ADR-020: every step page has the header and Previous / Continue;
+        # Continue turns blue once the step is done.
         from kosmic.gui.shared.widgets import frame_workflow_page
-        frame_workflow_page(self.filter_tab, self.WORKFLOW_STEPS, 7, self.switch_tab)
+        self._framed_pages = {0: self.download_tab, 6: self.decontx_tab}
+        for i, page in ((1, self.gene_names_tab), (2, self.inspect_tab),
+                        (3, self.qc_tab), (4, self.cluster_tab),
+                        (5, self.gene_group_tab), (7, self.filter_tab)):
+            frame_workflow_page(page, self.WORKFLOW_STEPS, i, self.switch_tab)
+            self._framed_pages[i] = page
+        self.step_completed.connect(self._sync_continue)
+        self.steps_reset.connect(self._sync_continue)
+        self._sync_continue()
 
         self.cluster_tab.pca_complete.connect(self._on_pca_complete)
         self.cluster_tab.clustering_complete.connect(self._on_clustering_complete)
@@ -383,6 +391,10 @@ class ScRNAWorkspace(QWidget):
         """Re-apply theme to elements that can't use global stylesheet."""
         # Project picker chrome moved to the Project workspace.
         return
+
+    def _sync_continue(self, *_):
+        from kosmic.gui.shared.widgets import sync_continue_emphasis
+        sync_continue_emphasis(self._framed_pages, self._step_completed)
 
     def mark_step_complete(self, step_index: int):
         """Mark a workflow step as complete and emit step_completed signal."""

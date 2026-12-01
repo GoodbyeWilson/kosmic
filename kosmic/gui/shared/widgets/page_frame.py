@@ -54,9 +54,12 @@ class PageHeader(QWidget):
         self.title = QLabel("")
         self.title.setProperty("role", "page_title")
         text.addWidget(self.title)
+        # One line: a wrapping label sizes the header for its narrowest
+        # width, which left a gap under the title. It never forces the page
+        # wider either; the tooltip has the whole line.
         self.purpose = QLabel("")
         self.purpose.setProperty("role", "page_purpose")
-        self.purpose.setWordWrap(True)
+        self.purpose.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         text.addWidget(self.purpose)
         row.addLayout(text, 1)
 
@@ -67,6 +70,7 @@ class PageHeader(QWidget):
     def set_text(self, title: str, purpose: str = "") -> None:
         self.title.setText(title)
         self.purpose.setText(purpose)
+        self.purpose.setToolTip(purpose)
         self.purpose.setVisible(bool(purpose))
 
     def set_status(self, status: Optional[str], text: Optional[str] = None) -> None:
@@ -142,6 +146,18 @@ class PageActionBar(QWidget):
     def set_continue_visible(self, visible: bool) -> None:
         self.continue_btn.setVisible(visible and self._continue_cb is not None)
 
+    def set_continue_emphasis(self, done: bool) -> None:
+        """Continue is plain until the page's step is done, then blue: the
+        page's own action is what to do first (ADR-020)."""
+        name = "primary_button" if done else "secondary_button"
+        if self.continue_btn.objectName() == name:
+            return
+        self.continue_btn.setObjectName(name)
+        style = self.continue_btn.style()
+        style.unpolish(self.continue_btn)
+        style.polish(self.continue_btn)
+        self._refresh_icons()
+
     def set_continue_enabled(self, enabled: bool, why_not: str = "") -> None:
         """Keep Continue in place but unavailable (the bar does not appear
         and disappear as a page loads); 'why_not' becomes its tooltip."""
@@ -177,11 +193,20 @@ class PageActionBar(QWidget):
     # ---- theme -----------------------------------------------------------
     def _refresh_icons(self) -> None:
         self.previous_btn.setIcon(make_icon("arrow-left", get_color('fg_primary'), 16))
-        self.continue_btn.setIcon(make_icon("arrow-right", get_color('fg_inverse'), 16))
+        on_blue = self.continue_btn.objectName() == "primary_button"
+        self.continue_btn.setIcon(make_icon(
+            "arrow-right", get_color('fg_inverse' if on_blue else 'fg_primary'), 16))
 
     def showEvent(self, event):
         super().showEvent(event)
         self._refresh_icons()               # the theme may have changed
+
+
+def sync_continue_emphasis(pages, completed) -> None:
+    """Make each framed page's Continue blue when its step is done.
+    'pages' maps step index to page; 'completed' step index to done."""
+    for index, page in pages.items():
+        page.action_bar.set_continue_emphasis(bool(completed.get(index)))
 
 
 def frame_workflow_page(page, steps, index: int, go: Callable[[int], None]) -> None:
