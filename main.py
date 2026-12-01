@@ -124,6 +124,7 @@ class AppWindow(QMainWindow):
         self._meta_workspace = None
         self._comparison_workspace = None
         self._project_workspace = None
+        self._home_workspace = None
         self._import_queue = None
 
         self.current_project_dir: Path | None = None
@@ -161,6 +162,7 @@ class AppWindow(QMainWindow):
             self._push_recent_project(new_path)
         self._top_bar.set_project_name(
             new_path.name if new_path else None, str(new_path) if new_path else None)
+        self._refresh_home_recents()
         self.project_changed.emit(new_path)
         self.study_changed.emit(None)
 
@@ -174,8 +176,6 @@ class AppWindow(QMainWindow):
         recents.insert(0, s)
         recents = recents[: self._RECENT_PROJECTS_LIMIT]
         self.settings.setValue("kosmic/recent_projects", recents)
-        if self._project_workspace is not None:
-            self._project_workspace.set_recent_projects(recents)
 
     def _load_recent_projects(self) -> list[str]:
         raw = self.settings.value("kosmic/recent_projects", []) or []
@@ -396,6 +396,8 @@ class AppWindow(QMainWindow):
             menu.addSeparator()
         menu.addAction(self._open_project_action)
         menu.addAction(self._new_project_action)
+        menu.addSeparator()
+        menu.addAction("All projects...", self.show_home)
         menu.setToolTipsVisible(True)
 
     def _show_help(self):
@@ -537,7 +539,7 @@ class AppWindow(QMainWindow):
             dialogs.warning(
                 self, "Open a project first",
                 "This workspace needs a project folder. Open or create one "
-                "from the Project page, then try again.")
+                "from the Overview, then try again.")
             self._top_bar.set_active("project")
             self._on_mode_selected("project")
             return
@@ -558,7 +560,7 @@ class AppWindow(QMainWindow):
                 dialogs.warning(
                     self, "Add a study first",
                     "This workspace works on one study at a time. Add a "
-                    "study on the Project page and select it in the table, "
+                    "study on the Overview and select it in the table, "
                     "then open this workspace.")
                 self._top_bar.set_active("project")
                 self._on_mode_selected("project")
@@ -822,7 +824,7 @@ class AppWindow(QMainWindow):
         manifest; the size is left out when nothing is recorded."""
         study = self.current_study_path
         if study is None:
-            return "No study selected", "Choose one on the Project page"
+            return "No study selected", "Choose one on the Overview"
         from kosmic.manifest import study_overview
         try:
             dataset = study_overview(study)["dataset"] or {}
@@ -1123,13 +1125,38 @@ class AppWindow(QMainWindow):
             workspace = HomeWorkspace()
             workspace.tutorial_clicked.connect(self._start_tutorial)
             workspace.help_clicked.connect(self._open_help)
+            workspace.new_project_clicked.connect(self.open_new_project_wizard)
+            workspace.open_project_clicked.connect(self._open_project)
+            workspace.recent_project_clicked.connect(self.open_project_and_show)
+            self._home_workspace = workspace
+            self._refresh_home_recents()
         except Exception as e:
             workspace = self._build_error_page(
                 f"Home workspace could not be loaded:\n{e}")
         self._swap_placeholder_into_stack("home", workspace)
 
+    def show_home(self):
+        """Home: new, open and recent projects."""
+        self._top_bar.set_active(None)
+        self._on_mode_selected("home")
+
+    def _refresh_home_recents(self):
+        home = self._home_workspace
+        if home is not None:
+            current = self.current_project_dir
+            home.set_recent_projects(self._load_recent_projects(),
+                                     str(current) if current else None)
+
+    def open_project_and_show(self, folder: str):
+        """Open a project (from Home) and show its Overview."""
+        self._on_project_open_requested(folder)
+        if self.current_project_dir is not None:
+            self._top_bar.set_active("project")
+            self._on_mode_selected("project")
+
     def _activate_home(self):
         self._stack.setCurrentIndex(PAGE_HOME)
+        self._status_panel.update_status("")
         self._sidebar.set_workflow_steps([])
         self._sidebar.setVisible(False)
         self._refresh_sidebar_context()
@@ -1146,7 +1173,7 @@ class AppWindow(QMainWindow):
             workspace = ProjectWorkspace(last_directory=str(last))
             workspace.open_requested.connect(self._on_project_open_requested)
             workspace.new_project_requested.connect(self.open_new_project_wizard)
-            workspace.recent_project_clicked.connect(self._on_project_open_requested)
+            workspace.home_requested.connect(self.show_home)
             workspace.studies_add_requested.connect(self._on_studies_add_requested)
             workspace.refresh_requested.connect(self._refresh_project_workspace)
             workspace.combine_requested.connect(self._open_combine_dialog)
@@ -1165,7 +1192,6 @@ class AppWindow(QMainWindow):
             self.study_changed.connect(self._sync_scrna_to_active_study)
             self.study_changed.connect(self._sync_de_to_active_study)
             self._project_workspace = workspace
-            workspace.set_recent_projects(self._load_recent_projects())
             self._refresh_project_workspace()
             # Auto-reopen the last project on first load (subsequent
             # mode switches see current_project_dir set, no-op).

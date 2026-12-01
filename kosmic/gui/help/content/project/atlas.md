@@ -11,7 +11,7 @@ scRNA workspace the same way. It is optional: if every study is already
 annotated to a scheme you trust, skip it. Meta-analysis does not depend
 on it.
 
-On the Project page the **Shared atlas** line, under the studies table,
+On the Overview the **Shared atlas** line, under the studies table,
 says how far it has got: *Optional* before it exists (with *Create
 atlas*), then *Built*, *Annotated* and *Labels propagated*, beside its
 size and the genes the studies share. *Manage* holds *Rebuild atlas*,
@@ -22,10 +22,10 @@ analysis, differential expression or Figures.
 
 ```
 1. Prepare each study      Data → scRNA: Gene Names, Inspect (roles), QC
-2. Create atlas            Project page, Shared atlas line
+2. Create atlas            Overview, Shared atlas line
 3. Cluster the atlas       scRNA → Cluster, with Harmony on 'study'
 4. Annotate the atlas      scRNA → Cluster / Marker Check
-5. Propagate labels        Project page, Shared atlas > Manage
+5. Propagate labels        Overview, Shared atlas > Manage
 ```
 
 Steps 1 and 2 are the ones to be careful about; the rest is ordinary

@@ -1,7 +1,7 @@
-# The Project workspace
+# The Overview
 
-The Project workspace is where datasets are organised and prepared for
-analysis. A KOSMIC **project** is one cross-study analysis — for
+The Overview (the first tab in the top bar) is where a project's
+datasets are organised and prepared for analysis. A KOSMIC **project** is one cross-study analysis — for
 example, a meta-analysis of human heart single-nucleus datasets
 comparing dilated cardiomyopathy with non-failing donors.
 
@@ -12,13 +12,15 @@ Meta-Analysis. Keeping them separate is deliberate: a meta-analysis
 needs per-study results, and combining raw data first would throw that
 away.
 
-With no project open the page shows the welcome view: open a project,
-create one, or pick a recent one. The project menu at the top left of
-the window does the same from anywhere.
+Projects themselves are started, opened and switched on **Home** (click
+the KOSMIC logo): **New project…**, **Open project…** and your recent
+projects. KOSMIC opens on Home when no project is open. The project menu
+after the logo (the open project's name) does the same from anywhere,
+and its **All projects…** goes to Home.
 
 ## The page
 
-![The Project page: the project's name, the studies table, the shared atlas line, and where the project stands](img/project_page.png)
+![The Overview: the project's name, the studies table, the shared atlas line, and where the project stands](img/project_page.png)
 
 - At the top, the project's **name** and one line: how many studies and
   subsets it has, and whether it has a shared atlas.

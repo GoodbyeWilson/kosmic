@@ -13,7 +13,7 @@ counts source and one cell type of the project.
   [Statistical approach](../meta/statistics.md).
 
 The workspace needs an open project with a shared atlas, made with
-*Combine* on the Project page, and a DESeq2 run per cell type in two or more
+*Combine* on the Overview, and a DESeq2 run per cell type in two or more
 studies, made on the same counts.
 
 ## Choosing what to compare

@@ -15,15 +15,19 @@ arrow, at the top left of the window, after the KOSMIC logo. It has:
   used (folders that no longer exist are left out). The same list is on
   the welcome page when nothing is open.
 
-The Project page's **…** menu, next to **Add study**, also has
+The Overview's **…** menu, next to **Add study**, also has
 **New project…** and **Open another project…**.
 
+**Home** (click the KOSMIC logo, or *All projects…* in the project menu)
+has the same: **New project…**, **Open project…**, and your recent
+projects with the folders they are in.
+
 KOSMIC reopens the last project automatically when it starts. Use the
-project menu to switch projects.
+project menu or Home to switch projects.
 
 ## The New project wizard
 
-*New project…*, or *Create New Project…* on the welcome page, walks
+*New project…* (on Home or in the project menu) walks
 through setting a project up, one page at a time:
 
 1. **Create project** — a name and the folder it goes in. KOSMIC makes
@@ -37,10 +41,10 @@ through setting a project up, one page at a time:
    one at a time, and each study shows its state (*Waiting*,
    *Converting*, *Has data*). You can leave any study for later.
 4. **Review** — what was made. *Finish* opens the project; conversions
-   still running carry on, and the project page's Status column shows
+   still running carry on, and the Overview's Status column shows
    them arriving.
 
-Studies and data can also be added later, from the project page (*Add
+Studies and data can also be added later, from the Overview (*Add
 study*, and a study's *Add data*).
 
 ## What is safe to touch

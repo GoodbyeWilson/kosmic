@@ -129,6 +129,6 @@ You now know how to:
 2. Run clustering to find cell populations
 3. Subset to a specific cell type for focused analysis
 
-The tutorial data remains loaded — feel free to explore the different tabs. When you're ready to work with your own data, open or create a project from the Project page.
+The tutorial data remains loaded — feel free to explore the different tabs. When you're ready to work with your own data, open or create a project from Home (the KOSMIC logo).
 """
 next_text = "Finish Tutorial"

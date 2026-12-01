@@ -1,7 +1,7 @@
 # Review
 
 Meta-analysis pools studies that have **DE results** and **pseudobulk
-counts**. The Project page shows who has them, and sends you on to
+counts**. The Overview shows who has them, and sends you on to
 Meta-Analysis once two do.
 
 ## The table as a progress view

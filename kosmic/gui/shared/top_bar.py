@@ -228,7 +228,7 @@ class TopBar(QWidget):
 
     # (mode_key, icon, label), in tab order.
     _MODE_ITEMS = (
-        ("project", "folder-open",  "Project"),
+        ("project", "folder-open",  "Overview"),
         ("scrna",   "umap",         "Single-cell analysis"),
         ("de",      "volcano",      "Differential expression"),
         ("meta",    "forest-plot",  "Meta-analysis"),
@@ -328,7 +328,8 @@ class TopBar(QWidget):
         btn.set_kind("restore" if maximised else "maximise")
         btn.setToolTip("Restore down" if maximised else "Maximise")
 
-    def set_active(self, mode: str):
+    def set_active(self, mode: str | None):
+        """Highlight the tab for 'mode'; None (Home) highlights none."""
         for key, tab in self._tabs.items():
             tab.set_active(key == mode)
 

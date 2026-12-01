@@ -79,7 +79,7 @@ plugins:
 nav:
   - Home: index.md
   - Installation: install.md
-  - Project:
+  - Overview:
       - project/index.md
       - Project folder: project/project.md
       - Add studies: project/studies.md

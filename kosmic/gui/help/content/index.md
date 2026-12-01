@@ -141,7 +141,7 @@ disease might contain:
 - Study 2 — human brain snRNA-seq dataset from a second publication
 - Study 3 — human brain scRNA-seq dataset from a third publication
 
-The [Project workspace](project/index.md) shows these studies together
+The [Overview](project/index.md) shows these studies together
 and records how far each has progressed through the analysis.
 
 From there, the main KOSMIC workspaces perform different parts of the
@@ -181,14 +181,14 @@ annotation releases can be compared.
 ## Getting started
 
 Install KOSMIC following the [installation guide](install.md). For a
-new analysis, then begin in the [Project workspace](project/index.md).
+new analysis, then begin in the [Overview](project/index.md).
 
 Create a project for the biological question you want to investigate,
 then add your first scRNA-seq or snRNA-seq dataset as a study. KOSMIC
 will guide you through importing the expression data and preparing the
 study for analysis.
 
-As the study progresses, its status is shown in the Project workspace
+As the study progresses, its status is shown in the Overview
 and the *Next step* panel indicates which part of the analysis is
 ready to be performed next.
 

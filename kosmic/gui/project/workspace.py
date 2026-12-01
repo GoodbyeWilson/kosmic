@@ -11,7 +11,8 @@
 #   foot          where the project stands, and the next action or
 #                 Continue to meta-analysis
 #
-# With no project open the page is the welcome view (open, create, recent).
+# With no project open the page says so and offers New and Open; the
+# recent projects are on Home.
 # Creating a project is guided by the New project wizard (new_project_wizard). Readiness and the
 # next action come from 'kosmic.project_workflow', which reads what is on disk.
 #
@@ -141,7 +142,7 @@ class ProjectWorkspace(QWidget):
 
     open_requested = pyqtSignal(str)        # absolute path to open
     new_project_requested = pyqtSignal()    # open the New project wizard
-    recent_project_clicked = pyqtSignal(str)  # absolute path from recents list
+    home_requested = pyqtSignal()           # show Home (recent projects)
     studies_add_requested = pyqtSignal(list)  # accession names to scaffold
     refresh_requested = pyqtSignal()
     study_action_requested = pyqtSignal(str, str)  # (accession, action). action in:
@@ -209,14 +210,14 @@ class ProjectWorkspace(QWidget):
         outer.setSpacing(14)
         outer.addStretch(2)
 
-        title = QLabel("Open a project to begin")
+        title = QLabel("No project open")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title.setProperty("role", "page_title")
         outer.addWidget(title)
 
         subtitle = SecondaryLabel(
             "A KOSMIC project is a folder containing one subfolder per "
-            "study. Open one, create one, or pick a recent project."
+            "study. Start a new one, or open one you have."
         )
         subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
         subtitle.setWordWrap(True)
@@ -225,36 +226,26 @@ class ProjectWorkspace(QWidget):
 
         btn_row = QHBoxLayout()
         btn_row.addStretch()
-        open_btn = PrimaryButton("  Open Project...")
-        open_btn.setFixedWidth(200)
-        open_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        open_btn.clicked.connect(self.choose_project_to_open)
-        btn_row.addWidget(open_btn)
-        self._welcome_open_btn = open_btn
-        create_btn = SecondaryButton("Create New Project...")
-        create_btn.setFixedWidth(220)
+        create_btn = PrimaryButton("New project...")
         create_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         create_btn.clicked.connect(self.new_project_requested.emit)
         btn_row.addWidget(create_btn)
+        open_btn = SecondaryButton("Open project...")
+        open_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        open_btn.clicked.connect(self.choose_project_to_open)
+        btn_row.addWidget(open_btn)
         btn_row.addStretch()
         outer.addLayout(btn_row)
 
-        outer.addSpacing(16)
-
-        self._recents_header = SecondaryLabel("Recent projects")
-        self._recents_header.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        rh_font = self._recents_header.font()
-        rh_font.setBold(True)
-        self._recents_header.setFont(rh_font)
-        self._recents_header.hide()
-        outer.addWidget(self._recents_header)
-
-        self._recents_container = QWidget()
-        self._recents_layout = QVBoxLayout(self._recents_container)
-        self._recents_layout.setContentsMargins(0, 4, 0, 0)
-        self._recents_layout.setSpacing(2)
-        self._recents_layout.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-        outer.addWidget(self._recents_container)
+        home_row = QHBoxLayout()
+        home_row.addStretch()
+        home_link = QPushButton("Recent projects are on Home")
+        home_link.setProperty("role", "link_accent")
+        home_link.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        home_link.clicked.connect(self.home_requested.emit)
+        home_row.addWidget(home_link)
+        home_row.addStretch()
+        outer.addLayout(home_row)
 
         outer.addStretch(3)
         return pane
@@ -508,7 +499,6 @@ class ProjectWorkspace(QWidget):
         dlg.exec()
 
     def refresh_theme(self):
-        self._welcome_open_btn.setIcon(make_icon("folder", "#ffffff", 16))
         refresh_icons([self._add_study_btn, self._project_more_btn, self._manage_btn,
                        *self._row_menu_buttons()])
         self._atlas_icon.setPixmap(make_icon("layers", get_color('accent_primary'), 22)
@@ -519,26 +509,6 @@ class ProjectWorkspace(QWidget):
     def set_last_directory(self, directory: str) -> None:
         """Remember a directory to default the next file dialog to."""
         self._last_directory = directory or str(Path.home())
-
-    def set_recent_projects(self, paths) -> None:
-        """Render the welcome page's recent-projects list (the top bar's
-        project menu lists them too)."""
-        valid = [str(p) for p in paths if p and Path(p).is_dir()]
-        layout = self._recents_layout
-        while layout.count():
-            item = layout.takeAt(0)
-            w = item.widget()
-            if w is not None:
-                w.deleteLater()
-        self._recents_header.setVisible(bool(valid))
-        for path in valid:
-            btn = QPushButton(Path(path).name)
-            btn.setToolTip(path)
-            btn.setFlat(True)
-            btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-            btn.clicked.connect(
-                lambda _c=False, p=path: self.recent_project_clicked.emit(p))
-            layout.addWidget(btn)
 
     # ------------------------------------------------------------------
     # Readiness: header, atlas, foot
