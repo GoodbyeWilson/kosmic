@@ -78,6 +78,6 @@ def test_the_three_pages_share_the_frame(app):
         assert page.page_header.title.text() == "Load Data"
         assert not page.action_bar.continue_btn.isEnabled()
         assert page._overview.maximumWidth() == page._overview.COLUMN_MAX_WIDTH
-    assert meta._select_header.title.text() == "Select Studies"
+    assert meta._select_header.title.text() == "Load Data"
     assert not meta._select_bar.continue_btn.isEnabled()
     assert meta._select_bar.continue_btn.text() == "Continue to Gene Meta-Analysis"

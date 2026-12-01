@@ -54,7 +54,7 @@ def meta_df():
 
 def test_the_workspace_has_one_flow(app):
     steps = [t for t, _ in MetaAnalysisWorkspace.STEPS]
-    assert steps == ["Select Studies", "Gene Meta-Analysis", "Enrichment",
+    assert steps == ["Load Data", "Gene Meta-Analysis", "Enrichment",
                      "Validation", "Methods"]
     assert len(MetaAnalysisWorkspace.STEPS) == len(MetaAnalysisWorkspace._PAGE_MAP)
     # No mode to choose: no mode chooser, no Hypothesis or pathway pages.
@@ -362,7 +362,7 @@ def test_no_control_demands_a_wildly_oversized_card(enrich):
         enrich.hide()
 
 
-# -- Select Studies: choose a cell type, rescan on activation ---------
+# -- Load Data: choose a cell type, rescan on activation --------------
 
 def _write_de(project, study, accession):
     from kosmic.paths import de_stats_dir
@@ -415,8 +415,7 @@ def test_choosing_a_cell_type_selects_it_in_every_study(app, per_cell_type_proje
     assert sorted(ws.dataset_labels) == [
         "Chaffin_Endothelial_Cell", "Guo_Endothelial_Cell",
         "Koenig_Endothelial_Cell"]
-    shown = [name for _w, name in ws._visible_study_rows()]
-    assert sorted(shown) == sorted(ws.dataset_labels)
+    assert sorted(ws.included()) == sorted(ws.dataset_labels)
 
 
 def test_combined_atlas_results_are_not_offered_as_a_study(
@@ -679,17 +678,40 @@ def test_the_settings_card_follows_min_studies_and_the_de_method(app, tmp_path):
     assert "a gene needs 5 of 5 studies" in lines and "DE input: DESeq2" in lines
 
 
-def test_a_large_pool_lists_nothing_until_a_cell_type_is_chosen(app, per_cell_type_project):
-    """Per-cell-type DE gives one entry per cell type and study; the page
-    starts on 'Choose a cell type...' rather than listing them all."""
+def test_the_studies_are_listed_before_a_cell_type_is_chosen(app, per_cell_type_project):
+    """Per-cell-type DE gives one result per cell type and study; the page
+    lists the studies at once, one row each, and includes nothing until a
+    cell type is chosen."""
     ws = _scanned(per_cell_type_project)
     combo = ws._cell_type_combo
     assert combo.currentText() == "Choose a cell type..."
-    assert ws._visible_study_rows() == []
-    combo.setCurrentIndex(combo.findData("__all__"))
-    assert len(ws._visible_study_rows()) == 7
+    assert combo.findData("__all__") == -1          # no pooling across cell types
+    table = ws._study_table
+    rows = {table.item(r, 0).text(): table.item(r, 1).text()
+            for r in range(table.rowCount())}
+    assert rows == {"Chaffin": "2 cell types", "Guo": "2 cell types",
+                    "Koenig": "3 cell types"}
+    assert ws.included() == []
+    combo.setCurrentIndex(combo.findData("Rare"))   # disabled: in one study only
     combo.setCurrentIndex(combo.findData("Endothelial_Cell"))
-    assert len(ws._visible_study_rows()) == 3
+    assert table.horizontalHeaderItem(2).text() == "Endothelial_Cell"
+    assert sorted(ws.included()) == ["Chaffin_Endothelial_Cell", "Guo_Endothelial_Cell",
+                                     "Koenig_Endothelial_Cell"]
+    # Unticking a study leaves it out of the pool.
+    table.item(1, 3).setCheckState(Qt.CheckState.Unchecked)
+    assert sorted(ws.dataset_labels) == ["Chaffin_Endothelial_Cell",
+                                         "Koenig_Endothelial_Cell"]
+
+
+def test_a_study_without_the_cell_type_says_so(app, per_cell_type_project):
+    _write_de(per_cell_type_project, "Youness", "Youness_CD8_T_Cell")
+    ws = _scanned(per_cell_type_project)
+    combo = ws._cell_type_combo
+    combo.setCurrentIndex(combo.findData("Endothelial_Cell"))
+    table = ws._study_table
+    row = next(r for r in range(table.rowCount()) if table.item(r, 0).text() == "Youness")
+    assert table.item(row, 2).text() == "No result for this cell type"
+    assert not table.item(row, 3).flags() & Qt.ItemFlag.ItemIsUserCheckable
 
 
 def test_a_small_pool_is_listed_at_once(app, tmp_path):
@@ -697,4 +719,5 @@ def test_a_small_pool_is_listed_at_once(app, tmp_path):
         _write_de(tmp_path, study, study)
     ws = _scanned(tmp_path)
     assert ws._cell_type_combo.findData("__choose__") == -1
-    assert len(ws._visible_study_rows()) == 3
+    assert ws._cell_type_combo.currentText() == "Whole study  (3 studies)"
+    assert sorted(ws.included()) == ["Chaffin", "Guo", "Koenig"]

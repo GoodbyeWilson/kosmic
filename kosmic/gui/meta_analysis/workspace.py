@@ -9,11 +9,14 @@ from kosmic.gui.shared.widgets.dataset_overview import DatasetOverview
 from kosmic.gui.shared.widgets.page_frame import PageActionBar, PageHeader
 
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
-    QLabel, QPushButton, QCheckBox, QComboBox, QFileDialog,
-    QFrame, QScrollArea, QStackedWidget,
+    QWidget, QVBoxLayout, QHBoxLayout, QAbstractItemView, QHeaderView,
+    QLabel, QPushButton, QComboBox, QFileDialog,
+    QFrame, QScrollArea, QStackedWidget, QTableWidget, QTableWidgetItem,
 )
 from PyQt6.QtCore import QSettings, Qt, pyqtSignal
+from PyQt6.QtGui import QColor
+
+from kosmic.gui.shared.theme import get_color
 
 from kosmic.paths import meta_output_dir
 from kosmic.meta_analysis.io import (
@@ -28,12 +31,13 @@ from kosmic.meta_analysis.io import (
     split_cell_types,
 )
 
-# Choices in the Select Studies cell-type box that are not cell types.
-_ALL_ENTRIES = '__all__'
-# Shown first when the pool is too large to list unasked: no rows.
+# Choices in the Load Data cell-type box that are not cell types: the
+# prompt shown until one is chosen, and the studies' whole-study results.
 _CHOOSE = '__choose__'
 _WHOLE_STUDY = '__whole__'
-_EXTERNAL = '__external__'
+
+# The studies table on Load Data.
+_COL_STUDY, _COL_RESULTS, _COL_CHOSEN, _COL_INCLUDE, _COL_REMOVE = range(5)
 
 
 class MetaAnalysisWorkspace(QWidget):
@@ -60,7 +64,7 @@ class MetaAnalysisWorkspace(QWidget):
         self.progress_bar = None
         self._step_completed = {}
 
-        # Dataset state (populated by the Select Studies page)
+        # Dataset state (populated by the Load Data page)
         self.datasets = []
         self.dataset_labels = []
 
@@ -74,10 +78,6 @@ class MetaAnalysisWorkspace(QWidget):
         self._load_settings()
 
     # Stack page constants -- index into self._master_stack.
-    #: Discovered-entry count above which nothing is
-    #: pre-selected -- see _rescan_project.
-    _AUTOSELECT_LIMIT = 4
-
     PAGE_SELECT           = 0
     PAGE_GENE_MA          = 1
     PAGE_ENRICHMENT       = 2
@@ -90,7 +90,7 @@ class MetaAnalysisWorkspace(QWidget):
 
     # The sidebar steps.
     STEPS = (
-        ("Select Studies", "Review and confirm loaded DE results."),
+        ("Load Data", "The studies' DE results to pool."),
         ("Gene Meta-Analysis", "Pool gene effects across all studies."),
         ("Enrichment", "Pathway enrichment of the pooled gene list."),
         ("Validation", "Stability of the result, and outside evidence for it."),
@@ -182,13 +182,15 @@ class MetaAnalysisWorkspace(QWidget):
     # ------------------------------------------------------------------
 
     def _build_import_studies_page(self) -> QWidget:
-        """Page 1: choose which project studies feed the meta-analysis.
+        """Page 1, Load Data: the DE results that feed the meta-analysis.
 
-        ADR-001: studies with DE results are discovered from the project
-        and all selected by default; external CSVs are the escape hatch."""
+        ADR-001: studies with DE results are discovered from the project;
+        external CSVs are the escape hatch. The studies are listed at once,
+        one row each; choosing a cell type includes its result from every
+        study that has one."""
         self._all_gene_datasets = []
         self._excluded_studies = set()
-        #: Above this many discovered entries, nothing is pre-selected.
+        #: The user has chosen or ticked something: a rescan keeps it.
         self._selection_touched = False
 
         # The page frame, as on the Load Data pages: header, a top-left
@@ -199,7 +201,7 @@ class MetaAnalysisWorkspace(QWidget):
         outer.setSpacing(0)
         header = PageHeader()
         header.set_text(
-            "Select Studies",
+            "Load Data",
             "The DE results to pool: one counts source and one cell type.")
         outer.addWidget(header)
         self._select_header = header
@@ -224,12 +226,6 @@ class MetaAnalysisWorkspace(QWidget):
         data_title = QLabel("Studies with DE results")
         data_title.setProperty("role", "card_subtitle")
         data_layout.addWidget(data_title)
-        self._select_summary = CaptionLabel(
-            "Studies with differential-expression results are discovered "
-            "from the project automatically."
-        )
-        self._select_summary.setWordWrap(True)
-        data_layout.addWidget(self._select_summary)
         self._rescan_btn = SecondaryButton("Rescan")
         self._rescan_btn.setToolTip(
             "Look for DE results again, e.g. after running DE on a study.")
@@ -239,67 +235,57 @@ class MetaAnalysisWorkspace(QWidget):
         self.add_btn.setToolTip("Add a DE results CSV from outside this project.")
         self.add_btn.clicked.connect(self._add_datasets)
 
-        # A per-cell-type run writes one accession per cell type, so this
-        # list went from a handful of studies to a couple of dozen rows.
-        # Ticking them by hand, or worse leaving them all ticked, is how
-        # you end up pooling fibroblasts with endothelium. Choosing a cell
-        # type selects that type in every study and nothing else.
-        tools_grid = QGridLayout()
-        tools_grid.setHorizontalSpacing(6)
-        tools_grid.setVerticalSpacing(6)
-        tools_grid.setColumnStretch(1, 1)
-        # One counts source at a time (ADR-015): a study can hold DE runs
-        # on its original counts and on DecontX counts, which are separate
-        # analyses and must not be pooled together.
-        tools_grid.addWidget(QLabel("Counts:"), 0, 0)
+        # One counts source (ADR-015: original and DecontX counts are
+        # separate analyses) and one cell type at a time: pooling
+        # fibroblasts with endothelium is not a meta-analysis. Choosing a
+        # cell type includes it from every study that has it.
+        choose_row = QHBoxLayout()
+        choose_row.setSpacing(T.SPACE_SM)
+        choose_row.addWidget(QLabel("Counts"))
         self._counts_combo = QComboBox()
         self._counts_combo.setToolTip(
             "The counts the study results were made on. Only results on\n"
             "the chosen counts are listed and pooled, and they are saved\n"
             "under meta_analysis/<counts>/.")
         self._counts_combo.currentIndexChanged.connect(self._on_counts_chosen)
-        tools_grid.addWidget(self._counts_combo, 0, 1, 1, 3)
-        tools_grid.addWidget(QLabel("Cell type:"), 1, 0)
+        choose_row.addWidget(self._counts_combo, 1)
+        choose_row.addSpacing(T.SPACE_MD)
+        choose_row.addWidget(QLabel("Cell type"))
         self._cell_type_combo = QComboBox()
         self._cell_type_combo.setToolTip(
-            "Choose a cell type to select it in every study that has it.\n"
+            "Choose a cell type to include it from every study that has it.\n"
             "Pooling is only meaningful within one cell type. Types found\n"
             f"in fewer than {MIN_STUDIES} studies cannot be pooled and are "
             "greyed out.")
         self._cell_type_combo.currentIndexChanged.connect(
             self._on_cell_type_chosen)
-        tools_grid.addWidget(self._cell_type_combo, 1, 1, 1, 3)
+        choose_row.addWidget(self._cell_type_combo, 1)
+        data_layout.addLayout(choose_row)
 
-        self._select_all_btn = SecondaryButton("Select all")
-        self._select_all_btn.clicked.connect(lambda: self._set_all_shown(True))
-        tools_grid.addWidget(self._select_all_btn, 2, 2)
+        # The studies, one row each, listed before anything is chosen.
+        table = self._study_table = QTableWidget(0, 5)
+        table.setHorizontalHeaderLabels(
+            ["Study", "DE results", "Chosen cell type", "Include", ""])
+        table.verticalHeader().setVisible(False)
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        head = table.horizontalHeader()
+        head.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        for col in (_COL_STUDY, _COL_RESULTS, _COL_CHOSEN):
+            head.setSectionResizeMode(col, QHeaderView.ResizeMode.Stretch)
+        for col in (_COL_INCLUDE, _COL_REMOVE):
+            head.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
+        table.itemChanged.connect(self._on_include_changed)
+        data_layout.addWidget(table)
 
-        self._select_none_btn = SecondaryButton("Clear")
-        self._select_none_btn.clicked.connect(lambda: self._set_all_shown(False))
-        tools_grid.addWidget(self._select_none_btn, 2, 3)
-        data_layout.addLayout(tools_grid)
-
-        # A fixed-height scroller, so filtering changes what is listed
-        # and nothing else. Rows used to sit straight in the layout, so
-        # hiding some shrank the panel and shifted everything on screen.
-        checks_host = QWidget()
-        self._study_checks_layout = QVBoxLayout(checks_host)
-        self._study_checks_layout.setContentsMargins(0, 0, 0, 0)
-        self._study_checks_layout.setSpacing(4)
-        # AlignTop rather than a trailing spacer: _render_study_checklist
-        # empties this layout item by item and would eat the spacer.
-        self._study_checks_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
-
-        checks_scroll = QScrollArea()
-        checks_scroll.setWidgetResizable(True)
-        checks_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        checks_scroll.setHorizontalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        checks_scroll.setProperty("role", "thin_scroll")
-        checks_scroll.setFixedHeight(280)
-        checks_scroll.setWidget(checks_host)
-        data_layout.addWidget(checks_scroll)
-
+        self._select_summary = CaptionLabel(
+            "Studies with differential-expression results are discovered "
+            "from the project automatically.")
+        self._select_summary.setWordWrap(True)
+        data_layout.addWidget(self._select_summary)
         self._no_eligible_label = CaptionLabel(
             "No DE results found in this project yet. Run Differential "
             "Expression on a study first, or import an external result.")
@@ -321,11 +307,11 @@ class MetaAnalysisWorkspace(QWidget):
 
         def _confirm_and_continue():
             if self.datasets:
-                self.mark_step_complete(0)  # Select Studies
+                self.mark_step_complete(0)  # Load Data
             self.switch_page(1)  # advance to Gene Meta-Analysis
         bar.set_continue("Gene Meta-Analysis", _confirm_and_continue,
                          "Go to the next step: pool gene effects across the studies.")
-        bar.set_continue_enabled(False, "Select studies first.")
+        bar.set_continue_enabled(False, "Include at least one study first.")
         outer.addWidget(bar)
         self._select_bar = bar
         return page
@@ -412,15 +398,14 @@ class MetaAnalysisWorkspace(QWidget):
         names = {d['name'] for d in self._all_gene_datasets}
         self._excluded_studies &= names
 
-        # Pre-ticking everything was fine when a project held three or
-        # four studies. Once per-cell-type DE writes an accession per
-        # cell type it is an actively wrong default: running as-loaded
-        # would pool fibroblasts with endothelium. Above a handful of
-        # entries, start from nothing and make the choice deliberate.
-        if len(names) > self._AUTOSELECT_LIMIT and not self._selection_touched:
-            self._excluded_studies = set(names)
-
-        self._render_study_checklist()
+        # Until the user chooses, the pool is the chosen cell type's
+        # results and nothing else: with per-cell-type DE, ticking every
+        # result would pool fibroblasts with endothelium. A project with
+        # one kind of result (whole studies only) has it chosen for it.
+        self._populate_cell_type_combo()
+        if not self._selection_touched:
+            self._select_group(self._cell_type_combo.currentData())
+        self._render_study_table()
         self._apply_study_selection()
         self._log(f"Meta-analysis: found {len(by_accession)} DE result(s) "
                   f"from {len(by_folder)} studies")
@@ -498,7 +483,7 @@ class MetaAnalysisWorkspace(QWidget):
         """Rescan when DE results were added or rewritten since the last scan.
 
         DE run in this session writes its results while the Meta workspace
-        is off screen; without this, Select Studies still says it found
+        is off screen; without this, Load Data still says it found
         none. A rescan reloads every result table, so it runs only when the
         set of files or their modification times changed.
         """
@@ -561,7 +546,7 @@ class MetaAnalysisWorkspace(QWidget):
             except Exception as e:
                 dialogs.warning(self, "Error", f"Failed to load {filepath}:\n{str(e)}")
 
-        self._render_study_checklist()
+        self._render_study_table()
         self._apply_study_selection()
 
     def _remove_external(self, name: str):
@@ -570,168 +555,167 @@ class MetaAnalysisWorkspace(QWidget):
             d for d in self._all_gene_datasets
             if not (d.get('external') and d['name'] == name)]
         self._excluded_studies.discard(name)
-        self._render_study_checklist()
+        self._render_study_table()
         self._apply_study_selection()
 
-    def _on_study_check_toggled(self, name: str, checked: bool):
+    def _on_include_changed(self, item) -> None:
+        """A tick in the Include column."""
+        name = item.data(Qt.ItemDataRole.UserRole)
+        if item.column() != _COL_INCLUDE or not name:
+            return
         self._selection_touched = True
-        if checked:
+        if item.checkState() == Qt.CheckState.Checked:
             self._excluded_studies.discard(name)
         else:
             self._excluded_studies.add(name)
         self._apply_study_selection()
 
-    def _render_study_checklist(self):
-        """Rebuild the eligible-studies checkbox rows from the pool."""
-        while self._study_checks_layout.count():
-            item = self._study_checks_layout.takeAt(0)
-            w = item.widget()
-            if w:
-                w.deleteLater()
-
+    def _study_rows(self):
+        """(study, {group: result}) per study folder in name order, then the
+        imported results."""
+        studies: dict[str, dict] = {}
+        externals = []
         for d in self._all_gene_datasets:
-            row = QWidget()
-            row_layout = QHBoxLayout(row)
-            row_layout.setContentsMargins(0, 0, 0, 0)
-            row_layout.setSpacing(8)
-            label = f"{d['name']}  ({len(d['df']):,} genes)"
             if d.get('external'):
-                label += "  · external"
-            cb = QCheckBox(label)
-            cb.setChecked(d['name'] not in self._excluded_studies)
-            cb.toggled.connect(
-                lambda checked, n=d['name']:
-                self._on_study_check_toggled(n, checked))
-            row.setProperty("study_name", d['name'])
-            row.setProperty("group", self._group_of(d))
-            row_layout.addWidget(cb)
-            row_layout.addStretch()
-            if d.get('external'):
-                rm = QPushButton("Remove")
-                rm.setProperty("role", "row_action")
-                rm.clicked.connect(
-                    lambda _c=False, n=d['name']: self._remove_external(n))
-                row_layout.addWidget(rm)
-            self._study_checks_layout.addWidget(row)
+                externals.append(d)
+            else:
+                studies.setdefault(d.get('study') or d['name'], {})[self._group_of(d)] = d
+        return sorted(studies.items()), externals
 
-        self._no_eligible_label.setVisible(not self._all_gene_datasets)
-        self._populate_cell_type_combo()
-        self._apply_study_filter()
+    def _render_study_table(self):
+        """One row per study: what DE results it has, its result for the
+        chosen cell type, and whether that is included; then one row per
+        imported result."""
+        table = self._study_table
+        group = self._cell_type_combo.currentData()
+        chosen = group not in (None, _CHOOSE)
+        table.setHorizontalHeaderLabels(
+            ["Study", "DE results",
+             self._group_label(group) if chosen else "Chosen cell type",
+             "Include", ""])
+        studies, externals = self._study_rows()
+        table.blockSignals(True)
+        table.setRowCount(len(studies) + len(externals))
+        for r, (study, by_group) in enumerate(studies):
+            n_types = sum(1 for g in by_group if g != _WHOLE_STUDY)
+            has = (["Whole study"] if _WHOLE_STUDY in by_group else []) + (
+                [f"{n_types} cell type{'s' if n_types != 1 else ''}"] if n_types else [])
+            entry = by_group.get(group) if chosen else None
+            if not chosen:
+                result = "—"
+            elif entry is None:
+                result = "No result for this cell type"
+            else:
+                result = f"{len(entry['df']):,} genes"
+            self._set_study_row(r, study, ", ".join(has), result, entry,
+                                warn=chosen and entry is None)
+        for i, d in enumerate(externals, start=len(studies)):
+            self._set_study_row(i, d['name'], "Imported file",
+                                f"{len(d['df']):,} genes", d, removable=True)
+        table.blockSignals(False)
+        rows = table.rowCount()
+        table.setFixedHeight(table.horizontalHeader().sizeHint().height()
+                             + rows * table.verticalHeader().defaultSectionSize() + 2)
+        table.setVisible(rows > 0)
+        self._no_eligible_label.setVisible(rows == 0)
+
+    def _set_study_row(self, r, name, results, result, entry, *,
+                       warn=False, removable=False):
+        table = self._study_table
+        cells = (QTableWidgetItem(name), QTableWidgetItem(results),
+                 QTableWidgetItem(result))
+        if warn:
+            cells[2].setForeground(QColor(get_color('warning')))
+        for col, item in zip((_COL_STUDY, _COL_RESULTS, _COL_CHOSEN), cells):
+            table.setItem(r, col, item)
+        include = QTableWidgetItem()
+        if entry is None:
+            include.setFlags(Qt.ItemFlag.NoItemFlags)
+        else:
+            include.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable)
+            include.setCheckState(
+                Qt.CheckState.Unchecked if entry['name'] in self._excluded_studies
+                else Qt.CheckState.Checked)
+            include.setData(Qt.ItemDataRole.UserRole, entry['name'])
+        table.setItem(r, _COL_INCLUDE, include)
+        table.removeCellWidget(r, _COL_REMOVE)
+        table.setItem(r, _COL_REMOVE, QTableWidgetItem(""))
+        if removable:
+            btn = QPushButton("Remove")
+            btn.setProperty("role", "row_action")
+            btn.setToolTip("Take this imported result out of the list.")
+            btn.clicked.connect(lambda _c=False, n=name: self._remove_external(n))
+            table.setCellWidget(r, _COL_REMOVE, btn)
+
+    def included(self) -> list[str]:
+        """The names ticked in the Include column, top to bottom."""
+        table = self._study_table
+        out = []
+        for r in range(table.rowCount()):
+            item = table.item(r, _COL_INCLUDE)
+            if item is not None and item.checkState() == Qt.CheckState.Checked:
+                out.append(item.data(Qt.ItemDataRole.UserRole))
+        return out
 
     @staticmethod
     def _group_of(d) -> str:
-        """The cell-type box choice an entry belongs to."""
-        if d.get('external'):
-            return _EXTERNAL
+        """The cell-type box choice a project result belongs to."""
         return d.get('cell_type') or _WHOLE_STUDY
+
+    @staticmethod
+    def _group_label(group) -> str:
+        return "Whole study" if group == _WHOLE_STUDY else str(group)
 
     def _populate_cell_type_combo(self):
         """Offer each cell type once, with the number of studies that have it.
 
-        Keeps the current choice across a rescan when it still exists.
-        Choices found in fewer than MIN_STUDIES studies are shown but
-        disabled, since the pooling step would refuse them.
+        "Choose a cell type..." comes first unless the project has one kind
+        of result. Keeps the current choice across a rescan when it still
+        exists. Choices found in fewer than MIN_STUDIES studies are shown
+        but disabled, since the pooling step would refuse them.
         """
         combo = self._cell_type_combo
         previous = combo.currentData()
         counts: dict[str, int] = {}
         for d in self._all_gene_datasets:
-            g = self._group_of(d)
-            counts[g] = counts.get(g, 0) + 1
+            if not d.get('external'):
+                g = self._group_of(d)
+                counts[g] = counts.get(g, 0) + 1
 
         combo.blockSignals(True)
         combo.clear()
-        # A large pool (per-cell-type DE gives one entry per cell type and
-        # study) is not listed until a cell type is chosen.
-        many = len(self._all_gene_datasets) > self._AUTOSELECT_LIMIT
-        if many:
+        if len(counts) != 1:
             combo.addItem("Choose a cell type...", _CHOOSE)
-        combo.addItem(f"All entries ({len(self._all_gene_datasets)})",
-                      _ALL_ENTRIES)
-        special = {_WHOLE_STUDY: "Whole study", _EXTERNAL: "External imports"}
-        order = ([g for g in (_WHOLE_STUDY,) if g in counts]
-                 + sorted(g for g in counts if g not in special)
-                 + [g for g in (_EXTERNAL,) if g in counts])
+        order = ([_WHOLE_STUDY] if _WHOLE_STUDY in counts else []) + sorted(
+            g for g in counts if g != _WHOLE_STUDY)
         model = combo.model()
         for g in order:
             n = counts[g]
-            unit = "study" if n == 1 else "studies"
-            if g == _EXTERNAL:
-                unit = "result" if n == 1 else "results"
-            combo.addItem(f"{special.get(g, g)}  ({n} {unit})", g)
-            if g != _EXTERNAL and n < MIN_STUDIES:
+            combo.addItem(f"{self._group_label(g)}  ({n} {'study' if n == 1 else 'studies'})", g)
+            if n < MIN_STUDIES:
                 model.item(combo.count() - 1).setEnabled(False)
         idx = combo.findData(previous) if previous is not None else -1
         combo.setCurrentIndex(idx if idx >= 0 else 0)
         combo.blockSignals(False)
 
+    def _select_group(self, group) -> None:
+        """Include the chosen group's result from every study, and no
+        other project result; imported results keep their ticks."""
+        externals = {d['name'] for d in self._all_gene_datasets if d.get('external')}
+        self._excluded_studies = {
+            d['name'] for d in self._all_gene_datasets
+            if not d.get('external') and (group in (None, _CHOOSE)
+                                          or self._group_of(d) != group)
+        } | (self._excluded_studies & externals)
+
     def _on_cell_type_chosen(self, _index=None):
-        """Show the chosen group and select exactly it."""
+        """Include the chosen cell type from every study that has it."""
         group = self._cell_type_combo.currentData()
-        if group not in (None, _ALL_ENTRIES, _CHOOSE):
+        if group not in (None, _CHOOSE):
             self._selection_touched = True
-            self._excluded_studies = {
-                d['name'] for d in self._all_gene_datasets
-                if self._group_of(d) != group}
-            for i in range(self._study_checks_layout.count()):
-                w = self._study_checks_layout.itemAt(i).widget()
-                if w is None:
-                    continue
-                for cb in w.findChildren(QCheckBox):
-                    cb.blockSignals(True)
-                    cb.setChecked(w.property("study_name")
-                                  not in self._excluded_studies)
-                    cb.blockSignals(False)
+            self._select_group(group)
             self._apply_study_selection()
-        self._apply_study_filter()
-
-    def _visible_study_rows(self):
-        """Rows currently passing the filter, as (widget, name) pairs."""
-        rows = []
-        for i in range(self._study_checks_layout.count()):
-            item = self._study_checks_layout.itemAt(i)
-            w = item.widget() if item else None
-            if w is None or w.isHidden():
-                continue
-            rows.append((w, str(w.property("study_name") or "")))
-        return rows
-
-    def _apply_study_filter(self, _index=None):
-        """Show only the chosen cell type's rows, and relabel the buttons.
-
-        The buttons act on what is shown rather than on everything, so a
-        Select all never quietly ticks rows of another cell type.
-        """
-        group = self._cell_type_combo.currentData()
-        filtered = group not in (None, _ALL_ENTRIES)
-        n_shown = 0
-        for i in range(self._study_checks_layout.count()):
-            item = self._study_checks_layout.itemAt(i)
-            w = item.widget() if item else None
-            if w is None:
-                continue
-            match = group != _CHOOSE and (
-                not filtered or w.property("group") == group)
-            w.setVisible(match)
-            n_shown += int(match)
-
-        self._select_all_btn.setText(
-            "Select shown" if filtered else "Select all")
-        self._select_none_btn.setText("Clear shown" if filtered else "Clear")
-        for btn in (self._select_all_btn, self._select_none_btn):
-            btn.setEnabled(n_shown > 0)
-
-    def _set_all_shown(self, checked: bool):
-        """Tick or untick every row currently visible."""
-        self._selection_touched = True
-        for w, name in self._visible_study_rows():
-            for cb in w.findChildren(QCheckBox):
-                cb.setChecked(checked)
-            if checked:
-                self._excluded_studies.discard(name)
-            else:
-                self._excluded_studies.add(name)
-        self._apply_study_selection()
+        self._render_study_table()
 
     def _apply_study_selection(self):
         """Rebuild the working dataset lists from the pool minus exclusions."""
@@ -748,24 +732,22 @@ class MetaAnalysisWorkspace(QWidget):
                 "discovered from the project automatically.")
         elif n_sel == 0:
             self._select_summary.setText(
-                f"{n_all} entries found · none selected. Pooling is only "
-                f"meaningful within one cell type, so choose one in the "
-                f"Cell type box.")
+                "Nothing included yet. Pooling is only meaningful within one "
+                "cell type: choose one in the Cell type box to include it from "
+                "every study that has it.")
         else:
-            head = (f"{n_all} studies available for meta-analysis · all selected"
-                    if n_sel == n_all
-                    else f"{n_sel} of {n_all} available entries selected")
+            head = f"{n_sel} {'study' if n_sel == 1 else 'studies'} included"
             try:
                 where = f"results go to meta_analysis/{self.output_selection}/"
             except MixedCountsError as e:
                 where = str(e)
             self._select_summary.setText(f"{head} · {where}")
         self.status_message.emit(f"{n_sel} of {n_all} dataset(s) selected")
-        self._select_bar.set_continue_enabled(n_sel > 0, "Select studies first.")
+        self._select_bar.set_continue_enabled(n_sel > 0, "Include at least one study first.")
         if n_sel:
-            self._select_header.set_status('completed', f"{n_sel} selected")
+            self._select_header.set_status('completed', f"{n_sel} included")
         else:
-            self._select_header.set_status('not_run', "None selected")
+            self._select_header.set_status('not_run', "None included")
 
 
 

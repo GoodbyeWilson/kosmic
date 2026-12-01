@@ -55,7 +55,7 @@ The parent studies can sit at Processed indefinitely; that is normal.
 ## Continue to Meta-analysis
 
 At the foot of the page, once two or more rows are ready. It opens the
-Meta-Analysis workspace on this project; Select Studies there offers
+Meta-Analysis workspace on this project; Load Data there offers
 every study with DE results, and you choose which to pool.
 
 The foot and the status line at the bottom left say the same thing in

@@ -793,7 +793,7 @@ class GeneMAPage(SidebarTabbedPage):
             self._studies_list_label.setText("\n".join(names))
         else:
             self._studies_list_label.setText("")
-            first, second = "No studies loaded yet", "Select them on Select Studies"
+            first, second = "No studies loaded yet", "Choose them on Load Data"
         self._dataset_card.set_summary([first, second])
 
         keys = self._get_method_keys() if hasattr(self, '_family_checks') else []
@@ -834,7 +834,7 @@ class GeneMAPage(SidebarTabbedPage):
         'method_key' ('deseq2').
 
         This swaps the DE *method* for the studies already selected on
-        the Select Studies page -- it does not re-select studies.
+        the Load Data page -- it does not re-select studies.
         Discovery walks the whole project folder, so without the filter
         below an unticked study (or a per-cell-type result sitting beside
         the whole-dataset one) would be silently pooled back in.
@@ -847,7 +847,7 @@ class GeneMAPage(SidebarTabbedPage):
         Only files on the counts the selection was made on are considered
         (ADR-015): a study can hold runs on its original and its DecontX
         counts under one name, and picking by name alone could pool the
-        other one. Each reloaded entry keeps the keys the Select Studies
+        other one. Each reloaded entry keeps the keys the Load Data
         page gave it (its study, cell type and counts).
 
         Returns
@@ -881,7 +881,7 @@ class GeneMAPage(SidebarTabbedPage):
         # never sees them; carry them through untouched.
         externals = [d for d in self._datasets if d.get('external')]
         external_names = {d['name'] for d in externals}
-        # The studies ticked on the Select Studies page, plus the
+        # The studies ticked on the Load Data page, plus the
         # externals (which are selected by virtue of being imported).
         selected = {str(name) for name in self._labels}
 

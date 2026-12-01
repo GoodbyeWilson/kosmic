@@ -1,8 +1,9 @@
-# Select Studies
+# Load Data
 
-Pick which DE results in the project to pool. Each row is one result:
-a whole study, or one cell type of a study when DE was run per cell
-type.
+Pick which DE results in the project to pool. The studies are listed
+one row each, as soon as the page opens: what DE results each study has
+(a whole-study result, and how many cell types), its result for the
+chosen cell type, and whether that result is included.
 
 ## What gets discovered
 
@@ -43,18 +44,22 @@ under **Counts not recorded**.
 Pooling is only meaningful within one cell type: a disease effect in
 endothelium and one in cardiomyocytes are different contrasts. The
 **Cell type** box lists every cell type found, with the number of
-studies that have it. Choosing one selects that cell type in every
-study and shows only those rows. **All entries** shows every row and
-leaves the ticks as they are.
+studies that have it. Choosing one includes that cell type's result from
+every study that has one; a study without it says *No result for this
+cell type*. Untick **Include** to leave a study out.
 
-When the project has more than four results, as it does after DE is run
-per cell type, the box starts at **Choose a cell type...** and no rows
-are listed or selected until you choose one.
+When the project has more than one kind of result, as it does after DE
+is run per cell type, the box starts at **Choose a cell type...** and
+nothing is included until you choose one. A project with only
+whole-study results has **Whole study** chosen for it.
 
 A cell type found in fewer studies than the minimum for pooling (3 by
 default) is listed but cannot be chosen. **Whole study** collects the
-results of DE run on a whole study, and **External imports** the files
-added with **Import external result...**.
+results of DE run on a whole study.
+
+Results added with **Import external result...** are listed under the
+studies, each with its own **Include** tick and a **Remove** button, so
+an outside result can join the chosen cell type.
 
 For the cell types to line up across studies, run DE by cell type on
 the same label column in every study, such as `cell_type_atlas` after

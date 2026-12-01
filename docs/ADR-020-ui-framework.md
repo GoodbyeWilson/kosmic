@@ -365,7 +365,8 @@ new project. Agreed:
 ### 5c. The pages that load data: one layout, nothing moving
 
 Load Data in single-cell analysis and in differential expression, and
-Select Studies in the meta-analysis, looked different and moved while
+Select Studies in the meta-analysis (now its Load Data, listing the
+studies as a table), looked different and moved while
 they loaded: content centred in the page jumped as its height changed,
 the action bar appeared and disappeared, and a 12 GB load showed only a
 line of small grey text. Agreed:

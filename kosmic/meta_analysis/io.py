@@ -12,7 +12,7 @@
 #   dict structure consumed by 'cc_permutation' and consensus LOO.
 #
 # 'split_cell_types' names the cell type of each per-cell-type result, so
-# the Select Studies page can offer one cell type across studies.
+# the Load Data page can offer one cell type across studies.
 #
 # A selection's output folder is 'meta_analysis/<counts>/<selection>/'
 # (ADR-007, ADR-015): 'selection_counts' names the counts the selected
@@ -582,7 +582,7 @@ def mixed_selection_warning(selection: Optional[str]) -> Optional[str]:
     folder = f"meta_analysis/{counts}/{MIXED}/" if counts else f"meta_analysis/{MIXED}/"
     return ("Warning: the selected results span more than one cell type, so "
             f"they were pooled together and saved under {folder}. "
-            "Choose one cell type on Select Studies to pool it on its own.")
+            "Choose one cell type on Load Data to pool it on its own.")
 
 
 def meta_provenance_dir(project_folder, selection: Optional[str] = None) -> Path:

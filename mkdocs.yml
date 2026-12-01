@@ -108,7 +108,7 @@ nav:
       - Methods: de/methods.md
   - Meta-Analysis:
       - meta/index.md
-      - Select Studies: meta/select_studies.md
+      - Load Data: meta/select_studies.md
       - Gene Meta-Analysis: meta/gene_ma.md
       - Statistical approach: meta/statistics.md
   - Methods Comparison:
