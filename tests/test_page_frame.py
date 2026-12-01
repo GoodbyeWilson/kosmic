@@ -203,8 +203,12 @@ def test_qc_shows_one_stage_at_a_time(app, tmp_path):
     qc.adata.obs['pct_counts_mt'] = rng.uniform(0, 4, 40)
     qc.adata.obs['total_counts'] = rng.integers(1000, 20000, 40).astype(float)
     qc._update_controls()
-    assert qc._step_bar.current() == 'doublets' and qc._step_bar.state('filter') == 'done'
+    # Filter has run: it stays shown (its result), and Next takes you on.
+    assert qc._step_bar.current() == 'filter' and qc._step_bar.state('filter') == 'done'
     assert not qc._data_note.isHidden() and "at least" in qc._data_note.text()
+    assert not qc._pager.next_btn.isHidden() and qc._pager.next_btn.text() == "Next: Doublets"
+    qc._pager.next_btn.click()
+    assert qc._step_bar.current() == 'doublets'
     qc._doublet_skip.click()
     assert qc._step_bar.current() == 'normalise' and qc._step_bar.state('doublets') == 'skipped'
     assert qc.page_header.chip.text() == "2 of 3 done"

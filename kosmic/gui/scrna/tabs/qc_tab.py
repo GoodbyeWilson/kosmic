@@ -3,8 +3,7 @@
 # Each tab has controls on the left and an inline plot on the right.
 
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QFrame, QScrollArea, QStackedWidget,
-    QLabel, QPushButton, QButtonGroup,
+    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QFrame, QScrollArea, QLabel, QPushButton, QButtonGroup,
     QCheckBox,
     QSizePolicy,
 )
@@ -16,7 +15,7 @@ import pyqtgraph as pg
 from kosmic.gui.shared.theme import get_color, NoScrollComboBox, NoScrollSpinBox, NoScrollDoubleSpinBox
 from kosmic.gui.shared.widgets import (
     BaseWorker, CaptionLabel, PrimaryButton, SecondaryLabel, SecondaryButton,
-    SidebarPage, StatusLabel, StepBar,
+    SidebarPage, StagePager, StatusLabel, emphasise,
 )
 from kosmic.gui.shared import tokens as T
 from kosmic.gui.shared import borderless, dialogs, run_worker
@@ -666,13 +665,13 @@ class QCTab(SidebarPage):
         stages = (('filter', 'filter-funnel', "Filter cells", False),
                   ('doublets', 'cells', "Doublets", True),
                   ('normalise', 'bar-chart-2', "Normalise", False))
-        self._stage_order = tuple(key for key, *_ in stages)
+        self._pager = StagePager(self, stages, landing='filter')
+        self._stage_order = self._pager.order
+        self._step_bar = self._pager.bar
+        self._stage_stack = self._pager.stack
+        self._pager.on_show(self._on_stage_shown)
 
         top = QHBoxLayout()
-        self._step_bar = StepBar()
-        for key, icon, label, optional in stages:
-            self._step_bar.add_step(key, icon, label, optional=optional)
-        self._step_bar.step_chosen.connect(self._show_stage)
         top.addWidget(self._step_bar)
         top.addStretch(1)
         self.status_label = SecondaryLabel("No data loaded — go to Load Data first")
@@ -684,9 +683,7 @@ class QCTab(SidebarPage):
         self._data_note.setWordWrap(True)
         self._data_note.hide()
 
-        self._stage_stack = QStackedWidget()
         lay.addWidget(self._stage_stack, 1)
-        self._stage_index: dict[str, int] = {}
 
         # Filter: the histogram, the thresholds beside it, and what they
         # would remove.
@@ -704,16 +701,14 @@ class QCTab(SidebarPage):
         fv.setSpacing(T.SPACE_SM)
         fv.addWidget(self._data_note)
         fv.addWidget(self._qc_histogram, 1)
-        self._stage_index['filter'] = self._stage_stack.addWidget(
-            _screen(filter_visual, panel))
+        self._pager.add_screen('filter', _screen(filter_visual, panel))
 
         # Doublets: each cell's doublet score, the settings beside it.
         self._doublet_hist = _CellHistogram(
             'Doublet scores', 'Doublet score',
             "Find doublets to see each cell's doublet score.")
         panel, _pl = _panel(self._setup_doublet_panel)
-        self._stage_index['doublets'] = self._stage_stack.addWidget(
-            _screen(self._doublet_hist, panel))
+        self._pager.add_screen('doublets', _screen(self._doublet_hist, panel))
 
         # Normalise: each cell's total counts -- the spread normalising
         # removes -- with what it will do beside it.
@@ -727,11 +722,9 @@ class QCTab(SidebarPage):
         pl.insertWidget(pl.count() - 1, self._norm_preview)
         self.target_sum_spin.valueChanged.connect(lambda _v: self._show_depths())
         self.log_transform_check.toggled.connect(lambda _v: self._show_depths())
-        self._stage_index['normalise'] = self._stage_stack.addWidget(
-            _screen(self._depth_hist, panel))
+        self._pager.add_screen('normalise', _screen(self._depth_hist, panel))
 
         # The stage's actions, in the action bar; only the shown stage's.
-        bar = self.action_bar
         self._filter_go = PrimaryButton("Apply filters")
         self._filter_go.clicked.connect(self._apply_qc_filters)
         self._doublet_go = PrimaryButton("Find doublets")
@@ -742,39 +735,28 @@ class QCTab(SidebarPage):
         self._doublet_skip.clicked.connect(lambda: self._skip_stage('doublets'))
         self._norm_go = PrimaryButton("Normalise")
         self._norm_go.clicked.connect(self._normalize_data)
-        self._stage_actions = {
-            'filter': [self._filter_go],
-            'doublets': [self._doublet_skip, self._doublet_rescore, self._doublet_go],
-            'normalise': [self._norm_go],
-        }
-        self._action_wanted: dict[QPushButton, bool] = {}
-        for buttons in self._stage_actions.values():
+        for key, buttons in (('filter', [self._filter_go]),
+                             ('doublets', [self._doublet_skip, self._doublet_rescore,
+                                           self._doublet_go]),
+                             ('normalise', [self._norm_go])):
             for btn in buttons:
-                (bar.add_primary if isinstance(btn, PrimaryButton) else bar.add_secondary)(btn)
-                self._action_wanted[btn] = True
-                btn.hide()
+                self._pager.add_action(key, btn, primary=isinstance(btn, PrimaryButton))
+        self._pager.finish()
         # The panels' own run buttons: the action bar has them now.
         for btn in (self.apply_qc_btn, self.run_scrublet_btn,
                     self.filter_doublets_btn, self.normalize_btn):
             btn.hide()
 
-        self._progress_for: str | None = None
-        self._finished_before: set = set()
-        self._current_stage = 'filter'
-        self._show_stage('filter')
+        self._pager.show('filter')
 
     def _show_stage(self, key: str) -> None:
-        """Show a stage's screen and its actions."""
-        self._current_stage = key
-        self._step_bar.set_current(key)
-        self._stage_stack.setCurrentIndex(self._stage_index[key])
+        self._pager.show(key)
+
+    def _on_stage_shown(self, key: str) -> None:
         if key == 'doublets':
             self._draw_saved_doublet_scores()
         elif key == 'normalise':
             self._show_depths()
-        for stage, buttons in self._stage_actions.items():
-            for btn in buttons:
-                btn.setVisible(stage == key and self._action_wanted[btn])
 
     def _draw_saved_doublet_scores(self) -> None:
         """Doublet scores already in the data (an earlier run) are drawn
@@ -1371,24 +1353,22 @@ class QCTab(SidebarPage):
             self._run_scrublet()
 
     def _skip_stage(self, key: str) -> None:
-        """Go on without an optional stage."""
+        """Go on without an optional stage, to the next one."""
         self._skipped.setdefault(str(self.h5ad_path), set()).add(key)
         self._update_controls()
+        self._pager.go_next()
 
     def _show_stage_progress(self, filtered, doublets, normalised) -> None:
         """The step bar's ticks, the header's count, the note on the data,
-        and each stage's actions. On new data, or when a stage has just
-        finished, the next stage to do is shown."""
+        and each stage's actions (StagePager shows the next stage to do on
+        new data, and keeps a stage shown after it runs)."""
         skipped = self._skipped.get(str(self.h5ad_path), set())
         done = {'filter': filtered, 'doublets': doublets, 'normalise': normalised}
-        for key in self._stage_order:
-            self._step_bar.set_state(
-                key, 'done' if done[key] else 'skipped' if key in skipped else 'todo')
-        finished = {k for k in self._stage_order if done[k] or k in skipped}
+        n_finished = sum(1 for k in self._stage_order if done[k] or k in skipped)
         if self.page_header is not None:          # the workspace frames the page
             self.page_header.set_status(
                 'completed' if normalised else 'not_run',
-                f"{len(finished)} of {len(self._stage_order)} done")
+                f"{n_finished} of {len(self._stage_order)} done")
         self._show_data_note(normalised)
 
         # The actions: what each would do, and whether it can.
@@ -1400,31 +1380,14 @@ class QCTab(SidebarPage):
         else:
             self._doublet_go.setText("Find again" if doublets else "Find doublets")
         self._doublet_go.setEnabled(scored or self.run_scrublet_btn.isEnabled())
-        self._action_wanted[self._doublet_rescore] = scored
-        self._action_wanted[self._doublet_skip] = not doublets and not normalised
+        self._pager.want(self._doublet_rescore, scored)
+        self._pager.want(self._doublet_skip, not doublets and not normalised)
         self._norm_go.setEnabled(self.normalize_btn.isEnabled())
         for btn, due in ((self._filter_go, not filtered),
                          (self._doublet_go, scored or (not doublets and 'doublets' not in skipped)),
                          (self._norm_go, not normalised)):
-            self._emphasise(btn, due)
-
-        data = str(self.h5ad_path)
-        if data != self._progress_for or finished - self._finished_before:
-            nxt = None if normalised else next(
-                (k for k in self._stage_order if k not in finished), None)
-            self._current_stage = nxt or 'filter'
-        self._progress_for, self._finished_before = data, finished
-        self._show_stage(self._current_stage)
-
-    @staticmethod
-    def _emphasise(btn, due: bool) -> None:
-        """Blue while the stage still needs doing; plain once done, so the
-        screen has one blue button (Continue, once QC is done)."""
-        name = "primary_button" if due else "secondary_button"
-        if btn.objectName() != name:
-            btn.setObjectName(name)
-            btn.style().unpolish(btn)
-            btn.style().polish(btn)
+            emphasise(btn, due)
+        self._pager.update(done, skipped, data_id=str(self.h5ad_path))
 
     def _show_data_note(self, normalised: bool) -> None:
         """What the data already is: filtered (the lowest genes per cell

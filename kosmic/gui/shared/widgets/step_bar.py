@@ -10,12 +10,15 @@
 #     bar.set_state('filter', 'done'); bar.set_current('doublets')
 from __future__ import annotations
 
-from PyQt6.QtCore import QSize, Qt, pyqtSignal
-from PyQt6.QtWidgets import QButtonGroup, QHBoxLayout, QToolButton, QWidget
+from PyQt6.QtCore import QObject, QSize, Qt, pyqtSignal
+from PyQt6.QtWidgets import (
+    QButtonGroup, QHBoxLayout, QStackedWidget, QToolButton, QWidget,
+)
 
 from kosmic.gui.shared import tokens as T
 from kosmic.gui.shared.icon_provider import make_icon
 from kosmic.gui.shared.theme import get_color
+from kosmic.gui.shared.widgets.semantic import PrimaryButton
 
 #: A stage's state: 'todo', 'done' or 'skipped'.
 STATES = ('todo', 'done', 'skipped')
@@ -64,6 +67,12 @@ class StepBar(QWidget):
     def set_current(self, key: str) -> None:
         self._steps[key][0].setChecked(True)
 
+    def set_enabled(self, key: str, enabled: bool) -> None:
+        self._steps[key][0].setEnabled(enabled)
+
+    def is_enabled(self, key: str) -> bool:
+        return self._steps[key][0].isEnabled()
+
     def current(self) -> str | None:
         for key, (btn, _icon) in self._steps.items():
             if btn.isChecked():
@@ -87,3 +96,135 @@ class StepBar(QWidget):
     def refresh_theme(self) -> None:
         for key in self._steps:
             self._paint(key)
+
+
+def emphasise(btn, due: bool) -> None:
+    """Blue while it is the thing to do; plain otherwise, so a screen has
+    one blue button."""
+    name = "primary_button" if due else "secondary_button"
+    if btn.objectName() != name:
+        btn.setObjectName(name)
+        btn.style().unpolish(btn)
+        btn.style().polish(btn)
+
+
+class StagePager(QObject):
+    """A page that works in stages (QC, Cluster): the step bar, one screen
+    per stage, each stage's actions in the page's action bar, and
+    'Next: <stage>' once the shown stage is finished.
+
+    On new data the next stage to do is shown; after a stage runs it stays
+    shown, so you see its result, and Next takes you on.
+
+        pager = StagePager(page, (('pca', 'bar-chart-2', "PCA", False), ...),
+                           landing='clustering')
+        pager.add_screen('pca', widget)
+        pager.add_action('pca', run_btn, primary=True)
+        pager.finish()
+        pager.update({'pca': True, ...}, data_id=path)
+    """
+
+    def __init__(self, page, stages, *, landing: str):
+        super().__init__(page)
+        self._page = page
+        self.bar = StepBar()
+        self.stack = QStackedWidget()
+        self._order: list[str] = []
+        self._labels: dict[str, str] = {}
+        self._optional: dict[str, bool] = {}
+        for key, icon, label, optional in stages:
+            self.bar.add_step(key, icon, label, optional=optional)
+            self._order.append(key)
+            self._labels[key] = label
+            self._optional[key] = optional
+        self.bar.step_chosen.connect(self.show)
+        self._index: dict[str, int] = {}
+        self._actions: dict[str, list] = {k: [] for k in self._order}
+        self._wanted: dict = {}
+        self._done = {k: False for k in self._order}
+        self._skipped: set = set()
+        self._landing = landing
+        self._data_id = None
+        self.current = self._order[0]
+        self._shown_hooks: list = []
+        self.next_btn = PrimaryButton("")
+        self.next_btn.clicked.connect(self.go_next)
+        self.next_btn.hide()
+
+    @property
+    def order(self) -> tuple:
+        return tuple(self._order)
+
+    def add_screen(self, key: str, widget) -> None:
+        self._index[key] = self.stack.addWidget(widget)
+
+    def add_action(self, key: str, btn, *, primary: bool) -> None:
+        bar = self._page.action_bar
+        (bar.add_primary if primary else bar.add_secondary)(btn)
+        self._actions[key].append(btn)
+        self._wanted[btn] = True
+        btn.hide()
+
+    def finish(self) -> None:
+        """Call after the stages' actions: Next sits after them."""
+        self._page.action_bar.add_primary(self.next_btn)
+
+    def want(self, btn, wanted: bool) -> None:
+        """Whether 'btn' shows when its stage is shown."""
+        self._wanted[btn] = bool(wanted)
+
+    def on_show(self, hook) -> None:
+        """Call hook(key) each time a stage is shown."""
+        self._shown_hooks.append(hook)
+
+    def show(self, key: str) -> None:
+        self.current = key
+        self.bar.set_current(key)
+        self.stack.setCurrentIndex(self._index[key])
+        for stage, buttons in self._actions.items():
+            for btn in buttons:
+                btn.setVisible(stage == key and self._wanted[btn])
+        self._sync_next()
+        for hook in self._shown_hooks:
+            hook(key)
+
+    def finished(self, key: str) -> bool:
+        return self._done[key] or key in self._skipped
+
+    def n_finished(self) -> int:
+        return sum(self.finished(k) for k in self._order)
+
+    def update(self, done: dict, skipped=(), *, data_id=None) -> None:
+        """The stages' states; on new data, show the next stage to do (an
+        optional stage after the last required one is not 'to do')."""
+        self._done = {k: bool(done.get(k)) for k in self._order}
+        self._skipped = set(skipped)
+        for key in self._order:
+            self.bar.set_state(key, 'done' if self._done[key]
+                               else 'skipped' if key in self._skipped else 'todo')
+        if data_id is not None and data_id != self._data_id:
+            self._data_id = data_id
+            last_required = max(i for i, k in enumerate(self._order)
+                                if not self._optional[k])
+            todo = [k for k in self._order[:last_required + 1] if not self.finished(k)]
+            self.current = todo[0] if todo else self._landing
+        self.show(self.current)
+
+    def _next_stage(self):
+        i = self._order.index(self.current)
+        return next((k for k in self._order[i + 1:] if not self.finished(k)), None)
+
+    def _sync_next(self) -> None:
+        nxt = self._next_stage() if self.finished(self.current) else None
+        self.next_btn.setVisible(nxt is not None)
+        if nxt is not None:
+            self.next_btn.setText(f"Next: {self._labels[nxt]}")
+        # Once every required stage is done, Continue (the page's next
+        # step) is the one blue button.
+        required_done = all(self._done[k] for k in self._order if not self._optional[k])
+        emphasise(self.next_btn, not required_done)
+
+    def go_next(self) -> None:
+        nxt = self._next_stage()
+        if nxt is not None:
+            self.show(nxt)
