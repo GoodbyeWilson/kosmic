@@ -29,6 +29,11 @@ DARK_COLORS = {
     # bg_secondary chrome, so the border does the work.
     'bg_input': '#1b1e23',
     'bg_card': '#2a2f36',
+    # Buttons: their own fill and a visible border, so a button on a
+    # card (bg_card) still reads as a button.
+    'button_bg': '#363d47',
+    'button_hover': '#414955',
+    'button_border': '#4f5764',
 
     # Foregrounds
     'fg_primary': '#d3d7dd',
@@ -72,6 +77,9 @@ LIGHT_COLORS = {
     'bg_active': '#d4d4d4',
     'bg_input': '#ffffff',
     'bg_card': '#ffffff',
+    'button_bg': '#f3f4f6',
+    'button_hover': '#e6e8ec',
+    'button_border': '#aeb4bd',
 
     # Foregrounds
     'fg_primary': '#333333',
@@ -364,9 +372,9 @@ def get_stylesheet() -> str:
     /* === Buttons ========================================== */
 
     QPushButton {{
-        background-color: {c['bg_tertiary']};
+        background-color: {c['button_bg']};
         color: {c['fg_primary']};
-        border: 1px solid {c['border']};
+        border: 1px solid {c['button_border']};
         border-radius: {T.RADIUS_MD}px;
         padding: 0px {T.SPACE_MD}px;
         font-weight: 500;
@@ -389,7 +397,7 @@ def get_stylesheet() -> str:
     }}
 
     QPushButton:hover {{
-        background-color: {c['bg_active']};
+        background-color: {c['button_hover']};
         border-color: {c['accent_primary']};
     }}
 
@@ -854,17 +862,17 @@ def get_stylesheet() -> str:
     /* === Secondary / danger / tab buttons ========================== */
 
     QPushButton#secondary_button {{
-        background-color: {c['bg_tertiary']};
+        background-color: {c['button_bg']};
         color: {c['fg_primary']};
-        border: 1px solid {c['border']};
-        border-radius: {T.RADIUS_SM}px;
-        padding: 4px 20px;
-        font-size: 12px;
+        border: 1px solid {c['button_border']};
+        border-radius: {T.RADIUS_MD}px;
+        padding: 0px {T.SPACE_MD}px;
+        font-size: 13px;
     }}
 
     QPushButton#secondary_button:hover {{
-        background-color: {c['bg_active']};
-        border-color: {c['fg_tertiary']};
+        background-color: {c['button_hover']};
+        border-color: {c['accent_primary']};
     }}
 
     QPushButton#danger_button {{

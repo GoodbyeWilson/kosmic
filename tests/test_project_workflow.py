@@ -210,3 +210,16 @@ def test_recent_projects_render_in_both_lists(qapp, tmp_path):
     assert ws._recents_layout.count() == 1
     assert ws._side_recents_layout.count() == 1
     ws.deleteLater()
+
+
+def test_the_shared_gene_count_reads_only_independent_studies(qapp, project, monkeypatch):
+    """The atlas and subsets are made from the studies; counting them made
+    the atlas line say "across 6 studies" for five."""
+    from kosmic.gui.project import workspace as wsmod
+    started = []
+    monkeypatch.setattr(wsmod, "run_worker", lambda worker, **kw: started.append(worker))
+    scaffold_study(project / MASTER_ACCESSION)
+    ws = wsmod.ProjectWorkspace()
+    ws.show_project(project, None)
+    assert started and sorted(started[-1]._accessions) == ["GSE1", "GSE2"]
+    ws.deleteLater()
