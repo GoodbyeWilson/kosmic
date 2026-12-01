@@ -255,6 +255,16 @@ def test_cluster_shows_one_stage_at_a_time(app, tmp_path):
     cl._pager.show('clustering')
     assert cl._umap_slots['clustering'].indexOf(cl._umap_container) >= 0
     assert cl._pager.next_btn.text() == "Next: Annotate"
+    # Annotated: Subcluster (optional, after the last required stage) is
+    # reached from the step bar, not by Next; Continue is the way on.
+    b.obs['cell_type'] = 'T cell'
+    cl._sync_stages()
+    cl._pager.show('annotate')
+    assert cl._pager.next_btn.isHidden()
+    assert not cl.action_bar._continue_held
+    # A stage's action sits at the foot of its settings, not in the action bar.
+    assert cl._annot_go.parentWidget() is not cl.action_bar
+    assert cl.run_pca_btn.parentWidget() is not cl.action_bar
 
 
 def test_staged_pages_reset_when_the_study_closes(app):

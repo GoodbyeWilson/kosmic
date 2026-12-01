@@ -7,11 +7,13 @@ time. Each stage has its own screen, built around what you decide from,
 with its settings beside it: PCA shows the elbow plot; Clustering shows
 the UMAP with a strip of resolution thumbnails underneath; Annotate
 shows the cluster table; Subcluster shows the UMAP again. The stage's
-action is in the bar at the foot (**Run PCA**, **Run clustering**,
+action is at the foot of its settings (**Run PCA**, **Run clustering**,
 **Annotate with CellTypist**, **Subcluster selection**); it is blue
 while the stage still needs doing. When you arrive, the next stage to do
 is shown; after a stage runs it stays on screen so you can look at the
-result, and **Next** takes you on. The study's methods record is in its
+result, and **Next**, in the bar at the bottom of the page, takes you on.
+Subcluster is reached from the stage bar only; once Annotate is done,
+**Continue** goes to Marker Check. The study's methods record is in its
 **Details** on the Overview, under **Methods**.
 
 ![Cluster: the stage bar across the top; the UMAP coloured by cell type with the clustering settings beside it](img/cluster.png)

@@ -2030,8 +2030,8 @@ class ClusterTab(SidebarPage):
         self._pager.add_screen('annotate', stage_screen(
             self.annotate_tab, settings_panel(self.annotate_tab.controls_widget)))
 
-        # The stage's actions, in the action bar: the existing Run buttons
-        # move there; Annotate's runs the chosen method.
+        # The stage's actions, at the foot of its settings: the existing
+        # Run buttons move there; Annotate's runs the chosen method.
         a = self.annotate_tab
         self._annot_methods = (a.run_celltypist_btn, a.run_ref_btn,
                                a.run_cm2_btn, a.run_annot_btn)

@@ -114,8 +114,29 @@ def stage_card(content: QWidget) -> QFrame:
     return card
 
 
+class _StageActions(QWidget):
+    """A stage's buttons at the foot of its settings: the others (Skip,
+    Find again) side by side, then the stage's own action, full width."""
+
+    def __init__(self):
+        super().__init__()
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, T.SPACE_MD, 0, 0)
+        lay.setSpacing(T.SPACE_SM)
+        self._others = QHBoxLayout()
+        self._others.setSpacing(T.SPACE_SM)
+        lay.addLayout(self._others)
+        self._main = QVBoxLayout()
+        self._main.setSpacing(T.SPACE_SM)
+        lay.addLayout(self._main)
+
+    def add(self, btn, primary: bool) -> None:
+        (self._main if primary else self._others).addWidget(btn)
+
+
 def settings_panel(page: QWidget, width: int = 300) -> QFrame:
-    """A stage's settings, scrolling, on a card beside its picture."""
+    """A stage's settings, scrolling, in an outline beside its picture,
+    with the stage's buttons pinned at the foot ('panel.actions')."""
     page.setObjectName("stage_settings")
     scroll = QScrollArea()
     scroll.setWidgetResizable(True)
@@ -123,8 +144,16 @@ def settings_panel(page: QWidget, width: int = 300) -> QFrame:
     scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     scroll.viewport().setAutoFillBackground(False)
     scroll.setWidget(page)
-    card = stage_card(scroll)
+    body = QWidget()
+    lay = QVBoxLayout(body)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(0)
+    lay.addWidget(scroll, 1)
+    actions = _StageActions()
+    lay.addWidget(actions)
+    card = stage_card(body)
     card.setFixedWidth(width)
+    card.actions = actions
     return card
 
 
@@ -137,6 +166,7 @@ def stage_screen(visual: QWidget, settings: QWidget, *, card_visual: bool = True
     h.setSpacing(T.SPACE_LG)
     h.addWidget(stage_card(visual) if card_visual else visual, 1)
     h.addWidget(settings)
+    w.actions = getattr(settings, 'actions', None)
     return w
 
 
@@ -157,8 +187,9 @@ STAGE_PAGE_MARGINS = (T.SPACE_LG, T.SPACE_MD, T.SPACE_LG, T.SPACE_LG)
 
 class StagePager(QObject):
     """A page that works in stages (QC, Cluster): the step bar, one screen
-    per stage, each stage's actions in the page's action bar, and
-    'Next: <stage>' once the shown stage is finished.
+    per stage, each stage's actions at the foot of its settings, and
+    'Next: <stage>' in the page's action bar once the shown stage is
+    finished.
 
     On new data the next stage to do is shown; after a stage runs it stays
     shown, so you see its result, and Next takes you on.
@@ -189,6 +220,7 @@ class StagePager(QObject):
         page.content_layout.setContentsMargins(*STAGE_PAGE_MARGINS)
         page.content_layout.setSpacing(T.SPACE_MD)
         self._index: dict[str, int] = {}
+        self._panels: dict = {}
         self._actions: dict[str, list] = {k: [] for k in self._order}
         self._wanted: dict = {}
         self._done = {k: False for k in self._order}
@@ -207,10 +239,17 @@ class StagePager(QObject):
 
     def add_screen(self, key: str, widget) -> None:
         self._index[key] = self.stack.addWidget(widget)
+        self._panels[key] = getattr(widget, 'actions', None)
 
     def add_action(self, key: str, btn, *, primary: bool) -> None:
-        bar = self._page.action_bar
-        (bar.add_primary if primary else bar.add_secondary)(btn)
+        """A stage's button: at the foot of its settings (stage_screen), by
+        the numbers it runs with; else in the page's action bar."""
+        panel = self._panels.get(key)
+        if panel is not None:
+            panel.add(btn, primary)
+        else:
+            bar = self._page.action_bar
+            (bar.add_primary if primary else bar.add_secondary)(btn)
         self._actions[key].append(btn)
         self._wanted[btn] = True
         btn.hide()
@@ -254,15 +293,24 @@ class StagePager(QObject):
                                else 'skipped' if key in self._skipped else 'todo')
         if data_id is not None and data_id != self._data_id:
             self._data_id = data_id
-            last_required = max(i for i, k in enumerate(self._order)
-                                if not self._optional[k])
-            todo = [k for k in self._order[:last_required + 1] if not self.finished(k)]
+            todo = [k for k in self._path() if not self.finished(k)]
             self.current = todo[0] if todo else self._landing
         self.show(self.current)
 
+    def _path(self) -> list:
+        """The stages up to the last required one. An optional stage after
+        it (Cluster's Subcluster) is reached from the step bar only: Next
+        never leads there, so once the required stages are done, Continue
+        is the way on."""
+        last_required = max(i for i, k in enumerate(self._order) if not self._optional[k])
+        return self._order[:last_required + 1]
+
     def _next_stage(self):
-        i = self._order.index(self.current)
-        return next((k for k in self._order[i + 1:] if not self.finished(k)), None)
+        path = self._path()
+        if self.current not in path:
+            return None
+        i = path.index(self.current)
+        return next((k for k in path[i + 1:] if not self.finished(k)), None)
 
     def _sync_next(self) -> None:
         nxt = self._next_stage() if self.finished(self.current) else None

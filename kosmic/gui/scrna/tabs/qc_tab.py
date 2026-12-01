@@ -618,7 +618,7 @@ class QCTab(SidebarPage):
         # One screen per stage, each built around its own picture with the
         # stage's settings beside it: the histogram for Filter, the score
         # plot for Doublets. A step bar on top switches stage; the stage's
-        # action is in the action bar and names what it does. The stages
+        # action is at the foot of its settings and names what it does. The stages
         # run in the standard order (filter, doublets, normalise): doublet
         # detection works on raw counts, so it comes before normalising.
         # Ambient RNA is corrected in one place, the Decontaminate step
@@ -699,7 +699,7 @@ class QCTab(SidebarPage):
         self.log_transform_check.toggled.connect(lambda _v: self._show_depths())
         self._pager.add_screen('normalise', stage_screen(self._depth_hist, panel))
 
-        # The stage's actions, in the action bar; only the shown stage's.
+        # The stage's actions, at the foot of its settings.
         self._filter_go = PrimaryButton("Apply filters")
         self._filter_go.clicked.connect(self._apply_qc_filters)
         self._doublet_go = PrimaryButton("Find doublets")

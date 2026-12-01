@@ -7,9 +7,11 @@ has its own screen, built around what you decide from: Filter shows the
 histogram with the thresholds beside it and a live count of the cells
 they would remove; Doublets shows each cell's doublet score; Normalise
 shows each cell's total counts, the spread normalising removes. The
-stage's action is in the bar at the foot and says what it does (**Remove
-2,121 cells**, **Remove 35 doublets**, **Normalise**); it is blue while
-the stage still needs doing. Doublets has **Skip**. When you arrive, the
+stage's action is at the foot of its settings and says what it does
+(**Remove 2,121 cells**, **Remove 35 doublets**, **Normalise**); it is
+blue while the stage still needs doing. Doublets has **Skip**. The bar at
+the bottom of the page moves you on: **Next** to the next stage, and
+**Continue** to Cluster. When you arrive, the
 next stage to do is shown, and a note above the histogram says what the
 data already is (normalised; the fewest genes and highest mitochondrial
 share present).
