@@ -337,7 +337,7 @@ class SetupPage(SimplePage):
             elif not loading:
                 ov.show_message(
                     "No study selected",
-                    "Open a project and pick a study on the Overview, or "
+                    "Open a project and pick a study on the Project overview, or "
                     "import an external h5ad.", [self._msg_import_btn])
             return
 

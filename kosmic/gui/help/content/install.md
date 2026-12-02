@@ -111,8 +111,8 @@ missing rather than failing at startup.
 ## Checking it works
 
 Launch with `python main.py`. The window opens on Home, where you start or
-open a project; the Overview is where an analysis starts — see
-[The Overview](project/index.md).
+open a project; the Project overview is where an analysis starts — see
+[The Project overview](project/index.md).
 
 If you intend to contribute, install the development extras instead
 (`pip install -e ".[dev,docs]"`) and see `CONTRIBUTING.md` in the
