@@ -4,18 +4,19 @@
 # and detailed mapping table so the user can review before accepting.
 
 from PyQt6.QtWidgets import (
-    QHBoxLayout, QLabel, QFrame, QGridLayout, QPushButton,
+    QHBoxLayout, QPushButton, QVBoxLayout, QWidget,
     QTableWidget, QTableWidgetItem, QHeaderView, QLineEdit,
 )
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QCursor, QFont
+from PyQt6.QtGui import QCursor
 
 import pandas as pd
 
 from kosmic.gui.shared.widgets import (
     BaseWorker, CaptionLabel, Column, PrimaryButton, ResultsTable,
-    SecondaryButton, SecondaryLabel, SectionHeader, SidebarPage,
+    SecondaryButton, SecondaryLabel, SidebarPage, StatusLabel,
 )
+from kosmic.gui.shared.widgets.step_bar import STAGE_PAGE_MARGINS, stage_card
 from kosmic.gui.shared import dialogs, run_worker
 from kosmic.scrna.load.h5ad_meta import save_h5ad
 from kosmic.gui.shared import tokens as T
@@ -178,13 +179,13 @@ class GeneNamesTab(SidebarPage):
 
     #: Chip key -> base label; the row count is appended at runtime.
     _CHIP_LABELS = {
-        None: 'All',
+        None: 'All changes',
         'previous_symbol': 'Previous symbol',
         'alias': 'Alias',
         'synonym': 'Synonym',
         'mitochondrial': 'Mitochondrial',
-        '_merged': 'Merged',
-        '_unrecognised': 'Unrecognised',
+        '_merged': 'Merged columns',
+        '_unrecognised': 'Not in the table',
     }
 
 
@@ -202,7 +203,15 @@ class GeneNamesTab(SidebarPage):
         self._harmonised = False
         self._applying = False  # guard against re-entrant set_adata
         self._last_adata_id = None  # track which adata we've already analysed
+        self._clear_history()
         self._setup_ui()
+
+    def _clear_history(self) -> None:
+        #: Harmonised in an earlier session: its recorded params and when.
+        self._from_record = False
+        self._record_params = None
+        self._applied_when = ""
+        self._skipped = False
 
     def reset_state(self):
         """Clear all cached analysis state (called on raw data reload)."""
@@ -219,6 +228,7 @@ class GeneNamesTab(SidebarPage):
         self._harmonised = False
         self._applying = False
         self._last_adata_id = None
+        self._clear_history()
         # Reset UI
         self._table.setRowCount(0)
         self._apply_btn.setEnabled(False)
@@ -226,40 +236,19 @@ class GeneNamesTab(SidebarPage):
         self._update_stats()
 
     def _setup_ui(self):
-        # The QC tab uses an accordion because it has four stages to page
-        # between. Harmonisation is one step, so there is nothing to collapse
-        # for: the stats sit in a plain panel that is always open, with the
-        # actions directly beneath them.
-        side = self.sidebar_layout
+        # One screen: a summary line (the numbers, once), the search and
+        # the filter chips, and the table, in an outline. No side panel:
+        # it repeated the chips' numbers under other names.
+        self.splitter.widget(0).hide()
+        self.content_layout.setContentsMargins(*STAGE_PAGE_MARGINS)
+        visual = QWidget()
+        layout = QVBoxLayout(visual)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(T.SPACE_SM)
 
-        side.addWidget(SectionHeader("GENE NAMES"))
-
-        stats_box = QFrame()
-        stats_box.setObjectName("stage_card")
-        stats_grid = QGridLayout(stats_box)
-        stats_grid.setContentsMargins(12, 10, 12, 10)
-        stats_grid.setHorizontalSpacing(8)
-        stats_grid.setVerticalSpacing(4)
-        stats_grid.setColumnStretch(0, 1)
-
-        # 'Unrecognised' is the row that predicts trouble: a retired
-        # clone-based name (RP11-34P13.3) or a bare Ensembl ID matches
-        # nothing in another study, so those genes drop out of any
-        # cross-study join.
-        self._stat_rows = {}
-        rows = (('total', 'Total genes'), ('renamed', 'To rename'),
-                ('merged', 'To merge'), ('protein_coding', 'Protein-coding'),
-                ('unrecognised', 'Unrecognised'))
-        for row, (key, caption) in enumerate(rows):
-            name = SecondaryLabel(caption)
-            value = QLabel("—")
-            value.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
-            value.setAlignment(Qt.AlignmentFlag.AlignRight
-                               | Qt.AlignmentFlag.AlignVCenter)
-            stats_grid.addWidget(name, row, 0)
-            stats_grid.addWidget(value, row, 1)
-            self._stat_rows[key] = value
-        side.addWidget(stats_box)
+        self._summary = StatusLabel("")
+        self._summary.setWordWrap(True)
+        layout.addWidget(self._summary)
 
         # The page's actions sit in the action bar (ADR-020): apply, or
         # keep the names as they are.
@@ -281,39 +270,20 @@ class GeneNamesTab(SidebarPage):
         self._merge_note = SecondaryLabel("")
         self._merge_note.setWordWrap(True)
         self._merge_note.hide()
-        side.addWidget(self._merge_note)
+        layout.addWidget(self._merge_note)
 
         self._status_label = SecondaryLabel("")
         self._status_label.setWordWrap(True)
-        self._status_label.setProperty("role", "padded_status")
         self._status_label.hide()
-        side.addWidget(self._status_label)
+        layout.addWidget(self._status_label)
 
-        side.addStretch()
-
-        self._update_btn = SecondaryButton("Update HGNC Table")
+        self._update_btn = SecondaryButton("Update HGNC table")
         self._update_btn.setToolTip(
             "Download the latest HGNC symbol table from genenames.org")
         self._update_btn.clicked.connect(self._on_update_hgnc)
-        side.addWidget(self._update_btn)
 
 
-        # ---- Content: description, filters, mapping table ----
-        # The counts live in the sidebar; repeating them here as a strip of
-        # big numbers said the same thing twice, so the content pane is just
-        # the detail the sidebar summarises.
-        layout = self.content_layout
-
-        header = QLabel("Gene Name Harmonisation")
-        header.setFont(QFont("Segoe UI", 14, QFont.Weight.Bold))
-        layout.addWidget(header)
-
-        self._desc = SecondaryLabel(self._description())
-        self._desc.setWordWrap(True)
-        layout.addWidget(self._desc)
-
-        layout.addSpacing(10)
-
+        layout.addSpacing(T.SPACE_XS)
         search_row = QHBoxLayout()
         search_row.setSpacing(8)
         self._search_edit = QLineEdit()
@@ -326,6 +296,7 @@ class GeneNamesTab(SidebarPage):
         self._match_count_label = CaptionLabel("")
         search_row.addWidget(self._match_count_label)
         search_row.addStretch()
+        search_row.addWidget(self._update_btn)
         layout.addLayout(search_row)
 
         layout.addSpacing(8)
@@ -338,8 +309,9 @@ class GeneNamesTab(SidebarPage):
         chip_row.setSpacing(6)
         self._chips = {}
         chips = (
-            (None, "All",
-             "Every name this run would change."),
+            (None, "All changes",
+             "Every column whose name or counts change: the renames, plus "
+             "the columns added into another gene without being renamed."),
             ('previous_symbol', "Previous symbol",
              "Human (HGNC): the name was formally retired in favour of the "
              "new one -- HGNC's most authoritative mapping."),
@@ -351,14 +323,14 @@ class GeneNamesTab(SidebarPage):
              "symbol or an alias; MGI does not say which."),
             ('mitochondrial', "Mitochondrial",
              "Legacy mtDNA names (ND1, CYTB) mapped explicitly to MT-*."),
-            ('_merged', "Merged",
-             "Columns whose counts are added together because the symbol "
-             "table has merged the loci."),
-            ('_unrecognised', "Unrecognised",
+            ('_merged', "Merged columns",
+             "Columns whose counts are added together into one gene, "
+             "because the symbol table has merged the loci."),
+            ('_unrecognised', "Not in the table",
              "Names the symbol table does not know at all -- retired "
-             "clone-based names and bare Ensembl IDs. Nothing is renamed; "
-             "they are listed because they match nothing in another study "
-             "either, so they drop out of any cross-study join."),
+             "clone-based names and bare Ensembl IDs. They are kept, but they "
+             "will not match the same gene in another study, so they drop "
+             "out of any cross-study comparison."),
         )
         for key, label, tip in chips:
             chip = QPushButton(label)
@@ -425,6 +397,7 @@ class GeneNamesTab(SidebarPage):
         self._table.setHorizontalScrollBarPolicy(
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         layout.addWidget(self._table, 1)
+        self.content_layout.addWidget(stage_card(visual), 1)
 
     def _description(self) -> str:
         return (f"Maps gene names to current {self._reference} symbols "
@@ -434,45 +407,62 @@ class GeneNamesTab(SidebarPage):
                 f"other study.")
 
     def _update_stats(self):
-        """Fill the sidebar stats panel from the report.
-
-        Protein-coding and unrecognised are shown as they will stand *after*
-        harmonising, with the change in brackets until it has been applied.
-        """
+        """The summary line: the genes before and after, what harmonising
+        does (or did), and how many names the symbol table does not know.
+        The same words as the filter chips, so the numbers can be found
+        there."""
         report = self._report
         if report is None:
-            for value in self._stat_rows.values():
-                value.setText("—")
+            self._summary.setText("")
             self._merge_note.hide()
             return
+        ref = self._reference
+        n_ren = report.renamed
+        n_into = report.duplicates_merged
+        n_cols = sum(len(sources) for _t, sources in report.merged_genes)
+        params = self._record_params or {}
+        if self._from_record:
+            # The analysis ran on the harmonised names: its total is after.
+            after = int(params.get('total_genes_after') or report.total_genes)
+            before = int(params.get('total_genes_before')
+                         or after + n_cols - n_into)
+        else:
+            before = report.total_genes
+            after = before - (n_cols - n_into)
+        merged = (f"{n_cols:,} columns added together into {n_into:,} genes"
+                  if n_into else "")
+        n_unknown = len(report.unrecognised)
+        unknown = (f" {n_unknown:,} names are not in the {ref} table: they "
+                   "are kept, but will not match the same gene in another "
+                   "study." if n_unknown else "")
+        if self._skipped:
+            text, state = f"Original names kept ({before:,} genes).{unknown}", 'info'
+        elif self._harmonised and (n_ren or n_into):
+            stamp = f" on {self._applied_when}" if self._applied_when else ""
+            done = ", ".join(x for x in (f"{n_ren:,} renamed", merged) if x)
+            text = (f"Harmonised{stamp}: {done}. {before:,} genes before, "
+                    f"{after:,} after.{unknown}")
+            state = 'success'
+        elif n_ren or n_into:
+            will = " and ".join(x for x in (
+                f"renames {n_ren:,} to current {ref} symbols",
+                f"adds {n_cols:,} columns together into {n_into:,} genes" if n_into else "")
+                if x)
+            text = (f"{before:,} genes. Harmonising {will}, leaving "
+                    f"{after:,} genes.{unknown}")
+            state = 'info'
+        else:
+            text, state = (unknown.strip(), 'info')
+        self._summary.setText(text)
+        self._summary.set_state(state)
 
-        done = self._harmonised
-        self._stat_rows['total'].setText(f"{report.total_genes:,}")
-        suffix = " (done)" if done else ""
-        self._stat_rows['renamed'].setText(f"{report.renamed:,}{suffix}")
-        self._stat_rows['merged'].setText(
-            f"{report.duplicates_merged:,}{suffix}")
-
-        after, before = report.locus_after, report.locus_before
-        for key, group in (('protein_coding', 'protein-coding gene'),
-                           ('unrecognised', 'unrecognised')):
-            n = after.get(group)
-            if n is None:
-                self._stat_rows[key].setText("—")
-                continue
-            delta = n - before.get(group, n)
-            self._stat_rows[key].setText(
-                f"{n:,}" if (done or not delta) else f"{n:,} ({delta:+,})")
-
-        n_merged = report.duplicates_merged
-        if n_merged:
-            verb = "were" if done else "will be"
+        if n_into:
+            verb = "were" if self._harmonised else "will be"
             self._merge_note.setText(
-                f"{n_merged:,} gene(s) {verb} built by adding two or more "
-                f"columns together, because {self._reference} has merged "
-                f"those loci. "
-                f"Correct here; check it at Combine time, where studies "
-                f"differ in how many columns they contribute.")
+                f"The {n_into:,} merged genes {verb} built by adding columns "
+                f"together, because {ref} has merged those loci. Correct "
+                f"here; check it at Combine time, where studies differ in "
+                f"how many columns they contribute.")
             self._merge_note.show()
         else:
             self._merge_note.hide()
@@ -523,6 +513,9 @@ class GeneNamesTab(SidebarPage):
         """
         params = stage.get('params', {})
         when = (stage.get('timestamp') or '')[:16].replace('T', ' ')
+        self._from_record = True
+        self._record_params = params
+        self._applied_when = when
 
         renames = params.get('renames')
         report = self._report
@@ -538,19 +531,15 @@ class GeneNamesTab(SidebarPage):
         self._apply_btn.setEnabled(False)
         self._skip_btn.setEnabled(False)
 
-        stamp = f" on {when}" if when else ""
         if renames is None:
             # Harmonised by a build that recorded only the counts. The
             # merges are still listed; the individual renames are gone.
             self._set_status(
-                f"Harmonised{stamp}: {params.get('renamed', 0):,} renamed, "
-                f"{report.duplicates_merged:,} merged. Only the merges were "
-                "recorded in enough detail to list here — the full "
-                "rename list is kept for runs from this version onwards.")
+                "Only the merges were recorded in enough detail to list "
+                "here; the full rename list is kept for runs from this "
+                "version onwards.")
         else:
-            self._set_status(
-                f"Harmonised{stamp}. The table shows the changes that "
-                "were applied.")
+            self._set_status("")
 
     def on_tab_activated(self):
         """Called when the tab becomes visible."""
@@ -578,6 +567,7 @@ class GeneNamesTab(SidebarPage):
         self._harmonised = False
         self._report = None
         self._last_adata_id = None
+        self._clear_history()
         self._table.setRowCount(0)
         self._set_status("")
 
@@ -630,7 +620,6 @@ class GeneNamesTab(SidebarPage):
         self._locus_groups = locus_groups
         self._species = self._report.species
         self._reference = self._report.reference
-        self._desc.setText(self._description())
         # The download button fetches the HGNC table; the MGI table is
         # rebuilt with dev/scripts/build_mgi_symbols.py.
         self._update_btn.setVisible(self._species == 'human')
@@ -740,8 +729,14 @@ class GeneNamesTab(SidebarPage):
             1 for source in merge_sources if source not in renamed_from)
         counts['_unrecognised'] = len(report.unrecognised)
 
+        labels = dict(self._CHIP_LABELS)
+        labels['_unrecognised'] = f"Not in {self._reference}"
         for key, chip in self._chips.items():
-            chip.setText(f"{self._CHIP_LABELS[key]} ({counts[key]:,})")
+            if key == '_merged' and counts[key]:
+                chip.setText(f"Merged columns ({counts[key]:,} into "
+                             f"{report.duplicates_merged:,} genes)")
+            else:
+                chip.setText(f"{labels[key]} ({counts[key]:,})")
             # 'All' stays live even at zero so there is always a way back.
             chip.setEnabled(key is None or counts[key] > 0)
 
@@ -912,10 +907,8 @@ class GeneNamesTab(SidebarPage):
             except Exception as e:
                 self.log_message.emit(f"Warning: could not update raw file: {e}")
 
-        self._set_status(
-            f"Applied: {n} gene(s) renamed, {m} duplicate(s) merged. "
-            f"Now {adata_new.n_vars:,} genes. Saved."
-        )
+        self._applied_when = ""
+        self._set_status("Saved.")
         self.log_message.emit(f"Gene names harmonised: {n} renamed, {m} merged → {adata_new.n_vars:,} genes")
 
         self._record_provenance(adata_new)
@@ -963,9 +956,10 @@ class GeneNamesTab(SidebarPage):
     def _on_skip(self):
         """Skip harmonisation — keep original names."""
         self._harmonised = True
+        self._skipped = True
         self._apply_btn.setEnabled(False)
         self._skip_btn.setEnabled(False)
-        self._set_status("Skipped — keeping original gene names.")
+        self._set_status("")
         self._update_stats()
         self.log_message.emit("Gene name harmonisation skipped")
         self.main_window.mark_step_complete(1)
