@@ -197,18 +197,21 @@ def test_saved_runs_are_listed_when_the_study_finishes_loading_on_gene_de(app, t
 
 def test_the_run_bar_sits_above_each_pages_results(ws):
     """'Results for' chooses which finished run is shown, so it heads the
-    results area of each page, not the setup sidebar; Methods has no
-    results area and has it under its page header."""
+    results area of each page, not the settings; on Gene DE it is in the
+    views' row, compact; Methods has no results area and has it under its
+    page header."""
     gene_de, enrichment = ws.gene_de_page, ws.enrichment_page
     ws.switch_tab(ws.STEP_GENE_DE)
-    assert gene_de.content_layout.indexOf(ws.run_bar) == 0
+    assert gene_de.run_bar_slot.indexOf(ws.run_bar) == 0
+    assert ws.run_bar.detail.isHidden()                              # compact
     ws.switch_tab(ws.STEP_ENRICHMENT)
     assert enrichment.content_layout.indexOf(ws.run_bar) == 0
-    assert gene_de.content_layout.indexOf(ws.run_bar) == -1
+    assert gene_de.run_bar_slot.indexOf(ws.run_bar) == -1
+    assert not ws.run_bar.detail.isHidden()
     ws.switch_tab(ws.STEP_METHODS)
     assert ws.methods_page._page_outer.indexOf(ws.run_bar) == 1      # under the header
     ws.switch_tab(ws.STEP_GENE_DE)
-    assert gene_de.content_layout.indexOf(ws.run_bar) == 0
+    assert gene_de.run_bar_slot.indexOf(ws.run_bar) == 0
 
 
 def test_load_data_says_which_counts_have_saved_runs(ws):

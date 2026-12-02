@@ -8,10 +8,22 @@ analysis is the donor / sample rather than the cell.
 > running. KOSMIC reads ``adata.obs['_role']`` here, not the raw
 > condition label.
 
-## Settings (sidebar)
+## The screen
+
+One screen: the results on the left, the settings in an outlined panel
+on the right. The results' views are tabs (Volcano Plot, DE Results,
+Gene Heatmap, Gene Expression, and with gene sets Pathway Genes and Top
+DE Genes); **Results for**, in the same row, chooses which run they
+show. The panel holds a two-line summary per setting, each opening to
+its settings, with **Run DE Analysis** at its foot. Run is the screen's
+one blue button until there are results it would not change; then
+*Continue* is.
+
+## Settings (panel)
 
 | Setting | Effect |
 |---|---|
+| **Cells** | What Run compares. **Each cell type on its own** (the default when the study has several cell types): one result per cell type; Run asks which cell type column and which types, then runs each. **All cells together**: one result for the whole study, every cell of a donor summed into one profile, so a change in cell-type make-up between the groups reads as a change in expression. A study with one cell type starts on all cells together. |
 | **Gene sets** | Optional. None by default: the analysis is genome-wide. **Choose gene sets...** opens the [gene-set picker](gene_set.md). With gene sets chosen, the DESeq2 fit stays genome-wide but the FDR is corrected over the sets' genes only, the results show those genes, the Pathway Genes and Top DE Genes tabs appear, and Pathway DE scores each pathway. **Clear** returns to a genome-wide analysis. Changing them flags the run for re-running. |
 | **Pseudobulk method** | DESeq2. limma-voom is planned and listed, not yet available. |
 | **Min cells per donor** | A donor contributing fewer cells is dropped. |
@@ -131,9 +143,10 @@ cohort-specific biology costs more than the comparison is worth.
 Either setting is recorded in the run's provenance as
 `gene_filter_per_study`, so the methods text says which was used.
 
-The **Run DE Analysis** button starts the worker. Progress shows in the
-output log; results render across the tabs on the right when it
-finishes.
+**Run DE Analysis**, at the foot of the panel, runs what the Cells card
+says. Progress shows in the output log; the results appear in the views
+on the left when it finishes. **Transcriptome size check...**, beside
+it, reopens the check that runs after every DE.
 
 ## Reading the results
 
@@ -144,25 +157,25 @@ Y = -log10 FDR. Dots above the horizontal line and beyond the vertical
 lines pass the current significance thresholds. Click a dot to select
 the gene in the table and other tabs.
 
-Once the study has a DE run, a **Results for** bar appears at the top of
-Gene DE, Pathway DE, Enrichment and Methods. Its list holds the study's
+Once the study has a DE run, **Results for** appears on Gene DE (in the
+views' row), Pathway DE, Enrichment and Methods. Its list holds the study's
 runs of the chosen method on the loaded counts: the whole-study run
 first, if there is one, then each cell type with its significant genes
-and donors. A cell type that **Run per cell type...** skipped, or whose
+and donors. A cell type that a per-cell-type run skipped, or whose
 run failed, is listed with the reason but cannot be chosen. The line
-under the list gives the chosen run's method, counts, donors per arm and
-significant genes under its rule. The run chosen there is shown in the
+under the list (on Gene DE, the list's tooltip) gives the chosen run's
+method, counts, donors per arm and significant genes under its rule. The run chosen there is shown in the
 volcano and the DE Results table, and is the run that Pathway DE and
 Enrichment use; changing it on one page changes it on all of them. For a
 cell type's run, the Heatmap and Gene Expression tabs show that cell
-type's cells and the donors its run kept. After
-**Run per cell type...** the first cell type that ran is chosen; after
-**Run**, the whole-study run.
+type's cells and the donors its run kept. After a
+run of each cell type the first cell type that ran is chosen; after a
+run of all cells together, the whole-study run.
 
 ### DE Results table
 
-Sortable, filterable. The sidebar's display filters apply to this tab
-*and* the volcano simultaneously.
+Sortable, filterable. The display filters under the volcano apply to
+this tab *and* the volcano simultaneously.
 
 > **Note:** The display filters (find gene, raw p-values, pathway genes
 > only) change what is shown, never the FDR: it is the one the DE run
@@ -250,7 +263,7 @@ The `.json` file records the run's settings, including the counts and
 the significance rule. The significant-genes file lists the genes that
 pass that rule.
 
-The summary table of **Run per cell type...** has one row per cell
+The summary table of a run of each cell type has one row per cell
 type: whether it ran and why not, the method, counts, design and
 minimum cells per donor; the donors in each group, those left out
 for having too few cells, and those with none of the cell type's cells
@@ -264,7 +277,7 @@ listed and opened.
 
 ## Exporting
 
-Use the export buttons in the sidebar to save the full table, the
+Use the export buttons to save the full table, the
 significant-only subset, and the analysis settings JSON. They are saved
 in the folder for the counts loaded. The DE tables are the inputs the
 meta-analysis workspace looks for.

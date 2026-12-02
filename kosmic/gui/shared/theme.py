@@ -434,22 +434,19 @@ def get_stylesheet() -> str:
     }}
 
     /* Primary action buttons */
-    QPushButton#primary_button,
-    QPushButton[role="primary"] {{
+    QPushButton#primary_button {{
         background-color: {c['accent_primary']};
         color: {c['fg_inverse']};
         border-color: {c['accent_primary']};
         font-weight: 600;
     }}
 
-    QPushButton#primary_button:hover,
-    QPushButton[role="primary"]:hover {{
+    QPushButton#primary_button:hover {{
         background-color: {c['accent_hover']};
         border-color: {c['accent_hover']};
     }}
 
-    QPushButton#primary_button:pressed,
-    QPushButton[role="primary"]:pressed {{
+    QPushButton#primary_button:pressed {{
         background-color: {c['accent_active']};
         border-color: {c['accent_active']};
     }}
@@ -458,8 +455,7 @@ def get_stylesheet() -> str:
        'QPushButton:disabled', so without this a disabled primary
        button keeps its accent colour and reads as clickable. */
     QPushButton#primary_button:disabled,
-    QPushButton#secondary_button:disabled,
-    QPushButton[role="primary"]:disabled {{
+    QPushButton#secondary_button:disabled {{
         background-color: {c['bg_secondary']};
         color: {c['fg_tertiary']};
         border-color: {c['border']};
@@ -1214,6 +1210,14 @@ def get_stylesheet() -> str:
     }}
 
     /* A titled box on a card: the title heads the section, no second border. */
+    /* Views as tabs inside an outline (Gene DE): the outline is the
+       frame, so the tab pane draws no box or fill of its own, only a
+       rule under the tabs. */
+    QFrame[role="stage_card"] QTabWidget::pane {{
+        background: transparent;
+        border: none;
+        border-top: 1px solid {c['border']};
+    }}
     QFrame[role="stage_card"] QGroupBox {{
         background-color: transparent;
         border: none;

@@ -1,10 +1,17 @@
 # Gene DE page: pseudobulk DE, volcano plot, results table,
 # pathway coverage.
+#
+# One screen, like single-cell analysis's stages: the results on the left
+# (the views as tabs, with 'Results for' -- which cell type -- in the same
+# row), and the settings in an outlined panel on the right: what is
+# loaded, which cells (each cell type, or all together), gene sets, model,
+# design, filters, FDR and significance, each a two-line summary opening
+# to its settings, with one Run at the panel's foot.
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QComboBox, QCheckBox,
     QLineEdit, QCompleter, QListWidget, QListWidgetItem,
-    QHeaderView, QApplication,
+    QHeaderView, QApplication, QRadioButton,
 )
 from PyQt6.QtCore import QSettings, Qt, pyqtSignal, QStringListModel, QTimer
 from pathlib import Path
@@ -13,8 +20,11 @@ import numpy as np
 from kosmic.gui.shared.theme import NoScrollDoubleSpinBox, NoScrollComboBox, NoScrollSpinBox
 from kosmic.gui.shared.widgets import (
     Column, HintLabel, ResultsTableView, SidebarTabbedPage,
-    SecondaryLabel, SectionHeader, PrimaryButton,
+    SecondaryLabel, PrimaryButton,
     StageAccordion, StageSummaryCard,
+)
+from kosmic.gui.shared.widgets.step_bar import (
+    STAGE_PAGE_MARGINS, emphasise, settings_panel, stage_screen,
 )
 from kosmic.paths import (
     de_analysis_dir, de_run_dir, de_stats_dir,
@@ -289,13 +299,18 @@ class GeneDEPage(SidebarTabbedPage):
         self.ws.dataset_loaded.connect(lambda _path: self.sync_run_buttons())
 
     def _setup_ui(self):
-        left_layout = self.sidebar_layout
+        # No side panel of the page's own: the settings go in an outlined
+        # panel to the right of the results (built at the end).
+        self.splitter.widget(0).hide()
+        self.content_layout.setContentsMargins(*STAGE_PAGE_MARGINS)
+        self.content_layout.removeWidget(self.tabs)
+        self._panel = QWidget()
+        left_layout = QVBoxLayout(self._panel)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.setSpacing(T.SPACE_SM)
 
-        # Sidebar follows the Quality Control pattern: a summary card per
-        # concern, expanding in place to its settings. Four settings groups
-        # stacked in one scroll made it impossible to see at a glance what a
-        # run would do; the collapsed summaries say it in two lines each.
-        left_layout.addWidget(SectionHeader("ANALYSIS SETUP"))
+        # A summary card per concern, expanding in place to its settings:
+        # the collapsed summaries say what a run would do in two lines each.
         self._accordion = StageAccordion(left_layout)
 
         sets_page = QWidget()
@@ -319,6 +334,31 @@ class GeneDEPage(SidebarTabbedPage):
         sets_btns.addWidget(self._clear_sets_btn)
         sets_btns.addStretch()
         sets_lay.addLayout(sets_btns)
+
+        cells_page = QWidget()
+        cells_lay = QVBoxLayout(cells_page)
+        cells_lay.setContentsMargins(0, 4, 0, 0)
+        cells_lay.setSpacing(4)
+        self.each_type_radio = QRadioButton("Each cell type on its own")
+        self.each_type_radio.setToolTip(
+            "One result per cell type: endothelium compared with endothelium,\n"
+            "cardiomyocytes with cardiomyocytes. Run asks which cell types.\n"
+            "Meta-analysis pools these, cell type by cell type.")
+        self.all_cells_radio = QRadioButton("All cells together")
+        self.all_cells_radio.setToolTip(
+            "One result for the whole study: every cell of a donor summed\n"
+            "into one profile.")
+        self.each_type_radio.setChecked(True)
+        cells_lay.addWidget(self.each_type_radio)
+        cells_lay.addWidget(self.all_cells_radio)
+        self._all_cells_caveat = SecondaryLabel(
+            "All cells together sums cardiomyocytes, endothelium and the rest "
+            "into one profile per donor, so a change in cell-type make-up "
+            "between the groups reads as a change in expression.")
+        self._all_cells_caveat.setWordWrap(True)
+        cells_lay.addWidget(self._all_cells_caveat)
+        for _radio in (self.each_type_radio, self.all_cells_radio):
+            _radio.toggled.connect(self._on_cells_choice)
 
         model_page = QWidget()
         model_lay = QVBoxLayout(model_page)
@@ -664,12 +704,13 @@ class GeneDEPage(SidebarTabbedPage):
         # separate box needed.
         self.run_btn = PrimaryButton("Run DE Analysis")
         self.run_btn.setToolTip(
-            "Run pseudobulk DE using the selected gene scope.\n"
-            "Volcano plot highlights pathway genes; results table shows all tested."
-        )
-        self.run_btn.clicked.connect(self._run_analysis)
+            "Compare disease and control with the settings above: for each "
+            "cell type, or for all cells together (Cells).")
+        self.run_btn.clicked.connect(self._on_run_clicked)
         self.run_btn.setEnabled(False)
 
+        # Kept for the code that enables it with Run; the panel has one Run,
+        # and the Cells choice decides what it runs.
         self.batch_btn = QPushButton("Run per cell type...")
         self.batch_btn.setToolTip(
             "Run this same contrast separately for each cell type, with"
@@ -764,6 +805,11 @@ class GeneDEPage(SidebarTabbedPage):
         self._dataset_card.set_summary(["No data loaded", ""])
         left_layout.addWidget(self._dataset_card)
 
+        self._cells_card = StageSummaryCard("Cells", icon="cells")
+        self._cells_card.set_settings_widget(cells_page)
+        left_layout.addWidget(self._cells_card)
+        self._accordion.add_card('cells', self._cells_card)
+
         self._sets_card = StageSummaryCard("Gene sets", icon="layers")
         self._sets_card.set_settings_widget(sets_page)
         left_layout.addWidget(self._sets_card)
@@ -796,13 +842,6 @@ class GeneDEPage(SidebarTabbedPage):
 
         left_layout.addStretch()
         self._accordion.finalize()
-
-        # Actions live below the accordion, always reachable -- collapsing a
-        # card must never hide the Run button.
-        left_layout.addWidget(self.run_btn)
-        left_layout.addWidget(self.batch_btn)
-        left_layout.addWidget(self._transcriptome_btn)
-        left_layout.addWidget(self.status_label)
 
         self._refresh_card_summaries()
 
@@ -852,9 +891,13 @@ class GeneDEPage(SidebarTabbedPage):
             self._volcano_gene_search, self._volcano_gene_search_model, self)
         self._volcano_gene_search.textChanged.connect(self._on_gene_lookup_changed)
 
-        left_layout.addStretch()
-
         results_tabs = self.tabs
+        # 'Results for' (which cell type's run) sits in the views' row, on
+        # the right: the workspace moves its run bar into this slot.
+        corner = QWidget()
+        self.run_bar_slot = QHBoxLayout(corner)
+        self.run_bar_slot.setContentsMargins(T.SPACE_MD, 0, 0, T.SPACE_XS)
+        results_tabs.setCornerWidget(corner, Qt.Corner.TopRightCorner)
 
         # --- Volcano tab ---
         volcano_widget = QWidget()
@@ -1072,6 +1115,15 @@ class GeneDEPage(SidebarTabbedPage):
         # cost is never paid on page entry.
         results_tabs.currentChanged.connect(self._on_results_tab_changed)
 
+        # The screen: the results in an outline, the settings beside them,
+        # Run (and the transcriptome check) pinned at the panel's foot.
+        panel = settings_panel(self._panel, width=340)
+        panel.actions.add(self._transcriptome_btn, primary=False)
+        panel.actions.add(self.run_btn, primary=True)
+        panel.actions.add(self.status_label, primary=True)
+        self.content_layout.addWidget(stage_screen(results_tabs, panel), 1)
+        self._on_cells_choice()
+
     def _on_results_tab_changed(self, index):
         """Lazily draw the Heatmap / Pathway Genes tabs on first view (they
         compute the per-donor expression matrix, which shouldn't run on entry)."""
@@ -1087,13 +1139,9 @@ class GeneDEPage(SidebarTabbedPage):
         """Light up the Apply button for pending filter changes."""
         if hasattr(self, '_apply_filters_btn') and self._apply_filters_btn is not None:
             self._apply_filters_btn.setEnabled(True)
+            # The dot marks the pending change; not blue, so the screen
+            # keeps one blue button.
             self._apply_filters_btn.setText("Apply filters ●")
-            # Bold + accent so the pending state is visually obvious.
-            self._apply_filters_btn.setProperty("role", "primary")
-            style = self._apply_filters_btn.style()
-            if style is not None:
-                style.unpolish(self._apply_filters_btn)
-                style.polish(self._apply_filters_btn)
 
     def _apply_filters(self):
         """Commit pending filter changes to the volcano + results table.
@@ -1116,11 +1164,6 @@ class GeneDEPage(SidebarTabbedPage):
         if hasattr(self, '_apply_filters_btn') and self._apply_filters_btn is not None:
             self._apply_filters_btn.setEnabled(False)
             self._apply_filters_btn.setText("Filters up to date")
-            self._apply_filters_btn.setProperty("role", "")
-            style = self._apply_filters_btn.style()
-            if style is not None:
-                style.unpolish(self._apply_filters_btn)
-                style.polish(self._apply_filters_btn)
 
     def _on_gene_lookup_changed(self, _text=None):
         """
@@ -1277,6 +1320,7 @@ class GeneDEPage(SidebarTabbedPage):
         """Called when page becomes visible. Auto-loads previous results if available."""
         has_data = self.ws.current_adata is not None
         self.sync_run_buttons()
+        self._default_cells_choice()
         self._refresh_study_control()
         self._refresh_atlas_genes_option()
         self._refresh_dataset_card()
@@ -1363,7 +1407,10 @@ class GeneDEPage(SidebarTabbedPage):
         if not hasattr(self, 'run_btn'):
             return
         last = getattr(self, '_last_run_comparison', None)
-        if self.ws.de_results is None or last is None:
+        has_results = self.ws.de_results is not None
+        emphasise(self.run_btn, not has_results
+                  or (last is not None and self._current_comparison() != last))
+        if not has_results or last is None:
             self.run_btn.setText("Run DE Analysis")
             return
         if self._current_comparison() != last:
@@ -2224,11 +2271,39 @@ class GeneDEPage(SidebarTabbedPage):
                 if self.covariate_list.item(i).checkState()
                 == Qt.CheckState.Checked]
 
-    def _run_analysis(self):
+    def _on_cells_choice(self, *_):
+        """The Cells card's summary, and the caveat on all cells together."""
+        each = self.each_type_radio.isChecked()
+        self._all_cells_caveat.setVisible(not each)
+        self._cells_card.set_summary(
+            ["Each cell type on its own", "one result per cell type"] if each
+            else ["All cells together", "one result for the whole study"])
+
+    def _default_cells_choice(self) -> None:
+        """Each cell type when the study has several, else all cells; a
+        choice made by hand is kept (once per dataset)."""
+        adata = self.ws.current_adata
+        if adata is None or getattr(self, '_cells_default_for', None) is adata:
+            return
+        self._cells_default_for = adata
+        n_types, _col = self._cell_type_multiplicity()
+        (self.each_type_radio if n_types and n_types >= 2
+         else self.all_cells_radio).setChecked(True)
+
+    def _on_run_clicked(self):
+        """Run what the Cells card says: each cell type (which ones are
+        asked), or all cells together. Choosing all cells there is the
+        decision the mixed-cell-types warning used to ask for."""
+        if self.each_type_radio.isChecked():
+            self._run_batch_by_cell_type()
+        else:
+            self._run_analysis(confirmed=True)
+
+    def _run_analysis(self, confirmed: bool = False):
         if self.ws.current_adata is None:
             dialogs.warning(self, "Error", "No data loaded.")
             return
-        if not self._confirm_mixed_cell_types():
+        if not confirmed and not self._confirm_mixed_cell_types():
             return
         self._start_from_default_rule()
 

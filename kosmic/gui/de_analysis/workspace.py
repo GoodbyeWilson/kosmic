@@ -404,7 +404,10 @@ class DEWorkspace(QWidget):
         """Move the run bar to the top of the shown page's results area; on
         a page without one (Methods), under the page's header."""
         page = self.stack.currentWidget()
-        target, index = getattr(page, 'content_layout', None), 0
+        slot = getattr(page, 'run_bar_slot', None)
+        self.run_bar.set_compact(slot is not None)
+        target = slot if slot is not None else getattr(page, 'content_layout', None)
+        index = 0
         if target is None and getattr(page, 'page_header', None) is not None:
             target, index = page._page_outer, 1
         if target is None:
