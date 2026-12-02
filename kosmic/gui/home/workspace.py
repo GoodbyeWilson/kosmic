@@ -2,8 +2,8 @@
 #
 #   1. Projects: New project (the New project wizard), Open project, and
 #      the recent projects with their folders.
-#   2. Expandable "How does KOSMIC work?" walkthroughs (collapsed by
-#      default) for users who want orientation.
+#   2. "What do you want to do?": the routes through KOSMIC, each with
+#      its steps; the first (one study) is open.
 #   3. A help link in the footer.
 # Shown at start when no project is open, and reached from the KOSMIC logo
 # at the left of the top bar (and "All projects..." in the project menu).
@@ -28,106 +28,94 @@ from kosmic.gui.shared.widgets import PrimaryButton, SecondaryButton, SecondaryL
 
 _WORKFLOWS = (
     {
-        'id': 'A',
-        'title': 'Run each study end-to-end, then compare',
+        'id': 'one',
+        'title': 'Analyse one study',
         'summary': (
-            'Process each study separately through scRNA + DE, then pool '
-            'the DE results in Meta-Analysis. Best when studies are '
-            'small / different tissues, or you trust each study\'s '
-            'annotations.'
+            'Clean the data, group the cells and name the cell types, then '
+            'find the genes that differ between the two groups (for '
+            'example disease and control) in each cell type.'
         ),
         'flow': (
-            ('folder-open', 'Project'),
-            ('umap',        'scRNA\n(each study)'),
-            ('volcano',     'DE\n(each study)'),
-            ('forest-plot', 'Meta-Analysis'),
+            ('folder-open', 'New project'),
+            ('umap',        'Single-cell\nanalysis'),
+            ('volcano',     'Differential\nexpression'),
             ('image',       'Figures'),
         ),
         'steps': (
-            'Open or create a project (one folder per study inside).',
-            'For each study: run the scRNA pipeline (QC, clustering, '
-            'annotation) end-to-end.',
-            'For each study: run pseudobulk DE in the DE workspace.',
-            'Run Meta-Analysis across the per-study DE result CSVs to '
-            'get consensus DEGs.',
-            'Make publication figures in Figures.',
+            'Click New project and add your study.',
+            'Open Single-cell analysis and go down the steps on the left, '
+            'in order.',
+            'Open Differential expression to compare the two groups.',
+            'Make figures in Figures.',
         ),
     },
     {
-        'id': 'B',
-        'title': 'Unified cell-type labels across studies  (recommended)',
+        'id': 'several',
+        'title': 'Compare several studies',
         'summary': (
-            'Concatenate all studies into a master dataset, cluster + '
-            'annotate once so every cell gets a label from the same model, '
-            'split the labels back to each study, then per-study DE with '
-            'harmonised cell types. Best for cross-study DE where you '
-            'need like-vs-like comparisons.'
+            'Analyse each study as above, then use Meta-analysis to see '
+            'which genes change in the same direction across the studies.'
         ),
         'flow': (
-            ('folder-open', 'Project'),
-            ('merge',       'Combine'),
-            ('cells',       'Cluster\nmaster'),
-            ('split',       'Propagate\nlabels'),
-            ('volcano',     'DE\n(each study)'),
-            ('forest-plot', 'Meta-Analysis'),
+            ('folder-open', 'New project'),
+            ('umap',        'Single-cell\nanalysis\n(each study)'),
+            ('volcano',     'Differential\nexpression\n(each study)'),
+            ('forest-plot', 'Meta-analysis'),
             ('image',       'Figures'),
         ),
         'steps': (
-            'Open or create a project with one folder per study.',
-            'On the Overview, click "Create atlas" on the Shared atlas '
-            'line. Select studies, map condition values to disease / '
-            'control roles, build the atlas.',
-            'Open the atlas in Single-cell analysis (Manage > "Open in '
-            'single-cell analysis") and run the pipeline on it -- one '
-            'clustering + annotation pass covers all studies.',
-            'Back on the Overview, copy the atlas labels to every study '
-            '(Manage > "Propagate labels to the studies...").',
-            'For each study: run pseudobulk DE -- now with harmonised '
-            'cell-type labels across studies.',
-            'Meta-analysis pools the DE results; Figures renders them.',
+            'Click New project and add all the studies.',
+            'For each study: go through Single-cell analysis, then '
+            'Differential expression.',
+            'Open Meta-analysis to combine the results.',
+            'Make figures in Figures.',
         ),
     },
     {
-        'id': 'C',
-        'title': 'Meta-analysis from existing DE results',
+        'id': 'atlas',
+        'title': 'Name the cell types the same way in every study',
         'summary': (
-            'Already have DE result CSVs from R / Seurat / DESeq2? Drop '
-            'them into per-study folders and use only KOSMIC\'s '
-            'Meta-Analysis workspace.'
+            'Join the studies into one atlas, group and name its cells '
+            'once, then copy the names back to each study. Use this when '
+            'the studies name their cell types differently.'
         ),
         'flow': (
-            ('folder-open', 'Project'),
-            ('dataset',     'Import DE\nCSVs'),
-            ('forest-plot', 'Meta-Analysis'),
+            ('folder-open', 'New project'),
+            ('merge',       'Create\natlas'),
+            ('cells',       'Name cell\ntypes once'),
+            ('split',       'Copy names\nto studies'),
+            ('volcano',     'Differential\nexpression'),
         ),
         'steps': (
-            'Open or create a project; one folder per study.',
-            'Drop each study\'s DE result CSV into '
-            '{study}/results/de_analysis/statistics/ with the naming '
-            'convention {accession}_DE_{method}.csv.',
-            'Open Meta-analysis. Select studies, choose pooling methods '
-            '(REML / SumRank / Stouffer / vote counting), '
-            'run consensus + LOO validation.',
+            'Click New project and add all the studies.',
+            'On the Overview, click Create atlas.',
+            'Open the atlas in Single-cell analysis (Manage > Open in '
+            'single-cell analysis) and go through the steps.',
+            'Back on the Overview, choose Manage > Propagate labels to '
+            'the studies.',
+            'Carry on as in Compare several studies, from Differential '
+            'expression.',
         ),
     },
     {
-        'id': 'D',
-        'title': 'Make publication figures from existing data',
+        'id': 'existing',
+        'title': 'Combine results you already have',
         'summary': (
-            'Already finished analysis elsewhere? Use Figures to '
-            'render publication-quality volcanos, UMAPs, heatmaps and '
-            'forest plots from existing processed h5ads + DE results.'
+            'Already ran differential expression elsewhere (R, Seurat, '
+            "DESeq2)? Put each study's results table in the project and "
+            'use Meta-analysis only.'
         ),
         'flow': (
-            ('folder-open', 'Project'),
-            ('image',       'Figures'),
+            ('folder-open', 'New project'),
+            ('dataset',     'Add results\ntables'),
+            ('forest-plot', 'Meta-analysis'),
         ),
         'steps': (
-            'Open or create a project with your processed h5ads in '
-            '{study}/processed_data/ and DE results in '
-            '{study}/results/de_analysis/statistics/.',
-            'Make a study active and open Figures. Pick a figure '
-            'type from the sidebar; controls vary per figure.',
+            'Click New project and add one study per results table.',
+            "Put each table in that study's folder under "
+            'results/de_analysis/statistics/, named '
+            '{study}_DE_{method}.csv.',
+            'Open Meta-analysis.',
         ),
     },
 )
@@ -219,7 +207,7 @@ class HomeWorkspace(QWidget):
         projects.setProperty("role", "section_heading")
         outer.addWidget(projects)
         outer.addWidget(SecondaryLabel(
-            "A project is a folder with one subfolder per study."))
+            "Start here. A project holds your studies and their results."))
         buttons = QHBoxLayout()
         buttons.setSpacing(T.SPACE_SM)
         self.new_btn = PrimaryButton("New project...")
@@ -249,15 +237,9 @@ class HomeWorkspace(QWidget):
         outer.addSpacing(T.SPACE_XL)
 
         # ---- "How does KOSMIC work?" expandable walkthroughs --------------
-        wf_header = QLabel("How does KOSMIC work?")
+        wf_header = QLabel("What do you want to do?")
         wf_header.setProperty("role", "card_title")
         outer.addWidget(wf_header)
-
-        wf_hint = SecondaryLabel(
-            "Pick the workflow that fits your data, click to expand "
-            "for the step-by-step."
-        )
-        outer.addWidget(wf_hint)
         outer.addSpacing(4)
 
         for entry in _WORKFLOWS:
@@ -352,6 +334,8 @@ class HomeWorkspace(QWidget):
                 'chevron-down' if checked else 'chevron-right',
                 get_color('fg_secondary'), 14))
         header.toggled.connect(_toggled)
+        # The commonest route starts open, so the steps are seen at once.
+        header.setChecked(entry is _WORKFLOWS[0])
 
         return container
 
