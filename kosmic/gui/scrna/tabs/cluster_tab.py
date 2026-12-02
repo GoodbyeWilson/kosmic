@@ -2023,9 +2023,10 @@ class ClusterTab(SidebarPage):
             btn.hide()
             btn.installEventFilter(self._annot_watch)
         self._annot_go = PrimaryButton("Annotate")
+        self._annot_go.setToolTip("Runs the method chosen above on the clusters.")
         self._annot_go.clicked.connect(
             lambda: self._annot_methods[a.method_combo.currentIndex()].click())
-        a.method_combo.currentIndexChanged.connect(lambda _i: self._sync_stages())
+        a.method_combo.currentIndexChanged.connect(lambda _i: self._mirror_annot_go())
         self.run_pca_btn.setText("Run PCA")
         self.run_cluster_btn.setText("Run clustering")
         for key, btn in (('pca', self.run_pca_btn), ('clustering', self.run_cluster_btn),
@@ -2181,8 +2182,6 @@ class ClusterTab(SidebarPage):
             'annotate': 'cell_type' in obs,
             'subcluster': SUBCLUSTER_COLUMN in obs,
         }
-        method = self.annotate_tab.method_combo.currentText()
-        self._annot_go.setText(f"Annotate with {method}")
         self._mirror_annot_go()
         # The stage's action is blue until the stage is done.
         for key, btn in (('pca', self.run_pca_btn), ('clustering', self.run_cluster_btn),
@@ -3086,7 +3085,6 @@ class ClusterTab(SidebarPage):
         self._focus = focus
         self._focus_source = SubsetSource(focus.adata)
         self.annotate_tab.set_source(self._focus_source)
-        self._pager.want(self.annotate_tab.save_annot_btn, False)
         self._sync_selectable()
         # The population is subclustered and annotated on its own; the
         # study's PCA and clustering wait until the focus closes.
@@ -3100,7 +3098,6 @@ class ClusterTab(SidebarPage):
         self._focus_source = None
         self._focus_requested = {}
         self.annotate_tab.set_source(None)
-        self._pager.want(self.annotate_tab.save_annot_btn, True)
         self._sync_selectable()
         for key in ('pca', 'clustering'):
             self._step_bar.set_enabled(key, True)
@@ -3270,11 +3267,17 @@ class ClusterTab(SidebarPage):
             text, state = "Nothing selected yet.", 'info'
         self._focus_sel_label.setText(text)
         self._focus_sel_label.set_state(state)
-        self._pager.want(self._focus_clear_btn, focus is None and selection is not None)
-        self._pager.want(self._focus_apply_btn, focus is not None)
-        self._pager.want(self._focus_discard_btn, focus is not None)
-        for btn in (self._focus_clear_btn, self._focus_apply_btn, self._focus_discard_btn):
-            btn.setEnabled(not running and not saving)
+        # The buttons stay; each is greyed, with the reason, when it
+        # cannot be used.
+        busy = "Wait for the subclustering to finish." if running else (
+            "Wait for the save to finish." if saving else "")
+        self._pager.allow(
+            self._focus_clear_btn, not busy and focus is None and selection is not None,
+            busy or ("A population is open: Discard or Apply it." if focus is not None
+                     else "Nothing is selected."))
+        no_focus = "Subcluster a selection first."
+        self._pager.allow(self._focus_apply_btn, not busy and focus is not None, busy or no_focus)
+        self._pager.allow(self._focus_discard_btn, not busy and focus is not None, busy or no_focus)
         # One blue button: Subcluster until a population is open, then Apply.
         emphasise(self.focus_run_btn, focus is None)
         self.focus_run_btn.setText("Re-run with these settings" if focus is not None

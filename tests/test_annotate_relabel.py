@@ -217,7 +217,8 @@ def test_a_subset_source_is_annotated_in_memory_and_never_written(app, tmp_path,
     t = AnnotateTab(ws)
     src = SubsetSource(sub)
     t.set_source(src)
-    assert t.adata is sub and t.save_annot_btn.isHidden()
+    assert t.adata is sub and not t.save_annot_btn.isEnabled()
+    assert "Apply" in t.save_annot_btn.toolTip()       # in place, greyed, says why
     assert t.cluster_table.rowCount() == 2
 
     t._apply_cluster_reannotation(1, 'Fib_activated')
@@ -241,7 +242,7 @@ def test_a_subset_source_is_annotated_in_memory_and_never_written(app, tmp_path,
     assert not list(tmp_path.iterdir()) and not warnings
 
     t.set_source(None)
-    assert t.adata is study and not t.save_annot_btn.isHidden()
+    assert t.adata is study and "Apply" not in t.save_annot_btn.toolTip()
 
 
 def test_the_table_shows_agreement_with_each_cells_prediction(app):

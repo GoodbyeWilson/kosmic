@@ -1355,8 +1355,11 @@ class QCTab(SidebarPage):
         else:
             self._doublet_go.setText("Find again" if doublets else "Find doublets")
         self._doublet_go.setEnabled(scored or self.run_scrublet_btn.isEnabled())
-        self._pager.want(self._doublet_rescore, scored)
-        self._pager.want(self._doublet_skip, not doublets and not normalised)
+        self._pager.allow(self._doublet_rescore, scored,
+                          "Find doublets first; then this runs it again with new settings.")
+        self._pager.allow(self._doublet_skip, not doublets and not normalised,
+                          "Doublets are done." if doublets else
+                          "The data is normalised; doublet detection needs raw counts.")
         self._norm_go.setEnabled(self.normalize_btn.isEnabled())
         for btn, due in ((self._filter_go, not filtered),
                          (self._doublet_go, scored or (not doublets and 'doublets' not in skipped)),

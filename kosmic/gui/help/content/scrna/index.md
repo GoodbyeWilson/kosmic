@@ -8,7 +8,7 @@ It opens on the study selected in the Overview's studies table, and everything
 it does is written back to that study's `processed_data/` h5ad — so
 when you return to Project, the ticks have moved.
 
-Eight steps, in the order you meet them:
+Seven steps, in the order you meet them:
 
 | Step | What it does | Leaves behind |
 |---|---|---|
@@ -19,7 +19,6 @@ Eight steps, in the order you meet them:
 | [Cluster](cluster.md) | HVGs → PCA → (Harmony) → neighbours → Leiden → UMAP, then cell-type annotation | `leiden`, `cell_type`, embeddings |
 | [Marker Check](marker_check.md) | Sense-checks the annotation against known markers | nothing — it is a check |
 | [Decontaminate](decontx.md) *(optional)* | Removes ambient RNA per sample using the cell-type labels | `layers['decontX_counts']` |
-| [Subset](subset.md) | Cuts one cell type out as a new study | a new study folder |
 
 Steps are gated: each needs the one before it, and the STATUS panel in
 the explorer says what is missing.

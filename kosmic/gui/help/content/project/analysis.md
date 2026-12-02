@@ -18,9 +18,10 @@ differential expression first.
 A study is done when the table ticks both **DE** and **Pseudobulk**. The
 *Not analysed* chip above the table lists the studies still to do.
 
-## Subsets
+## One cell type across studies
 
-To compare one cell type across studies, cut it out of each study with
-the single-cell **Subset** step. Each subset becomes a row of its own,
-under its study, with its own DE. It is usually the subsets that go into
-the meta-analysis; the parent studies can stay unanalysed.
+To compare one cell type across studies, run DE per cell type in each
+study (Differential Expression runs the same contrast once per cell
+type). The meta-analysis then offers each cell type the studies share.
+Subset folders made by earlier versions of KOSMIC still appear, each
+under the study it was cut from.

@@ -42,15 +42,13 @@ what it needs, in order:
 The shared atlas is never "ready": it exists to be annotated, not
 pooled, so it is not a row of the table.
 
-## Subsets are what usually gets pooled
+## DE per cell type is what usually gets pooled
 
-A full study's DE result is genome-wide across all its cells. What a
-meta-analysis usually wants is DE *within one cell type* — endothelial
-cells in each study, say — and that is what the scRNA **Subset** step
-produces: a new study (`GSE183852_ECs`) with its own DE results. Those
-subset rows, listed under their study, are what will tick here, and
-what Meta-Analysis will offer.
-The parent studies can sit at Processed indefinitely; that is normal.
+A full study's DE result across all its cells is rarely what a
+meta-analysis wants; it wants DE *within one cell type* — endothelial
+cells in each study, say. Differential Expression runs the contrast once
+per cell type within each study, and Meta-Analysis offers each cell type
+the studies share.
 
 ## Continue to Meta-analysis
 

@@ -978,7 +978,7 @@ class AppWindow(QMainWindow):
         panel = self._status_panel
         for tab in (workspace.download_tab, workspace.gene_names_tab,
                     workspace.qc_tab, workspace.cluster_tab,
-                    workspace.annotate_tab, workspace.filter_tab):
+                    workspace.annotate_tab):
             tab.progress_bar = panel.progress_bar
             tab.log_message.connect(self._output_panel.log)
         workspace.download_tab.set_status_label(panel.progress_label)

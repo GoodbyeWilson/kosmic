@@ -8,8 +8,9 @@ with its settings beside it: PCA shows the elbow plot; Clustering shows
 the UMAP with a strip of resolution thumbnails underneath; Annotate
 shows the cluster table; Subcluster shows the UMAP again. The stage's
 action is at the foot of its settings (**Run PCA**, **Run clustering**,
-**Annotate with CellTypist**, **Subcluster selection**); it is blue
-while the stage still needs doing. When you arrive, the next stage to do
+**Annotate**, **Subcluster selection**); it is blue while the stage
+still needs doing. Buttons stay where they are: one that cannot be used
+yet is greyed, and hovering it says why. When you arrive, the next stage to do
 is shown; after a stage runs it stays on screen so you can look at the
 result, and **Next**, in the bar at the bottom of the page, takes you on.
 Subcluster is reached from the stage bar only; once Annotate is done,

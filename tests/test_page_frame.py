@@ -51,10 +51,10 @@ def test_the_action_bar_navigates(app):
     assert bar.isHidden()                      # nothing to show: no empty strip
     seen = []
     bar.set_previous("Marker Check", lambda: seen.append('back'))
-    bar.set_continue("Subset", lambda: seen.append('on'))
+    bar.set_continue("Decontaminate", lambda: seen.append('on'))
     run = PrimaryButton("Run DecontX")
     bar.add_primary(run)
-    assert bar.continue_btn.text() == "Continue to Subset"
+    assert bar.continue_btn.text() == "Continue to Decontaminate"
     assert bar.previous_btn.text() == "Marker Check"
     bar.previous_btn.click()
     bar.continue_btn.click()
@@ -78,10 +78,8 @@ def test_decontaminate_uses_the_frame(app):
     assert page.page_header.chip.text() == "Optional"
     bar = page.action_bar
     assert bar.previous_btn.text() == "Marker Check"
-    assert bar.continue_btn.text() == "Continue to Subset"
+    assert bar.continue_btn.isHidden()                       # the last step
     assert page._run_btn.parent() is bar and page._recheck_btn.parent() is bar
-    bar.continue_btn.click()
-    assert ws.stack.currentWidget() is ws.filter_tab
 
 
 def test_the_load_data_pages_continue_from_the_action_bar(app):
@@ -135,9 +133,10 @@ def test_stage_two_pages_have_the_frame(app):
     assert meta._methods_page.page_header.title.text() == "Methods"
 
     scrna = ScRNAWorkspace()
-    bar = scrna.filter_tab.action_bar
-    assert scrna.filter_tab.page_header.title.text() == "Subset"
-    assert bar.previous_btn.text() == "Decontaminate" and bar.continue_btn.isHidden()
+    bar = scrna.decontx_tab.action_bar
+    assert scrna.decontx_tab.page_header.title.text() == "Decontaminate"
+    assert bar.previous_btn.text() == "Marker Check" and bar.continue_btn.isHidden()
+    assert not hasattr(scrna, 'filter_tab')                  # no Subset step
 
     from kosmic.gui.figure_export.pages.volcano import VolcanoPage
     from kosmic.gui.figure_export.workspace import FigureExportWorkspace
@@ -236,6 +235,9 @@ def test_cluster_shows_one_stage_at_a_time(app, tmp_path):
     a = anndata.AnnData(rng.poisson(2, (50, 20)).astype(np.float32))
     cl.set_data(a, str(tmp_path / "s.h5ad"))
     assert cl._step_bar.current() == 'pca' and not cl.run_pca_btn.isHidden()
+    # Next is there before PCA has run, greyed, and says why.
+    assert not cl._pager.next_btn.isHidden() and not cl._pager.next_btn.isEnabled()
+    assert cl._pager.next_btn.toolTip() == "Run this stage first."
     assert cl.run_cluster_btn.isHidden()                      # another stage's action
     assert cl.page_header.chip.text() == "0 of 3 done"
     # PCA and clustering done (new data): on to Annotate.
@@ -245,9 +247,9 @@ def test_cluster_shows_one_stage_at_a_time(app, tmp_path):
     b.obs['leiden'] = (np.arange(50) % 3).astype(str)
     cl.set_data(b, str(tmp_path / "t.h5ad"))
     assert cl._step_bar.current() == 'annotate' and cl.page_header.chip.text() == "2 of 3 done"
-    assert not cl._annot_go.isHidden() and cl._annot_go.text() == "Annotate with CellTypist"
+    assert not cl._annot_go.isHidden() and cl._annot_go.text() == "Annotate"
     cl.annotate_tab.method_combo.setCurrentIndex(3)
-    assert cl._annot_go.text() == "Annotate with PanglaoDB"
+    assert cl._annot_go.text() == "Annotate"                 # the method is chosen above it
     assert all(btn.isHidden() for btn in cl._annot_methods)  # one Run, in the action bar
     # Clustering and Subcluster share the UMAP.
     cl._pager.show('subcluster')

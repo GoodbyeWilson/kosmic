@@ -7,7 +7,7 @@
 #
 # Subclass usage:
 #
-#     class FilterTab(SidebarPage):
+#     class QCTab(SidebarPage):
 #         def __init__(self, workspace):
 #             super().__init__()
 #             self.workspace = workspace

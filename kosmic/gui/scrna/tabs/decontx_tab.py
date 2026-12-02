@@ -185,16 +185,14 @@ class DecontXTab(SimplePage):
         self._status_label = SecondaryLabel("")
         layout.addWidget(self._status_label)
 
-        # The foot: back to Marker Check, the run, on to Subset (an
-        # optional step, so Continue is always offered).
+        # The foot: back to Marker Check and the run. It is the last step,
+        # so there is no Continue.
         steps = self.main_window.WORKFLOW_STEPS
         bar = self.action_bar
         bar.set_previous(steps[_STEP_INDEX - 1][0],
                          lambda: self.main_window.switch_tab(_STEP_INDEX - 1))
         bar.add_secondary(self._recheck_btn)
         bar.add_primary(self._run_btn)
-        bar.set_continue(steps[_STEP_INDEX + 1][0],
-                         lambda: self.main_window.switch_tab(_STEP_INDEX + 1))
 
     # ------------------------------------------------------------------
     # Lifecycle

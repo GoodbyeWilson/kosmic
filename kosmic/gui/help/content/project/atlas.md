@@ -107,8 +107,7 @@ the cardiomyocyte, fibroblast or endothelial states within each type —
 open each population in the Cluster step's **Subcluster** mode (see
 *Cluster*). Its labels are written into the atlas's `cell_type` and its
 subcluster ids into `leiden_sub`, so they reach the studies in step 5
-like any other label. Deriving a study per cell type with the Subset
-step is not needed for this.
+like any other label.
 
 ## 5. Propagate labels
 
