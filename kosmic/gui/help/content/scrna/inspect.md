@@ -5,26 +5,19 @@ differential expression, meta-analysis — can run until it knows which column
 identifies a **sample**, which identifies a **condition**, and what each
 condition value *means*.
 
-The sidebar shows dataset-level context that stays in view across all three
-tabs: **Data Summary** (cells, genes, metadata columns, whether a raw-counts
-snapshot exists, sparsity) and **Current Mapping** (what you have designated
-so far, and which condition values are excluded).
+One screen. On the left, the samples: one row per sample with its cell
+count, condition and QC numbers, so you can see the setup produced the
+groups you expected. On the right, the setup form: the columns, the
+condition roles, and **Save setup** at its foot. The table shows the
+study as saved, so it changes when you save.
 
-## The three tabs
+## The setup form
 
-They are a sequence, not alternatives.
+### Columns
 
-| Tab | What it is for |
-|---|---|
-| **Setup** | Configure. Designate the columns, then assign a role to each condition value. **Save & continue** writes both to the h5ad |
-| **Samples** | Verify. One row per sample with QC metrics, so you can see the mapping produced the groups you expected |
-| **Tools** | Occasional. Filter the dataset down to a subset of cells, or merge in external metadata from a CSV |
-
-## Setup tab
-
-### 1. Dataset mapping
-
-Three dropdowns — Sample, Condition, Cell type — each picking an `obs` column.
+Three dropdowns — Sample, Condition, Cell type (optional) — each picking an
+`obs` column, with what it holds written under it (8 unique samples; 2
+values: NF, DCM).
 
 **Sample** must identify the *donor or biological replicate*, not the
 sequencing run. Pseudobulk aggregates cells within a sample and every
@@ -33,11 +26,11 @@ wrong inflates your n and your significance with it.
 
 **Browse all N columns…** opens the full column list: every `obs` column with
 its type, how many distinct values it holds, and example values. This is one
-row per *column*, unlike the Samples tab's one row per *sample*. Use it when
+row per *column*, unlike the samples table's one row per *sample*. Use it when
 you are not sure which column holds what — the `Designate as` dropdown in its
 last column does the same job as the three combos.
 
-### 2. Condition roles
+### Condition roles
 
 One row per distinct value of the condition column, each assigned a role:
 
@@ -45,26 +38,25 @@ One row per distinct value of the condition column, each assigned a role:
 - **Disease** — the comparison group
 - **Exclude** — kept in the dataset, left out of the contrast
 
-You need at least one Control and one Disease before Save will do anything
-useful. KOSMIC pre-fills a guess from the value names; check it, because the
+You need at least one Control and one Disease for a comparison. KOSMIC pre-fills a guess from the value names; check it, because the
 guess is a pattern match and cannot know your study's conventions.
 
 **Renaming a value**: double-click it. The new name replaces the old one
-throughout the condition column when you press Save & continue. Renaming onto
+throughout the condition column when you press Save setup. Renaming onto
 a name another row already holds is refused — merging two conditions is a
 different operation and is not what this does.
 
 **Set condition per sample…** opens a dialog for labelling each sample
 individually. You need it only when the dataset arrived with no condition
-column; the labels you enter there *become* the values this card assigns roles
-to. When a condition column already exists the dropdown offers all of its
+column; the labels you enter there *become* the values the roles are
+given to. When a condition column already exists the dropdown offers all of its
 values, and changing one rewrites that column for every cell of that sample.
 
 ## Adding donor metadata from a table
 
 Deposited objects often carry only the donor id and the arm; age, sex
 and aetiology live in the paper's supplementary table. **Add donor
-metadata from table…** (next to *Browse all columns…*) reads a CSV, TSV
+metadata from a table…** (under *Browse all columns…*) reads a CSV, TSV
 or Excel table with one row per donor, finds the column that holds the
 study's sample ids, and reports the match — 38 of 38, or 34 of 38 with
 the missing four named. Samples not in the table get blank values; the
@@ -79,7 +71,7 @@ value per cell under a tidied name (`Etiology of HF` → `etiology_of_hf`),
 which you can edit in the dialog.
 
 An imported sex column is offered for the **Sex** designation at once, so
-after *Save Setup* the Samples tab checks it against the inferred sex. An
+after *Save setup* the samples table checks it against the inferred sex. An
 imported age or aetiology column is offered as a covariate in
 differential expression, and can be used to split off donors (see
 *Exclude* below). The import is recorded in the study's provenance with
@@ -117,7 +109,7 @@ Two things worth knowing:
   pseudobulk matrix. They never affect a fold change or a p-value, but they
   can affect which genes get tested at all.
 
-## Samples tab
+## The samples table
 
 One row per sample: cell count, condition, median genes detected per cell,
 mitochondrial percentage, doublet rate once Scrublet has run, and the
@@ -152,14 +144,19 @@ Once roles are set the condition column shows `control` / `disease` /
 will actually use. It is the fastest way to confirm an exclusion landed where
 you meant it.
 
-## Tools tab
+## A study with nothing to compare
 
-**Filter dataset** keeps a subset of cells — for example only the author's
-endothelial cells — while preserving existing embeddings and annotations.
+A dataset with one condition (a healthy atlas, one tissue) has no
+condition column to set. Choose the sample column and save: the step is
+done, with no comparison. QC, Cluster, Marker Check and Decontaminate work without one; Differential Expression needs two groups.
 
-**Merge external metadata** joins a CSV of per-sample information (age, sex,
-aetiology) onto `obs` by sample ID. Useful when the deposited object omits
-clinical variables the paper describes.
+## Removing cells
+
+**Remove cells…** (in the setup form) opens a dialog that deletes cells
+you do not want before anything is computed on them — for example keeping
+only the authors' endothelial cells. Untick a value of a column and its
+cells are deleted and the file rewritten; getting them back means
+re-importing the study.
 
 ## Why roles rather than labels
 
@@ -174,9 +171,9 @@ than leaving it to be silently dropped or silently included.
 
 ## When you are done
 
-Save & continue writes `obs['_role']`, `uns['role_map']` and the standardised
+**Save setup** writes `obs['_role']`, `uns['role_map']` and the standardised
 `sample` / `condition` / `cell_type` columns to the h5ad, records the step in
-the study's provenance, and lands you on the Samples tab to check the result.
+the study's provenance, and refreshes the samples table.
 
 Nothing is written until you press it, so a mapping or rename you think better
-of is abandoned by leaving the tab.
+of is abandoned by leaving the page.

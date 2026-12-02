@@ -416,11 +416,12 @@ class ScRNAWorkspace(QWidget):
             return (f"{adata.n_vars:,} genes. Check for outdated symbols", "warning")
 
         if tab_index == 2:  # Inspect
-            has_sample = 'sample' in adata.obs.columns
-            has_condition = 'condition' in adata.obs.columns
-            if has_sample and has_condition:
+            from kosmic.scrna.inspect.roles import setup_saved
+            if setup_saved(adata):
+                if adata.uns.get('no_comparison'):
+                    return ("Samples set; no comparison. Ready for QC", "success")
                 return ("Sample + condition assigned. Ready for QC", "success")
-            return ("Assign sample and condition columns", "warning")
+            return ("Set the sample column (and condition, if any)", "warning")
 
         if tab_index == 3:  # QC
             is_norm = hasattr(adata.X, 'max') and float(adata.X.max()) < 20

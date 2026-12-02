@@ -29,6 +29,7 @@ from kosmic.gui.shared.widgets.step_bar import (
     STAGE_PAGE_MARGINS, settings_panel, stage_screen,
 )
 from kosmic.scrna.load.h5ad_meta import save_h5ad
+from kosmic.scrna.inspect.roles import setup_saved
 
 
 class _H5adSaveWorker(BaseWorker):
@@ -582,8 +583,7 @@ class ConvertTab(SidebarTabbedPage):
             self._last_adata_version = version
             self.set_data(ws.current_adata, ws.current_h5ad_path)
         if self.adata is not None:
-            has_sample = 'sample' in self.adata.obs.columns
-            if has_sample and 'condition' in self.adata.obs.columns:
+            if setup_saved(self.adata):
                 ws.mark_step_complete(2)
 
     # ------------------------------------------------------------------
@@ -1073,6 +1073,13 @@ class ConvertTab(SidebarTabbedPage):
                 role_changes.append(
                     f"_role ({n_dis} disease, {n_ctl} control)")
 
+        if cond_col_name is None and 'sample' in self.adata.obs.columns:
+            if not self.adata.uns.get('no_comparison'):
+                self.adata.uns['no_comparison'] = True
+                role_changes.append("no comparison")
+        elif 'role_map' in self.adata.uns:
+            self.adata.uns.pop('no_comparison', None)
+
         # ── Step 2b: sex per sample ─────────────────────────────────
         # A genotype read from XIST and the Y genes, written per cell so
         # it can serve as a DE covariate. Where a Sex column is designated
@@ -1197,6 +1204,7 @@ class ConvertTab(SidebarTabbedPage):
         self._samples_df = overview['table']
         n_s, n_c = overview['n_samples'], overview['n_conditions']
         where = (f" in {n_c} condition{'s' if n_c != 1 else ''}" if n_c
+                 else "; no comparison" if self.adata.uns.get('no_comparison')
                  else "; the conditions show here once the setup is saved")
         self._samples_summary.setText(
             f"{overview['n_cells']:,} cells, {overview['n_genes']:,} genes, "
@@ -1787,7 +1795,24 @@ class ConvertTab(SidebarTabbedPage):
             return True
         saved_col = self.adata.uns.get('role_condition_col')
         current_col = self._designated_condition_col()
-        return bool(saved_col) and str(saved_col) != str(current_col)
+        if bool(saved_col) and str(saved_col) != str(current_col):
+            return True
+        return self._sample_unsaved() or (
+            current_col is None and self._has_sample()
+            and not self.adata.uns.get('no_comparison'))
+
+    def _has_sample(self) -> bool:
+        return (self._designated_col('Sample') is not None
+                or 'sample' in self.adata.obs.columns)
+
+    def _sample_unsaved(self) -> bool:
+        """The sample column chosen is not yet the study's 'sample'."""
+        col = self._designated_col('Sample')
+        obs = self.adata.obs
+        if col is None or col == 'sample' or col not in obs.columns:
+            return False
+        return ('sample' not in obs.columns
+                or not obs[col].astype(str).equals(obs['sample'].astype(str)))
 
     def _refresh_setup_completion(self):
         """Drive the banner under the roles card.
@@ -1802,17 +1827,21 @@ class ConvertTab(SidebarTabbedPage):
             return
         self.mapping_banner.setVisible(True)
 
-        has_sample = (self._designated_col('Sample') is not None
-                      or 'sample' in self.adata.obs.columns)
+        has_sample = self._has_sample()
         role_map = self._pending_role_map()
         roles = list(role_map.values())
 
-        if not self._role_rows:
+        if not has_sample:
+            self._set_banner('info', "Choose the column that names each sample.")
+        elif not self._role_rows:
+            # No condition: a study with nothing to compare is fine.
+            saved = (self.adata.uns.get('no_comparison')
+                     and not self._setup_is_dirty())
             self._set_banner(
-                'info', "Select a condition column to assign roles")
-        elif not has_sample:
-            self._set_banner(
-                'info', "Designate a sample column under Dataset Mapping")
+                'success' if saved else 'info',
+                ("Saved, with no comparison. " if saved else
+                 "No condition column, so no comparison. Save to go on "
+                 "without one. ") + "QC, Cluster, Marker Check and Decontaminate work without one; Differential Expression needs two groups.")
         elif 'control' not in roles or 'disease' not in roles:
             self._set_banner(
                 'info', "Assign at least one Control and one Disease value")
