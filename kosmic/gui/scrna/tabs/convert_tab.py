@@ -3,10 +3,10 @@
 # sample conditions, merge external metadata.
 
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QLineEdit,
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QTableWidgetItem, QHeaderView, QComboBox,
     QFrame, QFileDialog, QDialog,
-    QListWidget, QListWidgetItem, QScrollArea,
+    QListWidget, QListWidgetItem,
 )
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QColor
@@ -20,10 +20,14 @@ from kosmic.gui.shared.icon_provider import make_icon
 from kosmic.gui.shared.widgets import (
     BaseWorker, CopyableTableWidget, SettingsGroup, StatusLabel,
     SidebarTabbedPage,
-    SecondaryLabel, SecondaryButton, CaptionLabel, IconTile, InfoPanel,
-    PrimaryButton, SectionHeader, StatBlock,
+    SecondaryLabel, SecondaryButton, CaptionLabel, InfoPanel,
+    PrimaryButton, SectionHeader,
 )
 from kosmic.gui.shared import dialogs, run_worker
+from kosmic.gui.shared import tokens as T
+from kosmic.gui.shared.widgets.step_bar import (
+    STAGE_PAGE_MARGINS, settings_panel, stage_screen,
+)
 from kosmic.scrna.load.h5ad_meta import save_h5ad
 
 
@@ -114,99 +118,49 @@ class ConvertTab(SidebarTabbedPage):
         side.addStretch()
 
     def setup_ui(self):
-        self._build_sidebar()
-        # SidebarTabbedPage already installs the QTabWidget on the content
-        # side; '_tabs' is the name the rest of this file uses for it.
+        # One screen, like the stage screens: the per-sample table on the
+        # left -- what you check -- and the setup form beside it, with
+        # Save setup at its foot. The old side panel (a data summary that
+        # repeated Load Data, and the mapping again) and the three tabs
+        # are gone; deleting cells is a dialog behind a link.
+        self._build_sidebar()               # kept for its values; not shown
+        self.splitter.widget(0).hide()
         self._tabs = self.tabs
+        self.tabs.hide()
+        self.content_layout.setContentsMargins(*STAGE_PAGE_MARGINS)
 
-        # ── Setup tab ─────────────────────────────────────────────
-        setup_scroll = QScrollArea()
-        setup_scroll.setWidgetResizable(True)
-        setup_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        setup_page = QWidget()
-        page_layout = QVBoxLayout(setup_page)
-        page_layout.setContentsMargins(16, 12, 16, 12)
-        page_layout.setSpacing(12)
-
-        st_header = QHBoxLayout()
-        st_col = QVBoxLayout()
-        st_col.setSpacing(2)
-        st_title = QLabel("Setup")
-        st_title.setProperty("role", "header")
-        st_col.addWidget(st_title)
-        st_col.addWidget(CaptionLabel(
-            "Confirm how KOSMIC should interpret this dataset before "
-            "analysis."))
-        st_header.addLayout(st_col)
-        st_header.addStretch()
-        # Saving is the page's action, in the action bar (ADR-020).
         self.save_setup_btn = PrimaryButton("Save setup")
         self.save_setup_btn.setToolTip(
-            "Write the mapping and roles to the h5ad, then show the "
-            "Samples overview.")
+            "Write the mapping and roles to the study's file; the table "
+            "then shows the samples as saved.")
         self.save_setup_btn.clicked.connect(self._save_setup)
         self.save_setup_btn.setEnabled(False)
-        self.action_bar.add_primary(self.save_setup_btn)
-        page_layout.addLayout(st_header)
 
-        # The summary that used to sit in this tab's right column is now
-        # in the sidebar, where every tab can see it.
-        body = QVBoxLayout()
-        body.setSpacing(12)
-        self._setup_overview_section(body)
-        self._setup_sample_setup_section(body)
-        body.addStretch()
-        page_layout.addLayout(body)
+        # ---- The setup form (right) ----
+        form = QWidget()
+        fl = QVBoxLayout(form)
+        fl.setContentsMargins(0, 0, 0, 0)
+        fl.setSpacing(T.SPACE_SM)
+        self._setup_overview_section(fl)
+        self._setup_sample_setup_section(fl)
+        fl.addStretch()
+        fl.addWidget(self.mapping_banner)
+        settings = settings_panel(form, width=430)
+        settings.actions.add(self.save_setup_btn, True)
 
-        setup_scroll.setWidget(setup_page)
-        self._tabs.addTab(setup_scroll, "Setup")
-
-        # ── Samples tab ───────────────────────────────────────────
-        # Samples overview: stat tiles + grouped per-sample QC table +
-        # column-mapping side panel (one row per sample; full obs is
-        # per-cell -- millions of rows).
-        samples_page = QWidget()
-        samples_layout = QVBoxLayout(samples_page)
-        samples_layout.setContentsMargins(16, 12, 16, 12)
-        samples_layout.setSpacing(10)
-
-        sm_header = QHBoxLayout()
-        sm_title_col = QVBoxLayout()
-        sm_title_col.setSpacing(2)
-        sm_title = QLabel("Samples Overview")
-        sm_title.setProperty("role", "header")
-        sm_title_col.addWidget(sm_title)
-        sm_title_col.addWidget(CaptionLabel(
-            "Review detected samples and cell counts. Verify column "
-            "mappings and edit roles if needed."))
-        sm_header.addLayout(sm_title_col)
-        sm_header.addStretch()
-        edit_mapping_btn = SecondaryButton("Edit Column Mapping")
-        edit_mapping_btn.clicked.connect(
-            lambda: self._tabs.setCurrentIndex(0))
-        sm_header.addWidget(edit_mapping_btn,
-                            alignment=Qt.AlignmentFlag.AlignTop)
-        samples_layout.addLayout(sm_header)
-
-        tiles_row = QHBoxLayout()
-        tiles_row.setSpacing(10)
-        self._sample_tiles = {}
-        for key, icon, caption in (("cells", "cells", "Cells"),
-                                   ("genes", "dna", "Genes"),
-                                   ("samples", "layers", "Samples"),
-                                   ("conditions", "split", "Conditions")):
-            tile = QFrame()
-            tile.setObjectName("info_panel")
-            tl = QHBoxLayout(tile)
-            tl.setContentsMargins(14, 10, 14, 10)
-            tl.setSpacing(12)
-            tl.addWidget(IconTile(icon, size=40, icon_size=18))
-            block = StatBlock(caption)
-            tl.addWidget(block)
-            tl.addStretch()
-            tiles_row.addWidget(tile, 1)
-            self._sample_tiles[key] = block
-        samples_layout.addLayout(tiles_row)
+        # ---- The samples (left) ----
+        visual = QWidget()
+        vl = QVBoxLayout(visual)
+        vl.setContentsMargins(0, 0, 0, 0)
+        vl.setSpacing(T.SPACE_SM)
+        self.status_label = QLabel("")
+        self.status_label.hide()
+        self.status_label.setProperty("role", "padded_status")
+        self.status_label.setWordWrap(True)
+        vl.addWidget(self.status_label)
+        self._samples_summary = StatusLabel("")
+        self._samples_summary.setWordWrap(True)
+        vl.addWidget(self._samples_summary)
 
         controls_row = QHBoxLayout()
         controls_row.setSpacing(8)
@@ -232,125 +186,87 @@ class ConvertTab(SidebarTabbedPage):
             lambda _t: self._render_samples_table())
         controls_row.addWidget(self._samples_search)
         controls_row.addStretch()
-        export_btn = SecondaryButton("Export Table")
+        export_btn = SecondaryButton("Export table")
         export_btn.setToolTip("Save the per-sample table as CSV.")
         export_btn.clicked.connect(self._export_samples_table)
         controls_row.addWidget(export_btn)
-        samples_layout.addLayout(controls_row)
+        vl.addLayout(controls_row)
 
-        # The mapping report this tab used to carry is in the sidebar now,
-        # so the table gets the full width.
         self.samples_table = CopyableTableWidget()
         self.samples_table.horizontalHeader().setStretchLastSection(True)
-        samples_layout.addWidget(self.samples_table, 1)
-        self._tabs.addTab(samples_page, "Samples")
+        vl.addWidget(self.samples_table, 1)
 
-        # ── Tools tab ─────────────────────────────────────────────
-        # Pre-analysis cell filter. Sole occupant, so its content sits
-        # directly on the page rather than inside a collapsible group.
-        tools_scroll = QScrollArea()
-        tools_scroll.setWidgetResizable(True)
-        tools_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        tools_page = QWidget()
-        tools_layout = QVBoxLayout(tools_page)
-        tools_layout.setContentsMargins(16, 12, 16, 12)
-        tools_layout.setSpacing(10)
-        t_header = QVBoxLayout()
-        t_header.setSpacing(2)
-        t_title = QLabel("Tools")
-        t_title.setProperty("role", "header")
-        t_header.addWidget(t_title)
-        t_header.addWidget(CaptionLabel(
-            "Remove cells you do not want, before anything is computed on "
-            "them."))
-        tools_layout.addLayout(t_header)
-        self._build_subset_section(tools_layout)
-        tools_layout.addStretch()
-        tools_scroll.setWidget(tools_page)
-        self._tabs.addTab(tools_scroll, "Tools")
+        self.content_layout.addWidget(stage_screen(visual, settings), 1)
 
-        # Status sits in the sidebar with the rest of the dataset context.
-        self.status_label = QLabel("Select a project folder to begin")
-        self.status_label.setProperty("role", "padded_status")
-        self.status_label.setWordWrap(True)
-        self.sidebar_layout.addWidget(self.status_label)
-
-    @staticmethod
-    def _card_title_row(number: str, title: str):
-        """Numbered step badge + small-caps card title."""
-        row = QHBoxLayout()
-        row.setSpacing(10)
-        badge = QLabel(number)
-        badge.setProperty("role", "step_badge")
-        badge.setFixedSize(22, 22)
-        badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        row.addWidget(badge)
-        lab = QLabel(title)
-        lab.setProperty("role", "panel_title")
-        row.addWidget(lab)
-        row.addStretch()
-        return row
+        # ---- Remove cells: rare and destructive, so a dialog ----
+        self._remove_dialog = QDialog(self)
+        self._remove_dialog.setWindowTitle("Remove cells")
+        self._remove_dialog.resize(560, 620)
+        rl = QVBoxLayout(self._remove_dialog)
+        rl.setContentsMargins(16, 16, 16, 16)
+        rl.setSpacing(10)
+        self._build_subset_section(rl)
+        close_row = QHBoxLayout()
+        close_row.addStretch()
+        close_btn = SecondaryButton("Close")
+        close_btn.clicked.connect(self._remove_dialog.accept)
+        close_row.addWidget(close_btn)
+        rl.addLayout(close_row)
 
     def _setup_overview_section(self, parent_layout):
-        """Dataset mapping card: the three column designations."""
-        map_card = QFrame()
-        map_card.setObjectName("info_panel")
-        ml = QVBoxLayout(map_card)
-        ml.setContentsMargins(16, 14, 16, 16)
-        ml.setSpacing(10)
-        ml.addLayout(self._card_title_row("1", "DATASET MAPPING"))
-        map_cap = CaptionLabel(
-            "Tell KOSMIC which columns identify the sample, the condition, "
-            "and the cell type.")
-        map_cap.setWordWrap(True)
-        ml.addWidget(map_cap)
-
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(16)
-        grid.setVerticalSpacing(10)
-        grid.setColumnStretch(2, 1)
+        """The setup form's first part: which column holds the sample, the
+        condition and (optionally) the cell type, each with what it holds."""
+        parent_layout.addWidget(SectionHeader("COLUMNS"))
         self._mapping_combos = {}
         self._mapping_infos = {}
-        for row, (designation, label) in enumerate((
-                ('Sample', "Sample"),
-                ('Condition', "Condition"),
-                ('Cell type', "Cell type"))):
-            grid.addWidget(QLabel(label), row, 0)
+        for designation, label, tip in (
+                ('Sample', "Sample", "The column naming each sample (donor)."),
+                ('Condition', "Condition", "The column saying which group a "
+                 "sample is in, e.g. disease or control."),
+                ('Cell type', "Cell type (optional)", "A column of cell-type "
+                 "labels that came with the data, if any.")):
+            row = QHBoxLayout()
+            name = QLabel(label)
+            name.setToolTip(tip)
+            row.addWidget(name)
             combo = NoScrollComboBox()
-            combo.setFixedWidth(370)
+            combo.setToolTip(tip)
             combo.currentTextChanged.connect(
                 lambda col, d=designation:
                 self._on_mapping_combo_changed(d, col))
-            grid.addWidget(combo, row, 1)
+            row.addWidget(combo, 1)
+            parent_layout.addLayout(row)
             info = CaptionLabel("")
-            grid.addWidget(info, row, 2)
+            info.setWordWrap(True)
+            parent_layout.addWidget(info)
             self._mapping_combos[designation] = combo
             self._mapping_infos[designation] = info
-        ml.addLayout(grid)
 
-        # The three combos above are shortcuts into the full column list;
-        # that list is one row per obs column (29 of them here) against the
-        # Samples tab's one row per sample, so it is a different question
-        # and belongs in its own window rather than expanded inline.
-        browse_row = QHBoxLayout()
-        self._browse_columns_btn = SecondaryButton("Browse all columns...")
-        self._browse_columns_btn.setToolTip(
-            "Open the full list of metadata columns: type, number of "
-            "distinct values, example values, and which one is designated "
-            "as sample / condition / cell type.")
-        self._browse_columns_btn.clicked.connect(self._open_columns_dialog)
-        browse_row.addWidget(self._browse_columns_btn)
-        self._donor_meta_btn = SecondaryButton("Add donor metadata from table...")
-        self._donor_meta_btn.setToolTip(
-            "Join columns from a per-donor table (a paper's supplementary "
-            "table, a clinical sheet) onto the cells by sample id. You "
-            "choose which columns come in.")
-        self._donor_meta_btn.clicked.connect(self._open_donor_metadata_dialog)
-        browse_row.addWidget(self._donor_meta_btn)
-        browse_row.addStretch()
-        ml.addLayout(browse_row)
-
-        parent_layout.addWidget(map_card)
+        # Links to the rarer jobs: the full column list, a per-donor table,
+        # and deleting cells (a dialog, because it is destructive).
+        for text, tip, slot in (
+                ("Browse all columns...",
+                 "Every metadata column: type, number of distinct values, "
+                 "example values, and which one is used for what.",
+                 self._open_columns_dialog),
+                ("Add donor metadata from a table...",
+                 "Join columns from a per-donor table (a paper's supplementary "
+                 "table, a clinical sheet) onto the cells by sample id.",
+                 self._open_donor_metadata_dialog),
+                ("Remove cells...",
+                 "Delete cells you do not want before anything is computed "
+                 "on them, e.g. keep only the authors' endothelial cells.",
+                 lambda: self._remove_dialog.exec())):
+            link = QPushButton(text)
+            link.setProperty("role", "link_accent")
+            link.setCursor(Qt.CursorShape.PointingHandCursor)
+            link.setToolTip(tip)
+            link.clicked.connect(slot)
+            parent_layout.addWidget(link, alignment=Qt.AlignmentFlag.AlignLeft)
+            if text.startswith("Browse"):
+                self._browse_columns_btn = link
+            elif text.startswith("Add donor"):
+                self._donor_meta_btn = link
 
     def _build_subset_section(self, subset_layout):
         """Build the cell filter directly onto the Tools page.
@@ -436,29 +352,26 @@ class ConvertTab(SidebarTabbedPage):
         """Condition roles card + completion banner + column expander.
 
         Role assignment writes adata.obs['_role'] for downstream DE / CC perm."""
-        role_card = QFrame()
-        role_card.setObjectName("info_panel")
-        role_layout = QVBoxLayout(role_card)
-        role_layout.setContentsMargins(16, 14, 16, 16)
-        role_layout.setSpacing(10)
-        role_layout.addLayout(self._card_title_row("2", "CONDITION ROLES"))
+        parent_layout.addSpacing(T.SPACE_SM)
+        parent_layout.addWidget(SectionHeader("CONDITION ROLES"))
         role_cap = CaptionLabel(
-            "Assign each condition value a role for downstream analysis.")
+            "What each condition value is: control, disease, or exclude "
+            "(left out of the comparison). Double-click a value to rename it.")
         role_cap.setWordWrap(True)
-        role_layout.addWidget(role_cap)
+        parent_layout.addWidget(role_cap)
 
         self.role_table = CopyableTableWidget()
         self.role_table.setColumnCount(4)
         self.role_table.setHorizontalHeaderLabels(
-            ["Condition value", "# Samples", "# Cells", "Role"])
-        for col in (0, 1, 2):
-            self.role_table.horizontalHeader().setSectionResizeMode(
-                col, QHeaderView.ResizeMode.Stretch)
+            ["Value", "Samples", "Cells", "Role"])
+        hdr = self.role_table.horizontalHeader()
+        hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        for col in (1, 2):
+            hdr.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
         # Fixed width: ResizeToContents ignores cell widgets and would
         # clip the role dropdowns.
-        self.role_table.horizontalHeader().setSectionResizeMode(
-            3, QHeaderView.ResizeMode.Fixed)
-        self.role_table.setColumnWidth(3, 150)
+        hdr.setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
+        self.role_table.setColumnWidth(3, 120)
         self.role_table.verticalHeader().setVisible(False)
         self.role_table.verticalHeader().setDefaultSectionSize(40)
         # Column 0 is renamable (see _refresh_role_table); the other
@@ -476,45 +389,42 @@ class ConvertTab(SidebarTabbedPage):
         # as unsaved) and the per-sample dropdown (so it offers the new
         # name). Guarded against firing while the table is being filled.
         self.role_table.itemChanged.connect(self._on_role_value_edited)
-        role_layout.addWidget(self.role_table)
+        parent_layout.addWidget(self.role_table)
         self._role_rows = []
         self._populating_roles = False
 
         self.role_status_label = StatusLabel("", state='success')
         self.role_status_label.setWordWrap(True)
-        role_layout.addWidget(self.role_status_label)
+        parent_layout.addWidget(self.role_status_label)
 
         # The table above assigns a role to each *value* of the condition
         # column. A dataset that arrived without one has no values to
         # assign, so the labels have to be built per sample first -- the
-        # same job, one level down, and rare enough to belong behind a
-        # button rather than as a second card competing for attention.
-        assign_row = QHBoxLayout()
-        self._sample_assign_btn = SecondaryButton("Set condition per sample...")
+        # same job, one level down, and rare enough to sit behind a link.
+        self._sample_assign_btn = QPushButton("Set condition per sample...")
+        self._sample_assign_btn.setProperty("role", "link_accent")
+        self._sample_assign_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._sample_assign_btn.setToolTip(
             "Label each sample individually. Only needed when the dataset "
             "has no condition column; the labels you enter become the "
-            "values this card assigns roles to.")
+            "values the roles are given to.")
         self._sample_assign_btn.clicked.connect(self._open_sample_assign_dialog)
-        assign_row.addWidget(self._sample_assign_btn)
-        assign_row.addStretch()
-        role_layout.addLayout(assign_row)
+        parent_layout.addWidget(self._sample_assign_btn,
+                                alignment=Qt.AlignmentFlag.AlignLeft)
 
-        parent_layout.addWidget(role_card)
-
-        # Completion banner: green when the mapping is analysis-ready.
+        # Whether the setup is saved and complete; at the foot of the form,
+        # above Save setup.
         self.mapping_banner = QFrame()
         self.mapping_banner.setProperty("role", "banner_info")
         bl = QHBoxLayout(self.mapping_banner)
-        bl.setContentsMargins(14, 10, 14, 10)
-        bl.setSpacing(10)
+        bl.setContentsMargins(10, 8, 10, 8)
+        bl.setSpacing(8)
         self._banner_icon = QLabel()
         self._banner_icon.setFixedWidth(18)
         bl.addWidget(self._banner_icon)
         self._banner_text = QLabel("")
-        bl.addWidget(self._banner_text)
-        bl.addStretch()
-        parent_layout.addWidget(self.mapping_banner)
+        self._banner_text.setWordWrap(True)
+        bl.addWidget(self._banner_text, 1)
 
         # Full column table, demoted behind a card-style expander bar.
         # The column browser lives in a dialog built once and reused. The
@@ -645,7 +555,7 @@ class ConvertTab(SidebarTabbedPage):
             self._summary_panel.set_value(key, "")
         self.meta_table.setRowCount(0)
         self.samples_table.setRowCount(0)
-        self.status_label.setText("Select a project folder to begin")
+        self._set_status_text("Select a project folder to begin")
 
     def set_data(self, adata, file_path=None):
         """Receive adata broadcast from Load Data tab via ScRNAWorkspace.set_adata()."""
@@ -658,15 +568,13 @@ class ConvertTab(SidebarTabbedPage):
         self._populate_role_rows()
         self._populate_samples_table()
         self._update_sample_assign_visibility()
-        self.status_label.setText(
-            f"Loaded: {adata.n_obs:,} cells x {adata.n_vars:,} genes"
-        )
+        self._set_status_text("")
 
     def on_tab_activated(self):
         """Called when tab becomes visible — pull latest adata from workspace."""
         ws = self.main_window
         if ws.current_adata is None:
-            self.status_label.setText("No data loaded — go to Load Data first")
+            self._set_status_text("No data loaded — go to Load Data first")
             return
         version = getattr(ws, '_adata_version', 0)
         data_changed = version != getattr(self, '_last_adata_version', -1)
@@ -675,15 +583,8 @@ class ConvertTab(SidebarTabbedPage):
             self.set_data(ws.current_adata, ws.current_h5ad_path)
         if self.adata is not None:
             has_sample = 'sample' in self.adata.obs.columns
-            has_condition = ('condition' in self.adata.obs.columns
-                             or '_role' in self.adata.obs.columns)
             if has_sample and 'condition' in self.adata.obs.columns:
                 ws.mark_step_complete(2)
-            # Land on the view that matters: the Samples overview once
-            # the mapping is done, Setup while it still needs doing.
-            if data_changed:
-                self._tabs.setCurrentIndex(
-                    1 if (has_sample and has_condition) else 0)
 
     # ------------------------------------------------------------------
     # Display
@@ -1205,25 +1106,25 @@ class ConvertTab(SidebarTabbedPage):
 
         # ── Step 3: write once ───────────────────────────────────────
         if not changes and not role_changes:
-            self.status_label.setText("Nothing to save — no changes detected.")
+            self._set_status_text("Nothing to save — no changes detected.")
             return
 
         # h5ad write is multi-second I/O -- run on a worker.
         self._pending_save_summary = changes + role_changes
         self.save_setup_btn.setEnabled(False)
-        self.status_label.setText("Saving...")
+        self._set_status_text("Saving...")
         self._save_worker = _H5adSaveWorker(self.adata, self.h5ad_path)
         run_worker(
             self._save_worker,
             on_finished=self._on_save_setup_finished,
             on_failed=self._on_save_setup_failed,
-            on_progress=lambda m: self.status_label.setText(m),
+            on_progress=lambda m: self._set_status_text(m),
         )
 
     def _on_save_setup_finished(self, _path: str):
         self.save_setup_btn.setEnabled(True)
         summary = getattr(self, '_pending_save_summary', [])
-        self.status_label.setText(
+        self._set_status_text(
             "Saved: " + ", ".join(summary) if summary else "Saved.")
         self.main_window.set_adata(self.adata, str(self.h5ad_path))
         if hasattr(self.main_window, 'record_provenance'):
@@ -1245,7 +1146,6 @@ class ConvertTab(SidebarTabbedPage):
         # CURRENT MAPPING via _refresh_mapping_panel.
         self._populate_samples_table()
         # Contextual continue: setup saved, land on the verify view.
-        self._tabs.setCurrentIndex(1)
 
     def _write_study_manifest(self):
         """Refresh the study manifest cache (ADR-001; this save flow is
@@ -1277,11 +1177,11 @@ class ConvertTab(SidebarTabbedPage):
                 },
             )
         except Exception as e:  # cache refresh must never block a save
-            self.status_label.setText(f"Saved (manifest refresh failed: {e})")
+            self._set_status_text(f"Saved (manifest refresh failed: {e})")
 
     def _on_save_setup_failed(self, message: str):
         self.save_setup_btn.setEnabled(True)
-        self.status_label.setText("Save failed.")
+        self._set_status_text("Save failed.")
         dialogs.warning(
             self, "Save failed",
             f"Changes applied in memory but h5ad save failed:\n{message}")
@@ -1295,11 +1195,14 @@ class ConvertTab(SidebarTabbedPage):
 
         overview = sample_overview(self.adata)
         self._samples_df = overview['table']
-        self._sample_tiles['cells'].set_value(f"{overview['n_cells']:,}")
-        self._sample_tiles['genes'].set_value(f"{overview['n_genes']:,}")
-        self._sample_tiles['samples'].set_value(str(overview['n_samples']))
-        self._sample_tiles['conditions'].set_value(
-            str(overview['n_conditions']))
+        n_s, n_c = overview['n_samples'], overview['n_conditions']
+        where = (f" in {n_c} condition{'s' if n_c != 1 else ''}" if n_c
+                 else "; the conditions show here once the setup is saved")
+        self._samples_summary.setText(
+            f"{overview['n_cells']:,} cells, {overview['n_genes']:,} genes, "
+            f"{n_s} sample{'s' if n_s != 1 else ''}{where}."
+            if n_s else "No sample column saved yet: set one and save.")
+        self._samples_summary.set_state('info' if n_s else 'warning')
         self._render_samples_table()
         self._refresh_mapping_panel()
 
@@ -1454,7 +1357,7 @@ class ConvertTab(SidebarTabbedPage):
             "CSV Files (*.csv)")
         if path:
             df.to_csv(path, index=False)
-            self.status_label.setText(f"Exported samples table: {path}")
+            self._set_status_text(f"Exported samples table: {path}")
 
     # ------------------------------------------------------------------
     # Column Mapping side panel (mirrors the Setup designations)
@@ -1664,7 +1567,7 @@ class ConvertTab(SidebarTabbedPage):
             value_item.setToolTip(
                 "Double-click to rename this condition value. The new name "
                 "replaces the old one throughout the condition column when "
-                "you press Save & continue.")
+                "you press Save setup.")
             self.role_table.setItem(i, 0, value_item)
             for col, text in ((1, samples_text), (2, cells_text)):
                 cell = QTableWidgetItem(text)
@@ -1823,7 +1726,7 @@ class ConvertTab(SidebarTabbedPage):
                 'unmatched_samples': rep.unmatched_samples,
             })
         self.main_window.set_adata(self.adata, str(self.h5ad_path))
-        self.status_label.setText(
+        self._set_status_text(
             f"Added {', '.join(written)} from the table "
             f"({rep.n_matched} of {rep.n_samples} samples matched). "
             "Designate a sex column under Dataset Mapping if you added one, "
@@ -1838,6 +1741,11 @@ class ConvertTab(SidebarTabbedPage):
         self._columns_dialog.show()
         self._columns_dialog.raise_()
         self._columns_dialog.activateWindow()
+
+    def _set_status_text(self, text: str) -> None:
+        """The line above the samples, shown only when it has something to say."""
+        self.status_label.setText(text)
+        self.status_label.setVisible(bool(text))
 
     def _set_banner(self, state: str, text: str):
         """Swap the completion banner between success and info styling."""
@@ -1916,7 +1824,7 @@ class ConvertTab(SidebarTabbedPage):
             self._set_banner(
                 'info',
                 f"Unsaved: {n_ctl} control, {n_dis} disease{excl}. "
-                "Press Save & continue to write this to the dataset.")
+                "Press Save setup to write it to the study.")
         else:
             n_exc = roles.count('exclude')
             excl = f", {n_exc} excluded" if n_exc else ""
@@ -2237,7 +2145,7 @@ class ConvertTab(SidebarTabbedPage):
         result_summary = "\n".join([f"  {cond}: {count:,} cells" for cond, count in result_counts.items()])
         dialogs.info(self, "Conditions Applied",
             f"Condition assignment complete!\n\n{result_summary}\n\nSaved to file.")
-        self.status_label.setText("Sample conditions applied and saved")
+        self._set_status_text("Sample conditions applied and saved")
 
     # ------------------------------------------------------------------
     # External metadata

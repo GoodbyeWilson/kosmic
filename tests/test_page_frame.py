@@ -169,7 +169,10 @@ def test_every_workflow_page_leads_on(app):
     scrna.mark_step_complete(1)
     assert bar.continue_btn.objectName() == "primary_button"
     assert scrna.gene_names_tab._apply_btn.parent() is bar
-    assert scrna.inspect_tab.save_setup_btn.parent() is scrna.inspect_tab.action_bar
+    # Inspect's Save sits at the foot of its setup form, not in the bar.
+    save = scrna.inspect_tab.save_setup_btn
+    assert save.parent() is not scrna.inspect_tab.action_bar
+    assert type(save.parent()).__name__ == '_StageActions'
 
 
 def test_qc_shows_one_stage_at_a_time(app, tmp_path):

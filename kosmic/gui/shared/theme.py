@@ -1405,17 +1405,6 @@ def get_stylesheet() -> str:
         color: {c['fg_primary']};
     }}
 
-    /* Numbered step badge on section cards. The card-scoped selector
-       re-asserts the fill over the info_panel transparent-QLabel rule. */
-    QLabel[role="step_badge"],
-    QFrame#info_panel QLabel[role="step_badge"] {{
-        background-color: {c['accent_primary']};
-        color: #ffffff;
-        border-radius: 11px;
-        font-size: 11px;
-        font-weight: 600;
-    }}
-
     /* Completion banners (Setup page) */
     QFrame[role="banner_success"] {{
         background-color: transparent;
