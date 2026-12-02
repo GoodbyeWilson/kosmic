@@ -111,5 +111,9 @@ def test_home_welcomes_and_gets_started(home):
     home.help_clicked.connect(lambda: asked.append("help"))
     home._help_link.click()
     assert asked == ["help"]
-    first, *rest = home._route_headers
-    assert first.isChecked() and not any(h.isChecked() for h in rest)
+    # The routes are to read: no arrow, nothing to click, nothing unfolds.
+    from PyQt6.QtCore import Qt
+    assert len(home._route_rows) == 4
+    for row in home._route_rows:
+        assert row._arrow.isHidden()
+        assert row.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)

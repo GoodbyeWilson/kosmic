@@ -6,7 +6,7 @@ from __future__ import annotations
 from PyQt6.QtCore import Qt, QPointF, QRectF, QSize, pyqtSignal
 from PyQt6.QtGui import QPainter, QPen, QColor, QFont, QFontMetrics, QCursor, QIcon
 from PyQt6.QtWidgets import (
-    QFrame, QWidget, QHBoxLayout, QToolButton, QMenu, QStyle,
+    QFrame, QWidget, QHBoxLayout, QToolButton, QMenu, QSizePolicy, QStyle,
     QStyleOptionToolButton, QStylePainter,
 )
 
@@ -15,34 +15,47 @@ from kosmic.gui.shared.icon_provider import make_icon, render_svg_to_painter
 
 
 class _ProjectButton(QToolButton):
-    """The current project: an outlined control, not a tab. A folder, the
-    caption "Current project" over the project's name, and a down arrow,
-    so it reads as the place to switch project. The whole control opens
+    """The current project: an outlined control, not a tab, but the tabs'
+    height, corners and type. A folder, "Current project" in the quieter
+    colour, the project's name, and a down arrow; the whole control opens
     the menu. ``text()`` is the name; the button draws it itself."""
 
     ARROW_SPACE = 18
     CAPTION = "Current project"
+    HEIGHT = 36                 # the tabs' height
     _ICON = 18
-    _PAD = 10
+    _PAD = 12
     _GAP = 8
 
     def __init__(self):
         super().__init__()
-        self.caption_font = QFont("Segoe UI", 8)
+        self.caption_font = QFont("Segoe UI", 10)
         self.name_font = QFont("Segoe UI", 10, QFont.Weight.DemiBold)
+        self.setFixedHeight(self.HEIGHT)
+        # May shrink to its minimum (no caption) when the window is narrow.
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+
+    def _caption_width(self) -> int:
+        return QFontMetrics(self.caption_font).horizontalAdvance(self.CAPTION)
 
     def sizeHint(self) -> QSize:
-        text_w = max(QFontMetrics(self.caption_font).horizontalAdvance(self.CAPTION),
-                     QFontMetrics(self.name_font).horizontalAdvance(self.text()))
-        return QSize(self._PAD + self._ICON + self._GAP + text_w
-                     + self.ARROW_SPACE + 12, 40)
+        name_w = QFontMetrics(self.name_font).horizontalAdvance(self.text())
+        return QSize(self._PAD + self._ICON + self._GAP + self._caption_width()
+                     + self._GAP + name_w + self._GAP + self.ARROW_SPACE + 4,
+                     self.HEIGHT)
 
     def minimumSizeHint(self) -> QSize:
-        return self.sizeHint()
+        """Without the caption: a narrow window drops it, as the tabs drop
+        their labels."""
+        hint = self.sizeHint()
+        return QSize(hint.width() - self._caption_width() - self._GAP, hint.height())
+
+    def shows_caption(self) -> bool:
+        return self.width() >= self.sizeHint().width()
 
     def paintEvent(self, event):
         # The panel (fill, border, hover) as the style sheet draws it, then
-        # the content by hand: two lines of text do not fit a tool button.
+        # the content by hand, so caption and name can differ in weight.
         sp = QStylePainter(self)
         opt = QStyleOptionToolButton()
         self.initStyleOption(opt)
@@ -58,17 +71,16 @@ class _ProjectButton(QToolButton):
                               QRectF(self._PAD, (h - self._ICON) / 2,
                                      self._ICON, self._ICON))
         x = self._PAD + self._ICON + self._GAP
-        w = self.width() - x - self.ARROW_SPACE - 6
-        p.setPen(QColor(get_color('fg_secondary')))
-        p.setFont(self.caption_font)
-        p.drawText(QRectF(x, 2, w, h / 2 - 1),
-                   Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignLeft,
-                   self.CAPTION)
+        middle = Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft
+        if self.shows_caption():
+            p.setPen(QColor(get_color('fg_secondary')))
+            p.setFont(self.caption_font)
+            p.drawText(QRectF(x, 0, self._caption_width() + 2, h), middle, self.CAPTION)
+            x += self._caption_width() + self._GAP
         p.setPen(QColor(get_color('fg_primary')))
         p.setFont(self.name_font)
-        p.drawText(QRectF(x, h / 2, w, h / 2 - 2),
-                   Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft,
-                   self.text())
+        p.drawText(QRectF(x, 0, self.width() - x - self.ARROW_SPACE - 4, h),
+                   middle, self.text())
         pen = QPen(QColor(get_color('fg_secondary')), 1.6)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
