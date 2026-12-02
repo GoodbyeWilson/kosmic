@@ -268,14 +268,11 @@ class AppWindow(QMainWindow):
             self._splash_status(f"Building {label}...")
             getattr(self, loader)()
 
-        # Land on Project if a project was auto-reopened, else Home.
-        if self.current_project_dir is not None:
-            self._top_bar.set_active("project")
-            self._activate_project()
-            self._output_panel.log("Project")
-        else:
-            self._activate_home()
-            self._output_panel.log("Home")
+        # Always open on Home. The last project is still reopened, and
+        # Home marks it in the recent list, one click from its Overview.
+        self._top_bar.set_active(None)
+        self._activate_home()
+        self._output_panel.log("Home")
 
         # Auto-restore the last opened project, if it still exists.
         last_project = self.settings.value("last_project_dir", "") or ""
