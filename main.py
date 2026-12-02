@@ -270,7 +270,7 @@ class AppWindow(QMainWindow):
 
         # Always open on Home. The last project is still reopened, and
         # Home marks it in the recent list, one click from its Overview.
-        self._top_bar.set_active(None)
+        self._top_bar.set_active("home")
         self._activate_home()
         self._output_panel.log("Home")
 
@@ -535,7 +535,7 @@ class AppWindow(QMainWindow):
             dialogs.warning(
                 self, "Open a project first",
                 "This workspace needs a project folder. Open or create one "
-                "from the Overview, then try again.")
+                "from the Project overview, then try again.")
             self._top_bar.set_active("project")
             self._on_mode_selected("project")
             return
@@ -556,7 +556,7 @@ class AppWindow(QMainWindow):
                 dialogs.warning(
                     self, "Add a study first",
                     "This workspace works on one study at a time. Add a "
-                    "study on the Overview and select it in the table, "
+                    "study on the Project overview and select it in the table, "
                     "then open this workspace.")
                 self._top_bar.set_active("project")
                 self._on_mode_selected("project")
@@ -886,7 +886,7 @@ class AppWindow(QMainWindow):
         imported file's, so after QC it differs from the working dataset."""
         study = self.current_study_path
         if study is None:
-            return "No study selected", "Choose one on the Overview"
+            return "No study selected", "Choose one on the Project overview"
         loaded = self._loaded_size(study)
         if loaded is not None:
             n_cells, n_genes = loaded
@@ -1219,7 +1219,7 @@ class AppWindow(QMainWindow):
 
     def show_home(self):
         """Home: new, open and recent projects."""
-        self._top_bar.set_active(None)
+        self._top_bar.set_active("home")
         self._on_mode_selected("home")
 
     def _refresh_home_recents(self):

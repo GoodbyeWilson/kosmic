@@ -4,7 +4,7 @@ Figures drawn from the analyses in the other workspaces, with a preview, size co
 
 ## Which study and which results
 
-The scRNA and DE figures show one study, named above the switch (*Study: Chaffin*). It is the active study when Figures is opened from the bar at the top, or the study you chose with **Open in Figures** on the Overview. Open in Figures does not change the active study and does not load the study into any workspace.
+The scRNA and DE figures show one study, named above the switch (*Study: Chaffin*). It is the active study when Figures is opened from the bar at the top, or the study you chose with **Open in Figures** on the Project overview. Open in Figures does not change the active study and does not load the study into any workspace.
 
 Each figure draws on the workspace that holds the study when one does, so a change not yet saved, such as an open subclustering, is shown. Otherwise it reads the study's folder: the processed dataset file and the results the DE steps saved. You do not need to open the scRNA or DE workspace, or keep a study loaded, to export its figures. A large study's file takes a few seconds to read; until then its scRNA figures are greyed with *Reading* followed by the file name.
 

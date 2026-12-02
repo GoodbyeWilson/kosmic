@@ -1103,6 +1103,9 @@ def get_stylesheet() -> str:
         background-color: {c['bg_tertiary']};
         border-bottom: 1px solid {c['border']};
     }}
+    QToolButton[role="walkthrough_header"] QLabel {{
+        background: transparent;
+    }}
 
     QLabel[role="active_badge"] {{
         background-color: {c['accent_primary']};

@@ -1955,7 +1955,7 @@ class GeneDEPage(SidebarTabbedPage):
         shape = self._cohort_shape()
         if shape is None:
             self._dataset_card.set_summary(
-                ["No data loaded", "Load a dataset from the Overview"])
+                ["No data loaded", "Load a dataset from the Project overview"])
             return
         self._dataset_card.set_summary(list(cohort_headline(shape)))
 

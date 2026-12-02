@@ -1,12 +1,13 @@
-# Home workspace -- KOSMIC's start page, the place for projects.
+# Home workspace -- KOSMIC's start page, an application page (not a
+# project's): showing it leaves the open project open.
 #
-#   1. Projects: New project (the New project wizard), Open project, and
-#      the recent projects with their folders.
-#   2. "What do you want to do?": the routes through KOSMIC, each with
-#      its steps; the first (one study) is open.
-#   3. A help link in the footer.
-# Shown at start when no project is open, and reached from the KOSMIC logo
-# at the left of the top bar (and "All projects..." in the project menu).
+#   1. Welcome: what KOSMIC is for; New project (the New project wizard),
+#      Open project, and the recent projects with their folders.
+#   2. Getting started: the routes through KOSMIC, each with its icon, a
+#      one-line description and its steps (the first, one study, is open),
+#      and the help.
+# Shown at start, and reached from Home in the top bar (or the logo, or
+# "All projects..." in the project menu).
 from __future__ import annotations
 
 import os
@@ -16,7 +17,7 @@ from typing import Optional
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QCursor, QFontMetrics
 from PyQt6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
+    QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy,
     QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -29,6 +30,7 @@ from kosmic.gui.shared.widgets import PrimaryButton, SecondaryButton, SecondaryL
 _WORKFLOWS = (
     {
         'id': 'one',
+        'icon': 'umap',
         'title': 'Analyse one study',
         'summary': (
             'Clean the data, group the cells and name the cell types, then '
@@ -51,6 +53,7 @@ _WORKFLOWS = (
     },
     {
         'id': 'several',
+        'icon': 'layers',
         'title': 'Compare several studies',
         'summary': (
             'Analyse each study as above, then use Meta-analysis to see '
@@ -73,6 +76,7 @@ _WORKFLOWS = (
     },
     {
         'id': 'atlas',
+        'icon': 'merge',
         'title': 'Name the cell types the same way in every study',
         'summary': (
             'Join the studies into one atlas, group and name its cells '
@@ -88,10 +92,10 @@ _WORKFLOWS = (
         ),
         'steps': (
             'Click New project and add all the studies.',
-            'On the Overview, click Create atlas.',
+            'On the Project overview, click Create atlas.',
             'Open the atlas in Single-cell analysis (Manage > Open in '
             'single-cell analysis) and go through the steps.',
-            'Back on the Overview, choose Manage > Propagate labels to '
+            'Back on the Project overview, choose Manage > Propagate labels to '
             'the studies.',
             'Carry on as in Compare several studies, from Differential '
             'expression.',
@@ -99,6 +103,7 @@ _WORKFLOWS = (
     },
     {
         'id': 'existing',
+        'icon': 'forest-plot',
         'title': 'Combine results you already have',
         'summary': (
             'Already ran differential expression elsewhere (R, Seurat, '
@@ -152,13 +157,37 @@ class _RecentProject(QPushButton):
         self.current_label.setProperty("role", "recent_project_folder")
         self.current_label.setVisible(current)
         lay.addWidget(self.current_label)
-        for child in (self._icon, self.name_label, self.folder_label, self.current_label):
+        # An arrow on every row, so the rows read as things to click.
+        self._arrow = QLabel()
+        self._arrow.setFixedSize(16, 16)
+        lay.addWidget(self._arrow)
+        for child in (self._icon, self.name_label, self.folder_label,
+                      self.current_label, self._arrow):
             child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.refresh_theme()
 
     def refresh_theme(self) -> None:
         self._icon.setPixmap(make_icon("folder", get_color('accent_primary'), 20)
                              .pixmap(20, 20))
+        self._arrow.setPixmap(make_icon("chevron-right", get_color('fg_secondary'), 16)
+                              .pixmap(16, 16))
+
+
+class _RouteHeader(QToolButton):
+    """A route's header: a checkable button laid out like a row (chevron,
+    icon, title over a wrapped description), sized by that layout."""
+
+    def sizeHint(self) -> QSize:
+        return self.layout().sizeHint() if self.layout() else super().sizeHint()
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(0, self.layout().minimumSize().height()) if self.layout()             else super().minimumSizeHint()
+
+    def hasHeightForWidth(self) -> bool:
+        return self.layout() is not None
+
+    def heightForWidth(self, width: int) -> int:
+        return self.layout().totalHeightForWidth(width)
 
 
 def _same_folder(a: str, b: str) -> bool:
@@ -166,8 +195,8 @@ def _same_folder(a: str, b: str) -> bool:
 
 
 class HomeWorkspace(QWidget):
-    """KOSMIC's start page: new, open and recent projects, then the
-    workflow overview and a help link."""
+    """KOSMIC's start page: what KOSMIC is for, new, open and recent
+    projects, then getting started (the routes, and the help)."""
 
     new_project_clicked = pyqtSignal()
     open_project_clicked = pyqtSignal()
@@ -182,7 +211,7 @@ class HomeWorkspace(QWidget):
         self._build_ui()
 
     def _build_ui(self) -> None:
-        # Scrollable content so smaller windows still reach the footer.
+        # Scrollable, so smaller windows still reach the routes.
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
@@ -202,12 +231,17 @@ class HomeWorkspace(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(T.SPACE_MD)
 
-        # ---- Projects ------------------------------------------------------
-        projects = QLabel("Projects")
-        projects.setProperty("role", "section_heading")
-        outer.addWidget(projects)
-        outer.addWidget(SecondaryLabel(
-            "Start here. A project holds your studies and their results."))
+        # ---- Welcome and projects -----------------------------------------
+        welcome = QLabel("Welcome to KOSMIC")
+        welcome.setProperty("role", "section_heading")
+        outer.addWidget(welcome)
+        purpose = SecondaryLabel(
+            "KOSMIC analyses single-cell RNA-seq data: it finds the cell "
+            "types, the genes that differ between conditions, and which "
+            "changes agree across studies. Your work is kept in projects; "
+            "a project holds one or more studies.")
+        purpose.setWordWrap(True)
+        outer.addWidget(purpose)
         buttons = QHBoxLayout()
         buttons.setSpacing(T.SPACE_SM)
         self.new_btn = PrimaryButton("New project...")
@@ -222,7 +256,7 @@ class HomeWorkspace(QWidget):
         outer.addLayout(buttons)
 
         outer.addSpacing(T.SPACE_SM)
-        recent_title = QLabel("Recent")
+        recent_title = QLabel("Recent projects")
         recent_title.setProperty("role", "card_subtitle")
         outer.addWidget(recent_title)
         self._recent_list = QFrame()
@@ -236,27 +270,26 @@ class HomeWorkspace(QWidget):
         self.set_recent_projects([])
         outer.addSpacing(T.SPACE_XL)
 
-        # ---- "How does KOSMIC work?" expandable walkthroughs --------------
-        wf_header = QLabel("What do you want to do?")
+        # ---- Getting started: the routes, and the help --------------------
+        wf_row = QHBoxLayout()
+        wf_header = QLabel("Getting started")
         wf_header.setProperty("role", "card_title")
-        outer.addWidget(wf_header)
-        outer.addSpacing(4)
+        wf_row.addWidget(wf_header)
+        wf_row.addStretch()
+        self._help_link = QPushButton("Open help")
+        self._help_link.setProperty("role", "link_accent")
+        self._help_link.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self._help_link.setToolTip("The KOSMIC help: every page, step by step")
+        self._help_link.clicked.connect(self.help_clicked.emit)
+        wf_row.addWidget(self._help_link)
+        outer.addLayout(wf_row)
+        outer.addWidget(SecondaryLabel("Pick what you want to do to see its steps."))
 
+        self._route_headers = []
         for entry in _WORKFLOWS:
             outer.addWidget(self._build_walkthrough(entry))
 
         outer.addStretch(1)
-
-        # ---- Footer quick links --------------------------------------------
-        footer = QHBoxLayout()
-        footer.addStretch()
-        self._help_link = QPushButton("Open help")
-        self._help_link.setFlat(True)
-        self._help_link.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self._help_link.clicked.connect(self.help_clicked.emit)
-        footer.addWidget(self._help_link)
-        footer.addStretch()
-        outer.addLayout(footer)
 
         # Mount the scroller as this widget's only child.
         wrap = QVBoxLayout(self)
@@ -273,21 +306,39 @@ class HomeWorkspace(QWidget):
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(0)
 
-        # Header: chevron + title + one-line summary (truncated by space).
-        header = QToolButton()
+        # Header: chevron, the route's icon, its title and one line on
+        # what it is for. The whole row opens and closes the steps.
+        header = _RouteHeader()
         header.setProperty("role", "walkthrough_header")
-        header.setText(f"  {entry['title']}")
         header.setCheckable(True)
         header.setChecked(False)
         header.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        header.setToolButtonStyle(
-            Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        header.setIcon(make_icon('chevron-right', get_color('fg_secondary'), 14))
-        header.setIconSize(QSize(14, 14))
-        header.setFixedHeight(34)
-        header.setMinimumWidth(0)
-        header.setSizePolicy(header.sizePolicy().horizontalPolicy(),
-                             header.sizePolicy().verticalPolicy())
+        header.setMinimumHeight(52)
+        policy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        policy.setHeightForWidth(True)
+        header.setSizePolicy(policy)
+        row = QHBoxLayout(header)
+        row.setContentsMargins(T.SPACE_MD, T.SPACE_SM, T.SPACE_MD, T.SPACE_SM)
+        row.setSpacing(T.SPACE_SM)
+        chevron = QLabel()
+        chevron.setFixedSize(14, 14)
+        row.addWidget(chevron)
+        icon = QLabel()
+        icon.setFixedSize(22, 22)
+        icon.setPixmap(make_icon(entry['icon'], get_color('accent_primary'), 22)
+                       .pixmap(22, 22))
+        row.addWidget(icon)
+        text = QVBoxLayout()
+        text.setSpacing(0)
+        title = QLabel(entry['title'])
+        title.setProperty("role", "recent_project_name")
+        text.addWidget(title)
+        summary = SecondaryLabel(entry['summary'])
+        summary.setWordWrap(True)
+        text.addWidget(summary)
+        row.addLayout(text, 1)
+        for child in (chevron, icon, title, summary):
+            child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         col.addWidget(header)
 
         # Body (hidden by default).
@@ -296,11 +347,6 @@ class HomeWorkspace(QWidget):
         b_lay = QVBoxLayout(body)
         b_lay.setContentsMargins(28, 8, 16, 14)
         b_lay.setSpacing(10)
-
-        # Summary
-        summary = SecondaryLabel(entry['summary'])
-        summary.setWordWrap(True)
-        b_lay.addWidget(summary)
 
         # Flow diagram
         flow = self._build_flow_diagram(entry['flow'])
@@ -327,13 +373,15 @@ class HomeWorkspace(QWidget):
 
         col.addWidget(body)
 
-        # Toggle: rotate chevron + show/hide body.
+        # Toggle: turn the chevron, show or hide the steps.
         def _toggled(checked):
             body.setVisible(checked)
-            header.setIcon(make_icon(
+            chevron.setPixmap(make_icon(
                 'chevron-down' if checked else 'chevron-right',
-                get_color('fg_secondary'), 14))
+                get_color('fg_secondary'), 14).pixmap(14, 14))
         header.toggled.connect(_toggled)
+        _toggled(False)
+        self._route_headers.append(header)
         # The commonest route starts open, so the steps are seen at once.
         header.setChecked(entry is _WORKFLOWS[0])
 

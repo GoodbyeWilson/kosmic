@@ -21,10 +21,11 @@ def bar(app):
     return TopBar()
 
 
-def test_the_tabs_are_the_workspaces_in_order(bar):
+def test_the_tabs_are_home_then_the_workspaces_in_order(bar):
     assert [t.label for t in bar._tabs.values()] == [
-        'Overview', 'Single-cell analysis', 'Differential expression',
-        'Meta-analysis', 'Methods comparison', 'Figures']
+        'Home', 'Project overview', 'Single-cell analysis',
+        'Differential expression', 'Meta-analysis', 'Methods comparison',
+        'Figures']
 
 
 def test_a_click_selects_one_tab(bar):
@@ -32,8 +33,11 @@ def test_a_click_selects_one_tab(bar):
     bar.mode_selected.connect(seen.append)
     bar._tabs['de'].clicked.emit()
     assert seen == ['de'] and bar._tabs['de'].is_active()
-    bar.set_active('home')                      # Home is not a tab
-    assert not any(t.is_active() for t in bar._tabs.values())
+    bar.set_active('home')                      # Home is a tab like the rest
+    assert [k for k, t in bar._tabs.items() if t.is_active()] == ['home']
+    seen.clear()
+    bar._tabs['home'].clicked.emit()
+    assert seen == ['home']
 
 
 def test_the_logo_opens_home(bar):
@@ -44,19 +48,23 @@ def test_the_logo_opens_home(bar):
 
 
 def test_the_project_button_names_the_project(bar):
-    assert bar._project_btn.text() == 'No project open'
+    assert bar._project_btn.text() == 'No project selected'
+    assert bar._project_btn.CAPTION == 'Current project'
     bar.set_project_name('DCM project')
     assert bar._project_btn.text() == 'DCM project'
     bar.set_project_name('x' * 200, 'D:/projects/' + 'x' * 200)
     assert bar._project_btn.text().endswith('…')
     assert bar._project_btn.toolTip().startswith('D:/projects/')
-    # It looks like a menu button: outlined, with a down arrow, and sits
-    # after the logo, before the workspace tabs.
+    # It looks like a control, not a tab: outlined, with a down arrow, and
+    # sits after Home, before the divider and the workspace tabs.
     assert bar._project_btn.property('project_menu') is True
     bar.show()
     bar.resize(2000, bar.HEIGHT)
-    assert (bar._logo.geometry().right() < bar._project_btn.geometry().left()
+    assert (bar._logo.geometry().right() < bar._tabs['home'].geometry().left()
+            < bar._project_btn.geometry().left()
+            < bar._divider.geometry().left()
             < bar._tabs['project'].geometry().left())
+    assert bar._project_btn.height() <= bar.HEIGHT
 
 
 def test_the_tabs_drop_their_labels_when_the_window_is_narrow(bar):

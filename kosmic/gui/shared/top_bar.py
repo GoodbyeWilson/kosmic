@@ -1,26 +1,74 @@
-# Top bar of the main window: logo (opens Home), the project menu (the open
-# project's name: open, create or switch project), the workspaces as tabs,
-# and on the right settings and help.
+# Top bar of the main window, in three parts: the application (logo and
+# Home), the current project (a menu to open, create or switch project), and
+# the workspaces as tabs after a divider; on the right settings and help.
 from __future__ import annotations
 
 from PyQt6.QtCore import Qt, QPointF, QRectF, QSize, pyqtSignal
-from PyQt6.QtGui import QPainter, QPen, QColor, QFont, QFontMetrics, QCursor
-from PyQt6.QtWidgets import QFrame, QWidget, QHBoxLayout, QToolButton, QMenu
+from PyQt6.QtGui import QPainter, QPen, QColor, QFont, QFontMetrics, QCursor, QIcon
+from PyQt6.QtWidgets import (
+    QFrame, QWidget, QHBoxLayout, QToolButton, QMenu, QStyle,
+    QStyleOptionToolButton, QStylePainter,
+)
 
 from kosmic.gui.shared.theme import get_color
 from kosmic.gui.shared.icon_provider import make_icon, render_svg_to_painter
 
 
 class _ProjectButton(QToolButton):
-    """The project menu: an outlined button with a down arrow, so it reads
-    as the place to open, create or switch project."""
+    """The current project: an outlined control, not a tab. A folder, the
+    caption "Current project" over the project's name, and a down arrow,
+    so it reads as the place to switch project. The whole control opens
+    the menu. ``text()`` is the name; the button draws it itself."""
 
     ARROW_SPACE = 18
+    CAPTION = "Current project"
+    _ICON = 18
+    _PAD = 10
+    _GAP = 8
+
+    def __init__(self):
+        super().__init__()
+        self.caption_font = QFont("Segoe UI", 8)
+        self.name_font = QFont("Segoe UI", 10, QFont.Weight.DemiBold)
+
+    def sizeHint(self) -> QSize:
+        text_w = max(QFontMetrics(self.caption_font).horizontalAdvance(self.CAPTION),
+                     QFontMetrics(self.name_font).horizontalAdvance(self.text()))
+        return QSize(self._PAD + self._ICON + self._GAP + text_w
+                     + self.ARROW_SPACE + 12, 40)
+
+    def minimumSizeHint(self) -> QSize:
+        return self.sizeHint()
 
     def paintEvent(self, event):
-        super().paintEvent(event)
+        # The panel (fill, border, hover) as the style sheet draws it, then
+        # the content by hand: two lines of text do not fit a tool button.
+        sp = QStylePainter(self)
+        opt = QStyleOptionToolButton()
+        self.initStyleOption(opt)
+        opt.text = ""
+        opt.icon = QIcon()
+        sp.drawComplexControl(QStyle.ComplexControl.CC_ToolButton, opt)
+        sp.end()
+
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        h = self.height()
+        render_svg_to_painter(p, "folder", get_color('fg_primary'),
+                              QRectF(self._PAD, (h - self._ICON) / 2,
+                                     self._ICON, self._ICON))
+        x = self._PAD + self._ICON + self._GAP
+        w = self.width() - x - self.ARROW_SPACE - 6
+        p.setPen(QColor(get_color('fg_secondary')))
+        p.setFont(self.caption_font)
+        p.drawText(QRectF(x, 2, w, h / 2 - 1),
+                   Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignLeft,
+                   self.CAPTION)
+        p.setPen(QColor(get_color('fg_primary')))
+        p.setFont(self.name_font)
+        p.drawText(QRectF(x, h / 2, w, h / 2 - 2),
+                   Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft,
+                   self.text())
         pen = QPen(QColor(get_color('fg_secondary')), 1.6)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
@@ -226,9 +274,11 @@ class TopBar(QWidget):
     maximise_clicked = pyqtSignal()   # maximise or restore
     close_clicked = pyqtSignal()
 
-    # (mode_key, icon, label), in tab order.
+    # (mode_key, icon, label), in tab order. Home is a tab too, set apart
+    # before the project menu; the workspaces follow the divider.
+    _HOME_ITEM = ("home", "house", "Home")
     _MODE_ITEMS = (
-        ("project", "folder-open",  "Overview"),
+        ("project", "folder-open",  "Project overview"),
         ("scrna",   "umap",         "Single-cell analysis"),
         ("de",      "volcano",      "Differential expression"),
         ("meta",    "forest-plot",  "Meta-analysis"),
@@ -237,6 +287,8 @@ class TopBar(QWidget):
     )
 
     HEIGHT = 52
+    NO_PROJECT = "No project selected"
+    _SWITCH_TIP = "Switch project, or open or create one"
     _PROJECT_NAME_WIDTH = 220   # longer names are elided; the tooltip has the path
     _GAP = 10                   # around the project menu and its divider
 
@@ -252,13 +304,16 @@ class TopBar(QWidget):
         lay.addWidget(self._logo)
         lay.addSpacing(self._GAP)
 
+        self._tabs: dict[str, _Tab] = {}
+        self._home_tab = self._add_tab(lay, *self._HOME_ITEM)
+        self._home_tab.setToolTip("Home: new, open and recent projects")
+        lay.addSpacing(self._GAP)
+
         self.project_menu = QMenu(self)
-        self._project_btn = self._menu_button("folder", "No project open",
-                                              self.project_menu, _ProjectButton)
+        self._project_btn = self._menu_button(self.NO_PROJECT, self.project_menu,
+                                              _ProjectButton)
         self._project_btn.setProperty("project_menu", True)
-        self._project_btn.setToolTip("Open, create or switch project")
-        self._project_btn.setToolButtonStyle(
-            Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self._project_btn.setToolTip(self._SWITCH_TIP)
         lay.addWidget(self._project_btn)
         lay.addSpacing(self._GAP)
         self._divider = QFrame()
@@ -267,21 +322,17 @@ class TopBar(QWidget):
         lay.addWidget(self._divider)
         lay.addSpacing(self._GAP)
 
-        self._tabs: dict[str, _Tab] = {}
-        for mode, icon, label in self._MODE_ITEMS:
-            tab = _Tab(icon, label)
-            tab.clicked.connect(lambda m=mode: self._select(m))
-            self._tabs[mode] = tab
-            lay.addWidget(tab)
+        for item in self._MODE_ITEMS:
+            self._add_tab(lay, *item)
         lay.addStretch()
 
         self.settings_menu = QMenu(self)
-        self._settings_btn = self._menu_button("settings", "", self.settings_menu)
+        self._settings_btn = self._menu_button("", self.settings_menu)
         self._settings_btn.setToolTip("Settings")
         lay.addWidget(self._settings_btn)
 
         self.help_menu = QMenu(self)
-        self._help_btn = self._menu_button("circle-help", "", self.help_menu)
+        self._help_btn = self._menu_button("", self.help_menu)
         self._help_btn.setToolTip("Help")
         lay.addWidget(self._help_btn)
 
@@ -299,12 +350,18 @@ class TopBar(QWidget):
             self._window_buttons.append(btn)
         lay.addLayout(win_lay)
 
-        self._buttons = {"folder": self._project_btn,
-                         "settings": self._settings_btn,
+        self._buttons = {"settings": self._settings_btn,
                          "circle-help": self._help_btn}
         self.refresh_theme()
 
-    def _menu_button(self, icon: str, text: str, menu: QMenu,
+    def _add_tab(self, lay, mode: str, icon: str, label: str) -> _Tab:
+        tab = _Tab(icon, label)
+        tab.clicked.connect(lambda m=mode: self._select(m))
+        self._tabs[mode] = tab
+        lay.addWidget(tab)
+        return tab
+
+    def _menu_button(self, text: str, menu: QMenu,
                      cls=QToolButton) -> QToolButton:
         btn = cls()
         btn.setProperty("role", "top_bar")
@@ -329,25 +386,25 @@ class TopBar(QWidget):
         btn.setToolTip("Restore down" if maximised else "Maximise")
 
     def set_active(self, mode: str | None):
-        """Highlight the tab for 'mode'; None (Home) highlights none."""
+        """Highlight the tab for 'mode' ('home' for Home); None, none."""
         for key, tab in self._tabs.items():
             tab.set_active(key == mode)
 
     def set_project_name(self, name: str | None, path: str | None = None):
-        text = name or "No project open"
-        metrics = QFontMetrics(self._project_btn.font())
+        text = name or self.NO_PROJECT
+        metrics = QFontMetrics(self._project_btn.name_font)
         self._project_btn.setText(metrics.elidedText(
             text, Qt.TextElideMode.ElideRight, self._PROJECT_NAME_WIDTH))
         self._project_btn.setToolTip(
-            f"{path or text}\nOpen, create or switch project" if name
-            else "Open, create or switch project")
+            f"{path or text}\n{self._SWITCH_TIP}" if name else self._SWITCH_TIP)
+        self._project_btn.updateGeometry()
         self._fit_tabs()
 
     def _fit_tabs(self):
         """Labelled tabs when they all fit, icons only when they do not."""
         lay = self.layout()
         m = lay.contentsMargins()
-        fixed = (m.left() + m.right() + self._logo.width() + 3 * self._GAP + 1
+        fixed = (m.left() + m.right() + self._logo.width() + 4 * self._GAP + 1
                  + self._project_btn.sizeHint().width()
                  + self._settings_btn.sizeHint().width()
                  + self._help_btn.sizeHint().width()

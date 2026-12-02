@@ -15,7 +15,7 @@ is shown; after a stage runs it stays on screen so you can look at the
 result, and **Next**, in the bar at the bottom of the page, takes you on.
 Subcluster is reached from the stage bar only; once Annotate is done,
 **Continue** goes to Marker Check. The study's methods record is in its
-**Details** on the Overview, under **Methods**.
+**Details** on the Project overview, under **Methods**.
 
 ![Cluster: the stage bar across the top; the UMAP coloured by cell type with the clustering settings beside it](img/cluster.png)
 
