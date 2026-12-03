@@ -14,27 +14,42 @@ One screen: the results on the left, the settings in an outlined panel
 on the right. The results' views are tabs (Volcano Plot, DE Results,
 Gene Heatmap, Gene Expression, and with gene sets Pathway Genes and Top
 DE Genes); **Results for**, in the same row, chooses which run they
-show. The panel holds a two-line summary per setting, each opening to
-its settings, with **Run DE Analysis** at its foot. Run is the screen's
-one blue button until there are results it would not change; then
-*Continue* is.
+show. The panel holds the settings a run is decided by, as on the
+single-cell analysis stages, with **Run DE Analysis** at its foot. Run is
+the screen's one blue button until there are results it would not
+change; then *Continue* is.
 
 ## Settings (panel)
 
 | Setting | Effect |
 |---|---|
 | **Cells** | What Run compares. **Each cell type on its own** (the default when the study has several cell types): one result per cell type; Run asks which cell type column and which types, then runs each. **All cells together**: one result for the whole study, every cell of a donor summed into one profile, so a change in cell-type make-up between the groups reads as a change in expression. A study with one cell type starts on all cells together. |
-| **Gene sets** | Optional. None by default: the analysis is genome-wide. **Choose gene sets...** opens the [gene-set picker](gene_set.md). With gene sets chosen, the DESeq2 fit stays genome-wide but the FDR is corrected over the sets' genes only, the results show those genes, the Pathway Genes and Top DE Genes tabs appear, and Pathway DE scores each pathway. **Clear** returns to a genome-wide analysis. Changing them flags the run for re-running. |
+| **Gene sets** | Optional. None by default: every gene is tested. **Choose...** opens the [gene-set picker](gene_set.md). With gene sets chosen, the DESeq2 fit stays genome-wide but the FDR is corrected over the sets' genes only, the results show those genes, the Pathway Genes and Top DE Genes tabs appear, and Pathway DE scores each pathway. **Clear** returns to every gene. Changing them flags the run for re-running. |
+| **Adjust for** | Sample-level columns to add to the DESeq2 design, before condition (sex, or study on a pooled dataset). Shown only when the study has a column the design could fit; 'study' is ticked by default when there are several. A pooled dataset not adjusted for study says so here. |
+| **Significant when** | The significance rule. A gene is significant when its FDR is below the first value and, if Min \|log2FC\| is set, its \|log2FC\| exceeds the second. Min \|log2FC\| is Off by default, so significance rests on FDR alone. Both values are recorded with each run: the significant-genes file, the per-cell-type summary and the Methods text use them, and a saved run reopens with them. A new run starts from FDR < 0.05 with no minimum, not from the values of a saved run shown before it, unless you change them yourself; the output log says when it resets them. Changing them after a run does not run the test again: press **Apply filters** under the volcano to update the shown results and the run's files: its significant-genes file, its .json record and, for a run of one cell type, its row of the summary table. The DE Results tab states the rule its count uses. A run saved before KOSMIC recorded them reopens with \|log2FC\| > 0.25, the setting of the time, and the output log says the value is assumed. |
+| **Test** | One line each: the donors and their groups, the test (DESeq2 on counts summed per donor), and the counts loaded (original or DecontX-corrected; chosen under *Counts* on the Load Data page). Any advanced setting not at its standard value is named here ("Not standard: MT genes excluded"). |
+
+## Advanced settings
+
+**Advanced settings...**, under Test, opens one window with the settings
+an ordinary run leaves at their standard values. Every run records them,
+whatever they are. **Reset to standard values** puts them all back.
+
+| Setting | Effect |
+|---|---|
+| **Replicate unit** | Sample / donor (pseudobulk), the standard. Cell (scanpy Wilcoxon) treats each cell as a replicate, which inflates significance; use it only when there are too few donors for pseudobulk. |
 | **Pseudobulk method** | DESeq2. limma-voom is planned and listed, not yet available. |
-| **Min cells per donor** | A donor contributing fewer cells is dropped. |
+| **Count source** | Which counts are loaded: the original counts, or the DecontX-corrected counts. Every step on this page, the per-cell-type run and the exported pseudobulk read the counts loaded. An atlas combined from the studies' DecontX counts holds only those counts, so its runs are saved under `decontX_counts/`. |
+| **Min cells per donor** | A donor contributing fewer cells is dropped. 10 by default. |
 | **Min transcripts per donor** | A donor whose cells sum to fewer transcripts is dropped. Off (0) by default. |
 | **Shared atlas genes only** | Correct and report over the gene list of the project's shared atlas. Enabled only when the project has an atlas; the label shows how many genes that is. |
 | **Cell-type batch: each cell type's meta-analysis genes only** | Run by cell type only. Correct and report each cell type over the genes its newest meta-analysis tested -- see below. |
-| **Filter genes within each study** | Atlas only -- see below. |
+| **Filter genes within each study** | Pooled datasets only -- see below. On by default. |
 | **Exclude mitochondrial genes (MT-)** | Removes MT- genes before testing. In single-nucleus data, mitochondrial transcripts come from cytoplasmic carry-over or ambient RNA, so differences between conditions are technical. Off by default. |
 | **Exclude ribosomal protein genes (RPL/RPS)** | Removes cytosolic ribosomal protein genes before testing; mitochondrial ribosomal genes (MRPL/MRPS) are kept. These genes are transcribed in the nucleus, so exclude them only if you treat their changes as technical. Off by default. |
-| **FDR** and **Min \|log2FC\|** (Significance card) | The significance rule. A gene is significant when its FDR is below the first and, if Min \|log2FC\| is set, its \|log2FC\| exceeds the second. Min \|log2FC\| is Off by default, so significance rests on FDR alone. Both values are recorded with each run: the significant-genes file, the per-cell-type summary and the Methods text use them, and a saved run reopens with them. A new run starts from FDR < 0.05 with no minimum, not from the values of a saved run shown before it, unless you change them yourself; the output log says when it resets them. Changing them after a run does not run the test again: press **Apply filters** under the volcano to update the shown results and the run's files: its significant-genes file, its .json record and, for a run of one cell type, its row of the summary table. The DE Results tab states the rule its count uses. A run saved before KOSMIC recorded them reopens with \|log2FC\| > 0.25, the setting of the time, and the output log says the value is assumed. |
-| **Count source** | Shows which counts are loaded: the original counts, or the DecontX-corrected counts. Choose them under *Counts* on the Load Data page; every step on this page, the per-cell-type run and the exported pseudobulk read the counts loaded. An atlas combined from the studies' DecontX counts holds only those counts, so it shows DecontX-corrected counts here and its runs are saved under `decontX_counts/`. |
+| **Counts in a typical donor**, **...in at least (donors)** | The gene filter -- see below. The line under them states the rule in words. |
+| **Cell-level floor** | Optional and not standard: a gene counts as present in a donor only when it is detected in at least this share of the donor's cells, in at least this share of a group's donors. Off by default. |
+| **DESeq2 independent filtering**, **Cook's outlier filtering** | DESeq2's own filtering, both on by default as in DESeq2. Genes removed by either get a blank FDR and a tag in the results. |
 
 Excluded genes take no part in normalisation or the FDR correction, and
 the exclusion is recorded in provenance and on the Methods page. The
@@ -143,8 +158,7 @@ cohort-specific biology costs more than the comparison is worth.
 Either setting is recorded in the run's provenance as
 `gene_filter_per_study`, so the methods text says which was used.
 
-**Run DE Analysis**, at the foot of the panel, runs what the Cells card
-says. Progress shows in the output log; the results appear in the views
+**Run DE Analysis**, at the foot of the panel, runs what Cells says. Progress shows in the output log; the results appear in the views
 on the left when it finishes. **Transcriptome size check...**, beside
 it, reopens the check that runs after every DE.
 

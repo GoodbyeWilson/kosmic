@@ -56,7 +56,6 @@ def test_gene_de_is_one_screen_with_one_run(app, monkeypatch):
     assert not page._all_cells_caveat.isHidden()
     page._on_run_clicked()
     assert ran == ['each', ('all', True)]
-    assert page._cells_card is not None
     # A study with one cell type starts on all cells together.
     ws.current_adata = AnnData(np.ones((2, 3)), obs=pd.DataFrame(
         {'cell_type': ['A', 'A']}, index=['c0', 'c1']))

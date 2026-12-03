@@ -3,10 +3,13 @@
 #
 # One screen, like single-cell analysis's stages: the results on the left
 # (the views as tabs, with 'Results for' -- which cell type -- in the same
-# row), and the settings in an outlined panel on the right: what is
-# loaded, which cells (each cell type, or all together), gene sets, model,
-# design, filters, FDR and significance, each a two-line summary opening
-# to its settings, with one Run at the panel's foot.
+# row), and the settings in an outlined panel on the right, as plain rows
+# under small headings: which cells (each cell type, or all together), gene
+# sets, what to adjust for (only when something can be), when a gene counts
+# as significant, and one line saying what the test is. Everything else
+# (the test itself, donor and gene filters, DESeq2's own filtering) is in
+# one Advanced settings window, at standard values; the panel says when any
+# of it is not. One Run at the panel's foot.
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QComboBox, QCheckBox,
@@ -19,9 +22,8 @@ import numpy as np
 
 from kosmic.gui.shared.theme import NoScrollDoubleSpinBox, NoScrollComboBox, NoScrollSpinBox
 from kosmic.gui.shared.widgets import (
-    Column, HintLabel, ResultsTableView, SidebarTabbedPage,
-    SecondaryLabel, PrimaryButton,
-    StageAccordion, StageSummaryCard,
+    Column, ResultsTableView, SidebarTabbedPage,
+    SecondaryLabel, SectionHeader, PrimaryButton,
 )
 from kosmic.gui.shared.widgets.step_bar import (
     STAGE_PAGE_MARGINS, emphasise, settings_panel, stage_screen,
@@ -37,6 +39,7 @@ from kosmic.gui.de_analysis.workers import (
     CellTypeBatchWorker, MetabolicDEWorker, MetaExportWorker,
 )
 from kosmic import (
+    DE_MIN_CELLS, DE_MIN_COUNTS,
     DEFAULT_FDR, DEFAULT_LFC_THRESHOLD,
     DE_DETECTION_MIN_PCT, DE_DETECTION_ON, DE_DETECTION_MIN_DONOR_FRAC,
     DE_DESEQ2_INDEPENDENT_FILTER, DE_DESEQ2_COOKS_FILTER,
@@ -309,23 +312,20 @@ class GeneDEPage(SidebarTabbedPage):
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.setSpacing(T.SPACE_SM)
 
-        # A summary card per concern, expanding in place to its settings:
-        # the collapsed summaries say what a run would do in two lines each.
-        self._accordion = StageAccordion(left_layout)
-
         sets_page = QWidget()
         sets_lay = QVBoxLayout(sets_page)
-        sets_lay.setContentsMargins(0, 4, 0, 0)
+        sets_lay.setContentsMargins(0, 0, 0, 0)
         sets_lay.setSpacing(4)
-        sets_hint = HintLabel(
-            "Optional. With gene sets chosen, the FDR is corrected over their "
-            "genes only (the fit stays genome-wide), the results show those "
-            "genes, and Pathway DE scores each pathway. Without, the analysis "
-            "is genome-wide.")
-        sets_hint.setWordWrap(True)
-        sets_lay.addWidget(sets_hint)
+        self._sets_status = SecondaryLabel("")
+        self._sets_status.setWordWrap(True)
+        sets_lay.addWidget(self._sets_status)
         sets_btns = QHBoxLayout()
-        self._choose_sets_btn = QPushButton("Choose gene sets...")
+        self._choose_sets_btn = QPushButton("Choose...")
+        self._choose_sets_btn.setToolTip(
+            "Optional. With gene sets chosen, the FDR is corrected over their\n"
+            "genes only (the fit stays genome-wide), the results show those\n"
+            "genes, and Pathway DE scores each pathway. Without, every gene\n"
+            "is tested.")
         self._choose_sets_btn.clicked.connect(self._choose_gene_sets)
         sets_btns.addWidget(self._choose_sets_btn)
         self._clear_sets_btn = QPushButton("Clear")
@@ -337,7 +337,7 @@ class GeneDEPage(SidebarTabbedPage):
 
         cells_page = QWidget()
         cells_lay = QVBoxLayout(cells_page)
-        cells_lay.setContentsMargins(0, 4, 0, 0)
+        cells_lay.setContentsMargins(0, 0, 0, 0)
         cells_lay.setSpacing(4)
         self.each_type_radio = QRadioButton("Each cell type on its own")
         self.each_type_radio.setToolTip(
@@ -371,7 +371,7 @@ class GeneDEPage(SidebarTabbedPage):
         sig_page = QWidget()
         sig_lay = QVBoxLayout(sig_page)
         for _lay in (model_lay, design_lay, filters_lay, fdr_lay, sig_lay):
-            _lay.setContentsMargins(0, 4, 0, 0)
+            _lay.setContentsMargins(0, 0, 0, 0)
             _lay.setSpacing(4)
 
 
@@ -620,21 +620,12 @@ class GeneDEPage(SidebarTabbedPage):
             "technical. Mitochondrial ribosomal genes (MRPL/MRPS) are kept.")
         filters_lay.addWidget(self.exclude_ribo_check)
 
-        self._advanced_btn = QPushButton("Gene filter settings...")
-        self._advanced_btn.setToolTip(
-            "The two numbers behind the sentence above, plus an optional\n"
-            "cell-level floor that is off by default. All are at standard\n"
-            "values; an ordinary run changes none of them.")
-        self._advanced_btn.clicked.connect(self._show_advanced_filters)
-        filters_lay.addWidget(self._advanced_btn)
 
         # Sample-level covariates for the DESeq2 design. 'study' is the
         # one this exists for: fitting one model over pooled cohorts
         # without it leaves the cohort offset in the residual, inflating
         # dispersion and shrinking every effect toward zero.
-        design_lay.addWidget(SecondaryLabel("Adjust for"))
         self.covariate_list = QListWidget()
-        self.covariate_list.setMaximumHeight(90)
         self.covariate_list.setToolTip(
             "Extra sample-level columns to put in the DESeq2 design,\n"
             "before condition. Tick 'study' when the dataset pools\n"
@@ -643,6 +634,12 @@ class GeneDEPage(SidebarTabbedPage):
             "explains the same split as condition cannot be fitted\n"
             "and is dropped, with a note in the log.")
         design_lay.addWidget(self.covariate_list)
+        # Several cohorts in one model with no term for which one a donor
+        # came from: the one design worth warning about.
+        self._design_warning = SecondaryLabel("")
+        self._design_warning.setWordWrap(True)
+        self._design_warning.hide()
+        design_lay.addWidget(self._design_warning)
 
         self.indep_filter_check = QCheckBox("DESeq2 independent filtering")
         self.indep_filter_check.setChecked(DE_DESEQ2_INDEPENDENT_FILTER)
@@ -696,7 +693,9 @@ class GeneDEPage(SidebarTabbedPage):
                      self.exclude_ribo_check.toggled,
                      self.unit_combo.currentIndexChanged,
                      self.indep_filter_check.toggled,
-                     self.cooks_filter_check.toggled):
+                     self.cooks_filter_check.toggled,
+                     self.atlas_genes_check.toggled,
+                     self.meta_genes_check.toggled):
             _sig.connect(self._refresh_card_summaries)
         self.covariate_list.itemChanged.connect(self._refresh_card_summaries)
 
@@ -740,8 +739,6 @@ class GeneDEPage(SidebarTabbedPage):
         self.status_label = SecondaryLabel("")
         self.status_label.setWordWrap(True)
 
-        for _lay in (model_lay, design_lay, filters_lay, fdr_lay):
-            _lay.addStretch()
 
         # The significance rule: recorded with each run (ADR-015), so it
         # is set here with the run's other settings rather than on a
@@ -789,60 +786,50 @@ class GeneDEPage(SidebarTabbedPage):
         for _spin in (self.pval_filter, self.fc_filter):
             _spin.valueChanged.connect(
                 lambda _v: setattr(self, '_rule_from_run', False))
-        sig_lay.addWidget(SecondaryLabel("Significant when"))
         sig_lay.addWidget(self.pval_filter)
         sig_lay.addWidget(self.fc_filter)
         for _spin in (self.pval_filter, self.fc_filter):
             _spin.valueChanged.connect(self._refresh_card_summaries)
 
-        # What the dataset IS comes before every setting, because it
-        # decides most of them: whether 'study' belongs in the design,
-        # whether detection has to be applied per study, and whether a
-        # batch effect is expected or alarming.
-        # Two lines, no expander: it states what was loaded and there is
-        # nothing behind it to set.
-        self._dataset_card = StageSummaryCard("Dataset", icon="dataset")
-        self._dataset_card.set_summary(["No data loaded", ""])
-        left_layout.addWidget(self._dataset_card)
+        # The panel: plain rows under small headings, as on the
+        # single-cell analysis stages.
+        def _section(title, body):
+            box = QWidget()
+            lay = QVBoxLayout(box)
+            lay.setContentsMargins(0, 0, 0, T.SPACE_SM)
+            lay.setSpacing(4)
+            lay.addWidget(SectionHeader(title))
+            lay.addWidget(body)
+            left_layout.addWidget(box)
+            return box
 
-        self._cells_card = StageSummaryCard("Cells", icon="cells")
-        self._cells_card.set_settings_widget(cells_page)
-        left_layout.addWidget(self._cells_card)
-        self._accordion.add_card('cells', self._cells_card)
+        _section("CELLS", cells_page)
+        _section("GENE SETS", sets_page)
+        # Shown only when the study has something that can be adjusted for.
+        self._design_section = _section("ADJUST FOR", design_page)
+        self._design_section.hide()
+        _section("SIGNIFICANT WHEN", sig_page)
 
-        self._sets_card = StageSummaryCard("Gene sets", icon="layers")
-        self._sets_card.set_settings_widget(sets_page)
-        left_layout.addWidget(self._sets_card)
-        self._accordion.add_card('gene_sets', self._sets_card)
-
-        self._model_card = StageSummaryCard("Model", icon="bar-chart-2")
-        self._model_card.set_settings_widget(model_page)
-        left_layout.addWidget(self._model_card)
-        self._accordion.add_card('model', self._model_card)
-
-        self._design_card = StageSummaryCard("Design", icon="layers")
-        self._design_card.set_settings_widget(design_page)
-        left_layout.addWidget(self._design_card)
-        self._accordion.add_card('design', self._design_card)
-
-        self._filters_card = StageSummaryCard("Filters", icon="filter-funnel")
-        self._filters_card.set_settings_widget(filters_page)
-        left_layout.addWidget(self._filters_card)
-        self._accordion.add_card('filters', self._filters_card)
-
-        self._fdr_card = StageSummaryCard("FDR handling", icon="circle-dot")
-        self._fdr_card.set_settings_widget(fdr_page)
-        left_layout.addWidget(self._fdr_card)
-        self._accordion.add_card('fdr', self._fdr_card)
-
-        self._sig_card = StageSummaryCard("Significance", icon="circle-dot")
-        self._sig_card.set_settings_widget(sig_page)
-        left_layout.addWidget(self._sig_card)
-        self._accordion.add_card('significance', self._sig_card)
-
+        test_page = QWidget()
+        test_lay = QVBoxLayout(test_page)
+        test_lay.setContentsMargins(0, 0, 0, 0)
+        test_lay.setSpacing(4)
+        self._test_label = SecondaryLabel("")
+        self._test_label.setWordWrap(True)
+        test_lay.addWidget(self._test_label)
+        self._advanced_link = QPushButton("Advanced settings...")
+        self._advanced_link.setProperty("role", "link_accent")
+        self._advanced_link.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._advanced_link.setToolTip(
+            "The test, the donor and gene filters, and DESeq2's own\n"
+            "filtering. All are at standard values unless the line above\n"
+            "says otherwise; every run records them.")
+        self._advanced_link.clicked.connect(self._show_advanced_settings)
+        test_lay.addWidget(self._advanced_link, alignment=Qt.AlignmentFlag.AlignLeft)
+        _section("TEST", test_page)
         left_layout.addStretch()
-        self._accordion.finalize()
 
+        self._build_advanced_dialog(model_page, filters_page, fdr_page)
         self._refresh_card_summaries()
 
 
@@ -1919,10 +1906,15 @@ class GeneDEPage(SidebarTabbedPage):
             placeholder.setFlags(Qt.ItemFlag.NoItemFlags)
             self.covariate_list.addItem(placeholder)
 
-        # Nothing estimable means nothing to open the card for.
-        if hasattr(self, '_design_card'):
-            self._design_card.set_expandable(
-                self._n_estimable_covariates > 0)
+        # As tall as its rows, up to five.
+        lst = self.covariate_list
+        rows = min(max(lst.count(), 1), 5)
+        lst.setFixedHeight(rows * max(lst.sizeHintForRow(0), 20)
+                           + 2 * lst.frameWidth() + 4)
+
+        # Nothing estimable: nothing to show.
+        if hasattr(self, '_design_section'):
+            self._design_section.setVisible(self._n_estimable_covariates > 0)
 
     def _detection_study_col(self):
         """The column to stratify detection by, or None.
@@ -1994,131 +1986,93 @@ class GeneDEPage(SidebarTabbedPage):
         return self._cohort_cache
 
     def _refresh_dataset_card(self):
-        """Say plainly whether this is one study or several pooled."""
-        from kosmic.scrna.inspect.batch import cohort_headline
+        """Kept for its callers: the dataset is named in the Test line."""
+        self._refresh_card_summaries()
 
-        if not hasattr(self, '_dataset_card'):
-            return
-        shape = self._cohort_shape()
-        if shape is None:
-            self._dataset_card.set_summary(
-                ["No data loaded", "Load a dataset from the Project overview"])
-            return
-        self._dataset_card.set_summary(list(cohort_headline(shape)))
+    #: Advanced settings at their standard values: (attribute, how it is
+    #: read, standard value, what the panel calls it when it differs).
+    _STANDARD = (
+        ('unit_combo', 'currentIndex', 0, "per-cell test"),
+        ('min_cells_spin', 'value', DE_MIN_CELLS, "min cells per donor"),
+        ('min_counts_spin', 'value', DE_MIN_COUNTS, "min transcripts per donor"),
+        ('filter_min_count_spin', 'value', float(DE_FILTER_MIN_COUNT), "gene filter"),
+        ('filter_min_samples_spin', 'value', float(DE_FILTER_MIN_SAMPLES), "gene filter"),
+        ('detection_pct_spin', 'value',
+         DE_DETECTION_MIN_PCT * 100 if DE_DETECTION_ON else 0.0, "cell-level floor"),
+        ('detection_donor_frac_spin', 'value', DE_DETECTION_MIN_DONOR_FRAC * 100,
+         "cell-level floor"),
+        ('detection_study_check', 'isChecked', True, "genes filtered on pooled donors"),
+        ('exclude_mt_check', 'isChecked', False, "MT genes excluded"),
+        ('exclude_ribo_check', 'isChecked', False, "ribosomal genes excluded"),
+        ('atlas_genes_check', 'isChecked', False, "shared atlas genes only"),
+        ('meta_genes_check', 'isChecked', False, "meta-analysis genes only"),
+        ('indep_filter_check', 'isChecked', DE_DESEQ2_INDEPENDENT_FILTER,
+         "independent filtering"),
+        ('cooks_filter_check', 'isChecked', DE_DESEQ2_COOKS_FILTER, "Cook's filtering"),
+    )
+
+    def _advanced_changes(self) -> list[str]:
+        """The advanced settings not at their standard values, by name. A
+        per-study filter on a single study does nothing, so is not listed."""
+        changed = []
+        for attr, getter, standard, name in self._STANDARD:
+            widget = getattr(self, attr)
+            if attr == 'detection_study_check' and self._detection_study_col() is None:
+                continue
+            if getattr(widget, getter)() != standard and name not in changed:
+                changed.append(name)
+        return changed
 
     def _refresh_card_summaries(self, _=None):
-        """Two lines per card saying what a run would actually do.
-
-        The point of the collapsed card is that you should not have to
-        open it to know the answer, so these mirror the controls inside
-        rather than restating their labels.
-        """
-        if not hasattr(self, '_model_card'):
+        """The panel's lines: the gene sets, the test, the design warning,
+        and any advanced setting not at its standard value."""
+        if not hasattr(self, '_test_label'):
             return
-        self._refresh_dataset_card()
+        from kosmic.scrna.inspect.batch import cohort_headline
         gs = self.ws.pathway_gene_sets or {}
         if gs:
             n_genes = len({g for genes in gs.values() for g in genes})
-            self._sets_card.set_summary([self.ws.geneset_label or f"{len(gs)} pathways",
-                                         f"FDR over their {n_genes:,} genes"])
+            self._sets_status.setText(
+                f"{self.ws.geneset_label or f'{len(gs)} pathways'}: "
+                f"FDR over their {n_genes:,} genes")
         else:
-            self._sets_card.set_summary(["None", "Genome-wide FDR"])
+            self._sets_status.setText("None: every gene is tested")
         self._clear_sets_btn.setEnabled(bool(gs))
 
-        unit = ("per donor (pseudobulk)" if self.ws.unit == 'sample'
-                else "per cell (pseudoreplicated)")
-        engine = ("Wilcoxon" if self.ws.unit == 'cell'
-                  else self.de_method_combo.currentText())
+        shape = self._cohort_shape()
+        if self.ws.unit == 'cell':
+            test = "Wilcoxon on single cells (pseudoreplicated)"
+        else:
+            test = "DESeq2 on counts summed per donor"
         counts = COUNT_SOURCE_TEXT.get(self._count_source(), self._count_source())
-        model_lines = [engine, f"{unit} \u00b7 {counts}"]
-        self._model_card.set_summary(model_lines)
+        lines = [test, counts]
+        if shape is not None:
+            head = cohort_headline(shape)
+            lines.insert(0, " \u00b7 ".join(head) if shape.get('is_atlas') else head[1])
+        changed = self._advanced_changes()
+        if changed:
+            lines.append("Not standard: " + ", ".join(changed))
+        self._test_label.setText("\n".join(lines))
 
         covariates = self._selected_covariates()
-        design = "~" + " + ".join([*covariates, "condition"])
-        shape = self._cohort_shape()
-        if shape and shape['is_atlas'] and 'study' not in covariates:
-            # The one combination worth shouting about: several cohorts in
-            # one model with no term for which cohort a donor came from.
-            second = f"{shape['n_studies']} studies NOT adjusted for"
-        elif shape and shape['is_atlas']:
-            second = f"adjusting for {shape['n_studies']} studies"
-        elif not shape:
-            second = "no data loaded"
-        elif not getattr(self, '_n_estimable_covariates', 0):
-            # Say what is true rather than blaming the study count: a
-            # single study can still have a usable covariate (sex, run),
-            # and an atlas can have none beyond 'study'.
-            second = "nothing estimable to adjust for"
-        elif covariates:
-            second = f"adjusting for {', '.join(covariates)}"
-        else:
-            second = (f"{self._n_estimable_covariates} available, "
-                      f"none used")
-        self._design_card.set_summary([design, second])
+        warn = bool(shape and shape['is_atlas'] and 'study' not in covariates)
+        self._design_warning.setText(
+            f"{shape['n_studies']} studies pooled and not adjusted for study."
+            if warn else "")
+        self._design_warning.setVisible(warn)
 
-        auto_n, total = self._auto_min_samples()
-        min_samples = int(self.filter_min_samples_spin.value())
-        if min_samples > 0:
-            donors = f"\u2265{min_samples} donors"
-        elif auto_n is not None:
-            donors = f"\u2265{auto_n:g} of {total} donors"
-        else:
-            donors = "the smaller group"
-        # Two lines, one per filter, each naming its own subject.
-        # Quoting the count threshold here put a "10 counts" directly
-        # under a "10 cells" -- two unrelated tens, read as one setting.
-        per_study = (self._per_study_requirements()
-                     if self._per_study_filter_col() else [])
-        if per_study:
-            spread = " + ".join(f"{req:g}/{n}" for _name, req, n in per_study)
-            second = f"Genes: carried by {spread} donors, per study"
-        else:
-            second = f"Genes: carried by {donors}"
-        # Spell out what 'auto' resolves to, inside the box itself.
+        # What 'auto' resolves to, inside the box itself.
+        auto_n, _total = self._auto_min_samples()
         auto_txt = "auto" if auto_n is None else f"auto ({auto_n:g})"
         if self.filter_min_samples_spin.specialValueText() != auto_txt:
             self.filter_min_samples_spin.setSpecialValueText(auto_txt)
-        if self.detection_pct_spin.value() > 0:
-            second += f", {self.detection_pct_spin.value():g}%+ detection"
-        excluded = {'mitochondrial': 'MT', 'ribosomal': 'ribosomal'}
-        if self._excluded_gene_groups():
-            second += ", no " + "/".join(
-                excluded[g] for g in self._excluded_gene_groups())
-        donors = f"Donors: \u2265{self.min_cells_spin.value()} cells each"
-        if self.min_counts_spin.value():
-            donors += f", \u2265{self.min_counts_spin.value():,} transcripts"
-        self._filters_card.set_summary([donors, second])
 
-        if self.ws.de_method == 'deseq2' and self.ws.unit == 'sample':
-            indep = ("independent filtering on"
-                     if self.indep_filter_check.isChecked()
-                     else "independent filtering off")
-            cooks = ("Cook's outliers blanked"
-                     if self.cooks_filter_check.isChecked()
-                     else "Cook's filtering off")
-            self._fdr_card.set_summary([indep, cooks])
-        else:
-            self._fdr_card.set_summary(
-                ["DESeq2 only", "not used by this engine"])
-
-        if not hasattr(self, '_sig_card'):
-            return
-        lfc = self.fc_filter.value()
-        self._sig_card.set_summary([
-            f"FDR < {self.pval_filter.value():g}",
-            f"|log2FC| > {lfc:g}" if lfc > 0 else "no |log2FC| minimum"])
-
-    def _show_advanced_filters(self):
-        """The gene filter's numbers, plus the optional cell-level floor.
-
-        One QFormLayout for both groups so there is a single label
-        column -- two separate forms sized their columns independently
-        and the rows did not line up. Headers use 'subsection_title'
-        (13px bold, primary) rather than the sidebar's dim 11px
-        'section_header', which looked washed out beside the captions.
-        """
+    def _build_advanced_dialog(self, model_page, filters_page, fdr_page):
+        """One window for every setting an ordinary run leaves alone: the
+        test, the donor and gene filters, and DESeq2's own filtering. Built
+        once and kept, so its controls always have a parent."""
         from PyQt6.QtWidgets import (
-            QDialog, QDialogButtonBox, QFormLayout, QVBoxLayout,
+            QDialog, QDialogButtonBox, QFormLayout, QFrame, QScrollArea,
         )
 
         def _heading(text):
@@ -2127,70 +2081,86 @@ class GeneDEPage(SidebarTabbedPage):
             return label
 
         dlg = QDialog(self)
-        dlg.setWindowTitle("Gene filter settings")
-        dlg.setFixedWidth(400)
-        layout = QVBoxLayout(dlg)
+        dlg.setWindowTitle("Advanced settings")
+        dlg.setMinimumWidth(460)
+        outer = QVBoxLayout(dlg)
+        body = QWidget()
+        lay = QVBoxLayout(body)
+        lay.setSpacing(T.SPACE_SM)
 
+        lay.addWidget(_heading("Test"))
+        lay.addWidget(model_page)
+
+        lay.addWidget(_heading("Donors and genes"))
+        lay.addWidget(filters_page)
         form = QFormLayout()
-        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight
-                               | Qt.AlignmentFlag.AlignVCenter)
-        form.setFieldGrowthPolicy(
-            QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint)
-        form.setHorizontalSpacing(10)
-        form.setVerticalSpacing(8)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint)
+        for caption, widget in self._gene_filter_rows:
+            widget.setMaximumWidth(110)
+            form.addRow(caption + ":", widget)
+        self._filter_live = SecondaryLabel("")
+        self._filter_live.setWordWrap(True)
+        form.addRow("", self._filter_live)
+        lay.addLayout(form)
 
-        def _rows(heading, rows):
-            form.addRow(_heading(heading))
-            for caption, widget in rows:
-                if widget is None:
-                    continue
-                widget.setMaximumWidth(110)
-                form.addRow(caption + ":", widget)
+        lay.addWidget(_heading("Optional: cell-level floor  (not standard)"))
+        floor = QFormLayout()
+        floor.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint)
+        for caption, widget in self._detection_rows:
+            widget.setMaximumWidth(110)
+            floor.addRow(caption + ":", widget)
+        lay.addLayout(floor)
 
-        _rows("The gene filter", self._gene_filter_rows)
+        lay.addWidget(_heading("DESeq2's own filtering"))
+        lay.addWidget(fdr_page)
+        lay.addStretch()
 
-        live = SecondaryLabel("")
-        live.setWordWrap(True)
-        form.addRow("", live)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidget(body)
+        outer.addWidget(scroll, 1)
 
-        _rows("Optional: cell-level floor  (not standard)",
-              self._detection_rows)
-        layout.addLayout(form)
-
-        def _live(_=None):
-            live.setText(self._filter_sentence())
-
-        spins = (self.filter_min_count_spin, self.filter_min_samples_spin,
-                 self.detection_pct_spin, self.detection_donor_frac_spin)
-        for spin in spins:
-            spin.valueChanged.connect(_live)
-        _live()
-
-        layout.addSpacing(8)
+        foot = QHBoxLayout()
         reset = QPushButton("Reset to standard values")
         reset.clicked.connect(self._reset_advanced_filters)
-        reset.clicked.connect(_live)
-        layout.addWidget(reset)
-
+        foot.addWidget(reset)
+        foot.addStretch()
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(dlg.reject)
-        buttons.accepted.connect(dlg.accept)
-        layout.addWidget(buttons)
-        dlg.exec()
+        foot.addWidget(buttons)
+        outer.addLayout(foot)
+        dlg.resize(500, 640)
 
-        for spin in spins:
-            spin.valueChanged.disconnect(_live)
-            spin.setParent(None)
+        def _live(_=None):
+            self._filter_live.setText(self._filter_sentence())
+        for spin in (self.filter_min_count_spin, self.filter_min_samples_spin,
+                     self.detection_pct_spin, self.detection_donor_frac_spin,
+                     self.detection_study_check):
+            (spin.toggled if spin is self.detection_study_check
+             else spin.valueChanged).connect(_live)
+        self._advanced_dialog = dlg
+        self._advanced_live = _live
+
+    def _show_advanced_settings(self):
+        self._advanced_live()
+        self._advanced_dialog.exec()
         self._refresh_card_summaries()
 
+    # The old name, for callers that still use it.
+    _show_advanced_filters = _show_advanced_settings
+
     def _reset_advanced_filters(self):
-        """Back to the documented defaults."""
-        self.detection_pct_spin.setValue(
-            DE_DETECTION_MIN_PCT * 100 if DE_DETECTION_ON else 0.0)
-        self.detection_donor_frac_spin.setValue(
-            DE_DETECTION_MIN_DONOR_FRAC * 100)
-        self.filter_min_count_spin.setValue(float(DE_FILTER_MIN_COUNT))
-        self.filter_min_samples_spin.setValue(float(DE_FILTER_MIN_SAMPLES))
+        """Every advanced setting back to its standard value."""
+        for attr, getter, standard, _name in self._STANDARD:
+            widget = getattr(self, attr)
+            if getter == 'currentIndex':
+                widget.setCurrentIndex(standard)
+            elif getter == 'isChecked':
+                if widget.isEnabled() or not standard:
+                    widget.setChecked(standard)
+            else:
+                widget.setValue(standard)
 
     def _per_study_requirements(self):
         """[(study, required, n_donors)] when the filter runs per study.
@@ -2272,12 +2242,8 @@ class GeneDEPage(SidebarTabbedPage):
                 == Qt.CheckState.Checked]
 
     def _on_cells_choice(self, *_):
-        """The Cells card's summary, and the caveat on all cells together."""
-        each = self.each_type_radio.isChecked()
-        self._all_cells_caveat.setVisible(not each)
-        self._cells_card.set_summary(
-            ["Each cell type on its own", "one result per cell type"] if each
-            else ["All cells together", "one result for the whole study"])
+        """The caveat on all cells together."""
+        self._all_cells_caveat.setVisible(not self.each_type_radio.isChecked())
 
     def _default_cells_choice(self) -> None:
         """Each cell type when the study has several, else all cells; a

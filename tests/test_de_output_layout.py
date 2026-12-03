@@ -311,9 +311,10 @@ def test_pseudobulk_is_the_one_beside_each_run(tmp_path, monkeypatch):
         f"{e['accession']}_pseudobulk.csv" for e in found]
 
 
-def test_the_significance_rule_is_set_in_the_sidebar():
-    """FDR and Min |log2FC| sit in the Gene DE sidebar's Significance card,
-    with the run's other settings, and its summary states the rule."""
+def test_the_panel_shows_the_choices_and_advanced_holds_the_rest():
+    """The Gene DE panel holds what a run is decided by (cells, gene sets,
+    significance); the test, filters and DESeq2's own filtering are in one
+    Advanced settings window, and the panel names any not at standard."""
     os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
     from PyQt6.QtCore import QEvent
     from PyQt6.QtWidgets import QApplication
@@ -321,16 +322,23 @@ def test_the_significance_rule_is_set_in_the_sidebar():
     app = QApplication.instance() or QApplication([])
     ws = DEWorkspace()
     page = ws.gene_de_page
-    sig_page = page._sig_card._settings_scroll.widget()
-    assert page.pval_filter.parent() is sig_page
-    assert page.fc_filter.parent() is sig_page
-
-    def summary():
-        box = page._sig_card._summary_box
-        return [box.itemAt(i).widget().text() for i in range(box.count())]
-    assert summary() == ["FDR < 0.05", "no |log2FC| minimum"]
-    page.fc_filter.setValue(0.5)
-    assert summary()[1] == "|log2FC| > 0.5"
+    for w in (page.each_type_radio, page.pval_filter, page.fc_filter,
+              page._choose_sets_btn, page._advanced_link):
+        assert page._panel.isAncestorOf(w)
+    for w in (page.unit_combo, page.min_cells_spin, page.exclude_mt_check,
+              page.filter_min_count_spin, page.indep_filter_check):
+        assert page._advanced_dialog.isAncestorOf(w)
+    # Nothing to adjust for without data: the section is not shown.
+    assert page._design_section.isHidden()
+    assert page._sets_status.text() == "None: every gene is tested"
+    assert "DESeq2 on counts summed per donor" in page._test_label.text()
+    assert "Not standard" not in page._test_label.text()
+    page.exclude_mt_check.setChecked(True)
+    page.cooks_filter_check.setChecked(False)
+    assert page._test_label.text().endswith(
+        "Not standard: MT genes excluded, Cook's filtering")
+    page._reset_advanced_filters()
+    assert "Not standard" not in page._test_label.text()
     ws.close()
     ws.deleteLater()
     app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
