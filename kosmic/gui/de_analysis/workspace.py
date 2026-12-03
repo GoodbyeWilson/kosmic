@@ -676,7 +676,7 @@ class DEWorkspace(QWidget):
                 return (f"{prefix}Pathway DE complete: "
                         f"{len(self.pathway_de_results)} pathways", "success")
             if not self.uses_gene_sets:
-                return ("Choose gene sets on the Gene DE page", "warning")
+                return ("Choose gene sets to score", "warning")
             return ("Run pathway-level DE", "warning")
 
         if stack_page == 3:  # Enrichment

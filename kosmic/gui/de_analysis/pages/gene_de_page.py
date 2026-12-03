@@ -15,7 +15,7 @@
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QComboBox, QCheckBox,
     QLineEdit, QCompleter, QListWidget, QListWidgetItem,
-    QHeaderView, QApplication, QSizePolicy, QGridLayout,
+    QHeaderView, QApplication, QSizePolicy,
 )
 from PyQt6.QtCore import QSettings, Qt, pyqtSignal, QStringListModel, QTimer
 from pathlib import Path
@@ -49,48 +49,11 @@ from kosmic import (
 from kosmic.gui.shared import dialogs, run_worker
 from kosmic.gui.shared import tokens as T
 from kosmic.gui.shared.widgets.semantic import StatusLabel
+from kosmic.gui.de_analysis.panel import (
+    form_rows as _form_rows, group_title as _group_title, with_unit as _with_unit,
+)
 
 
-def _group_title(text: str) -> QLabel:
-    """A group's heading: brighter and bolder than the settings under it."""
-    label = QLabel(text)
-    label.setProperty("role", "group_title")
-    return label
-
-
-def _with_unit(widget, unit: str) -> QWidget:
-    """A number box with its unit after it ('[10] cells')."""
-    box = QWidget()
-    lay = QHBoxLayout(box)
-    lay.setContentsMargins(0, 0, 0, 0)
-    lay.setSpacing(T.SPACE_SM)
-    lay.addWidget(widget)
-    if unit:
-        lay.addWidget(QLabel(unit))
-    lay.addStretch()
-    return box
-
-
-def _form_rows(rows, label_width: int = 104, field_width: int | None = None):
-    """Label-and-value rows, as on the single-cell analysis stages: the
-    label on the left, its control or value on the right."""
-    grid = QGridLayout()
-    grid.setContentsMargins(0, 0, 0, 0)
-    grid.setHorizontalSpacing(T.SPACE_MD)
-    grid.setVerticalSpacing(T.SPACE_SM)
-    grid.setColumnMinimumWidth(0, label_width)
-    grid.setColumnStretch(1, 1)
-    for r, (label, widget) in enumerate(rows):
-        lab = QLabel(label)
-        lab.setWordWrap(True)
-        grid.addWidget(lab, r, 0, Qt.AlignmentFlag.AlignVCenter)
-        if field_width and not isinstance(widget, (QLabel, QComboBox)):
-            # A number box at a number's width, lined up with the others.
-            widget.setFixedWidth(field_width)
-            grid.addWidget(widget, r, 1, Qt.AlignmentFlag.AlignLeft)
-        else:
-            grid.addWidget(widget, r, 1)
-    return grid
 
 
 _DE_COLOR_SCHEMES = [
