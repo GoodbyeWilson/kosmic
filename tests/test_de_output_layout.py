@@ -312,7 +312,7 @@ def test_pseudobulk_is_the_one_beside_each_run(tmp_path, monkeypatch):
 
 
 def test_the_panel_shows_the_choices_and_advanced_holds_the_rest():
-    """The Gene DE panel holds what a run is decided by (cells, gene sets,
+    """The Gene DE panel holds what a run is decided by (gene sets,
     significance); the test, filters and DESeq2's own filtering are in one
     Advanced settings window, and the panel names any not at standard."""
     os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -322,7 +322,7 @@ def test_the_panel_shows_the_choices_and_advanced_holds_the_rest():
     app = QApplication.instance() or QApplication([])
     ws = DEWorkspace()
     page = ws.gene_de_page
-    for w in (page.each_type_radio, page.pval_filter, page.fc_filter,
+    for w in (page.pval_filter, page.fc_filter,
               page._choose_sets_btn, page._advanced_link):
         assert page._panel.isAncestorOf(w)
     for w in (page.unit_combo, page.min_cells_spin, page.exclude_mt_check,

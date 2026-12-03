@@ -23,7 +23,6 @@ change; then *Continue* is.
 
 | Setting | Effect |
 |---|---|
-| **Cells** | What Run compares. **Each cell type on its own** (the default when the study has several cell types): one result per cell type; Run asks which cell type column and which types, then runs each. **All cells together**: one result for the whole study, every cell of a donor summed into one profile, so a change in cell-type make-up between the groups reads as a change in expression. A study with one cell type starts on all cells together. |
 | **Gene sets** | Optional. None by default: every gene is tested. **Choose...** opens the [gene-set picker](gene_set.md). With gene sets chosen, the DESeq2 fit stays genome-wide but the FDR is corrected over the sets' genes only, the results show those genes, the Pathway Genes and Top DE Genes tabs appear, and Pathway DE scores each pathway. **Clear** returns to every gene. Changing them flags the run for re-running. |
 | **Adjust for** | Sample-level columns to add to the DESeq2 design, before condition (sex, or study on a pooled dataset). Shown only when the study has a column the design could fit; 'study' is ticked by default when there are several. A pooled dataset not adjusted for study says so here. |
 | **Significant when** | The significance rule. A gene is significant when its FDR is below the first value and, if Min \|log2FC\| is set, its \|log2FC\| exceeds the second. Min \|log2FC\| is Off by default, so significance rests on FDR alone. Both values are recorded with each run: the significant-genes file, the per-cell-type summary and the Methods text use them, and a saved run reopens with them. A new run starts from FDR < 0.05 with no minimum, not from the values of a saved run shown before it, unless you change them yourself; the output log says when it resets them. Changing them after a run does not run the test again: press **Apply filters** under the volcano to update the shown results and the run's files: its significant-genes file, its .json record and, for a run of one cell type, its row of the summary table. The DE Results tab states the rule its count uses. A run saved before KOSMIC recorded them reopens with \|log2FC\| > 0.25, the setting of the time, and the output log says the value is assumed. |
@@ -158,7 +157,21 @@ cohort-specific biology costs more than the comparison is worth.
 Either setting is recorded in the run's provenance as
 `gene_filter_per_study`, so the methods text says which was used.
 
-**Run DE Analysis**, at the foot of the panel, runs what Cells says. Progress shows in the output log; the results appear in the views
+**Run DE Analysis**, at the foot of the panel, runs the analysis. When
+the study holds several cell types it first asks how to compare disease
+with control:
+
+- **Within each cell type** (the default): one result per cell type, each
+  cell type's cells summed per donor and tested on their own. Choose the
+  cell type column and the cell types; those too small to test are listed
+  with the reason. Meta-analysis pools these results, cell type by cell
+  type, and **Results for** switches between them.
+- **All cells as one group**: one result, every cell of a donor summed
+  into one profile. A change in the cell-type mix between disease and
+  control then reads as a change in expression; the popup names the cell
+  types that would be summed.
+
+With one cell type there is nothing to choose, and Run runs. Progress shows in the output log; the results appear in the views
 on the left when it finishes. **Transcriptome size check...**, beside
 it, reopens the check that runs after every DE.
 

@@ -4,17 +4,18 @@
 # One screen, like single-cell analysis's stages: the results on the left
 # (the views as tabs, with 'Results for' -- which cell type -- in the same
 # row), and the settings in an outlined panel on the right, as plain rows
-# under small headings: which cells (each cell type, or all together), gene
-# sets, what to adjust for (only when something can be), when a gene counts
+# under small headings: gene sets, what to adjust for (only when something
+# can be), when a gene counts
 # as significant, and one line saying what the test is. Everything else
 # (the test itself, donor and gene filters, DESeq2's own filtering) is in
 # one Advanced settings window, at standard values; the panel says when any
-# of it is not. One Run at the panel's foot.
+# of it is not. One Run at the panel's foot; with several cell types it
+# asks, in a popup, whether to compare within each or all cells as one.
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QComboBox, QCheckBox,
     QLineEdit, QCompleter, QListWidget, QListWidgetItem,
-    QHeaderView, QApplication, QRadioButton,
+    QHeaderView, QApplication, QSizePolicy,
 )
 from PyQt6.QtCore import QSettings, Qt, pyqtSignal, QStringListModel, QTimer
 from pathlib import Path
@@ -334,31 +335,6 @@ class GeneDEPage(SidebarTabbedPage):
         sets_btns.addWidget(self._clear_sets_btn)
         sets_btns.addStretch()
         sets_lay.addLayout(sets_btns)
-
-        cells_page = QWidget()
-        cells_lay = QVBoxLayout(cells_page)
-        cells_lay.setContentsMargins(0, 0, 0, 0)
-        cells_lay.setSpacing(4)
-        self.each_type_radio = QRadioButton("Each cell type on its own")
-        self.each_type_radio.setToolTip(
-            "One result per cell type: endothelium compared with endothelium,\n"
-            "cardiomyocytes with cardiomyocytes. Run asks which cell types.\n"
-            "Meta-analysis pools these, cell type by cell type.")
-        self.all_cells_radio = QRadioButton("All cells together")
-        self.all_cells_radio.setToolTip(
-            "One result for the whole study: every cell of a donor summed\n"
-            "into one profile.")
-        self.each_type_radio.setChecked(True)
-        cells_lay.addWidget(self.each_type_radio)
-        cells_lay.addWidget(self.all_cells_radio)
-        self._all_cells_caveat = SecondaryLabel(
-            "All cells together sums cardiomyocytes, endothelium and the rest "
-            "into one profile per donor, so a change in cell-type make-up "
-            "between the groups reads as a change in expression.")
-        self._all_cells_caveat.setWordWrap(True)
-        cells_lay.addWidget(self._all_cells_caveat)
-        for _radio in (self.each_type_radio, self.all_cells_radio):
-            _radio.toggled.connect(self._on_cells_choice)
 
         model_page = QWidget()
         model_lay = QVBoxLayout(model_page)
@@ -703,8 +679,9 @@ class GeneDEPage(SidebarTabbedPage):
         # separate box needed.
         self.run_btn = PrimaryButton("Run DE Analysis")
         self.run_btn.setToolTip(
-            "Compare disease and control with the settings above: for each "
-            "cell type, or for all cells together (Cells).")
+            "Compare disease and control with the settings above. With\n"
+            "several cell types, asks whether to compare within each cell\n"
+            "type or all cells as one group.")
         self.run_btn.clicked.connect(self._on_run_clicked)
         self.run_btn.setEnabled(False)
 
@@ -800,10 +777,11 @@ class GeneDEPage(SidebarTabbedPage):
             lay.setSpacing(4)
             lay.addWidget(SectionHeader(title))
             lay.addWidget(body)
+            # As tall as its rows: the spare height goes below the last.
+            box.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
             left_layout.addWidget(box)
             return box
 
-        _section("CELLS", cells_page)
         _section("GENE SETS", sets_page)
         # Shown only when the study has something that can be adjusted for.
         self._design_section = _section("ADJUST FOR", design_page)
@@ -1109,7 +1087,6 @@ class GeneDEPage(SidebarTabbedPage):
         panel.actions.add(self.run_btn, primary=True)
         panel.actions.add(self.status_label, primary=True)
         self.content_layout.addWidget(stage_screen(results_tabs, panel), 1)
-        self._on_cells_choice()
 
     def _on_results_tab_changed(self, index):
         """Lazily draw the Heatmap / Pathway Genes tabs on first view (they
@@ -1307,7 +1284,6 @@ class GeneDEPage(SidebarTabbedPage):
         """Called when page becomes visible. Auto-loads previous results if available."""
         has_data = self.ws.current_adata is not None
         self.sync_run_buttons()
-        self._default_cells_choice()
         self._refresh_study_control()
         self._refresh_atlas_genes_option()
         self._refresh_dataset_card()
@@ -2241,29 +2217,33 @@ class GeneDEPage(SidebarTabbedPage):
                 if self.covariate_list.item(i).checkState()
                 == Qt.CheckState.Checked]
 
-    def _on_cells_choice(self, *_):
-        """The caveat on all cells together."""
-        self._all_cells_caveat.setVisible(not self.each_type_radio.isChecked())
-
-    def _default_cells_choice(self) -> None:
-        """Each cell type when the study has several, else all cells; a
-        choice made by hand is kept (once per dataset)."""
-        adata = self.ws.current_adata
-        if adata is None or getattr(self, '_cells_default_for', None) is adata:
-            return
-        self._cells_default_for = adata
-        n_types, _col = self._cell_type_multiplicity()
-        (self.each_type_radio if n_types and n_types >= 2
-         else self.all_cells_radio).setChecked(True)
-
     def _on_run_clicked(self):
-        """Run what the Cells card says: each cell type (which ones are
-        asked), or all cells together. Choosing all cells there is the
-        decision the mixed-cell-types warning used to ask for."""
-        if self.each_type_radio.isChecked():
-            self._run_batch_by_cell_type()
-        else:
+        """One cell type (or none to split by): run it. Several: ask, in
+        the run popup, whether to compare within each cell type or all
+        cells as one group. Asking there is the decision the
+        mixed-cell-types warning used to ask for."""
+        n_types, _col = self._cell_type_multiplicity()
+        if not n_types or n_types < 2:
             self._run_analysis(confirmed=True)
+        else:
+            self._run_batch_by_cell_type(offer_all=True)
+
+    def _all_cells_note(self) -> str:
+        """What 'all cells as one group' would sum, named from the data."""
+        n_types, col = self._cell_type_multiplicity()
+        if not n_types:
+            return ""
+        names = sorted(self.ws.current_adata.obs[col].astype(str).unique())
+        shown = ", ".join(names[:4]) + (f" and {len(names) - 4} more"
+                                         if len(names) > 4 else "")
+        return (f"One result. Sums the {shown} cells into one profile per "
+                f"donor, so a change in their mix between disease and "
+                f"control reads as a change in expression.")
+
+    def _exec_dialog(self, dlg) -> bool:
+        """Show a popup; True when accepted. (A seam for the tests.)"""
+        from PyQt6.QtWidgets import QDialog
+        return dlg.exec() == QDialog.DialogCode.Accepted
 
     def _run_analysis(self, confirmed: bool = False):
         if self.ws.current_adata is None:
@@ -2425,10 +2405,13 @@ class GeneDEPage(SidebarTabbedPage):
             return False
         return box.clickedButton() is anyway
 
-    def _run_batch_by_cell_type(self):
-        """Pick a cell-type column and a set of types, then run them all."""
+    def _run_batch_by_cell_type(self, offer_all: bool = False):
+        """Pick a cell-type column and a set of types, then run them all.
+        With 'offer_all' (Run, on data with several cell types) the popup
+        also offers all cells as one group, which runs the single analysis."""
         from PyQt6.QtWidgets import (
-            QDialog, QDialogButtonBox, QVBoxLayout, QHBoxLayout,
+            QButtonGroup, QDialog, QDialogButtonBox, QRadioButton,
+            QVBoxLayout, QHBoxLayout,
         )
 
         from kosmic.de.batch import plan_cell_types
@@ -2469,15 +2452,31 @@ class GeneDEPage(SidebarTabbedPage):
             return
 
         dlg = QDialog(self)
-        dlg.setWindowTitle("Run DE per cell type")
+        dlg.setWindowTitle("Run DE analysis" if offer_all else "Run DE per cell type")
         dlg.setMinimumWidth(560)
-        layout = QVBoxLayout(dlg)
-
-        layout.addWidget(SecondaryLabel(
-            "Each cell type is analysed on its own, using the settings on "
-            "this page. Results are written per type and appear in the "
-            "Meta-Analysis workspace as separate entries, so pooling "
-            "happens across studies within a cell type."))
+        outer = QVBoxLayout(dlg)
+        each_text = (
+            "One result per cell type, with the settings on this page. "
+            "Meta-analysis pools these, cell type by cell type.")
+        if offer_all:
+            outer.addWidget(QLabel("Compare disease with control:"))
+            dlg.each_radio = QRadioButton("Within each cell type")
+            dlg.all_radio = QRadioButton("All cells as one group")
+            group = QButtonGroup(dlg)
+            group.addButton(dlg.each_radio)
+            group.addButton(dlg.all_radio)
+            dlg.each_radio.setChecked(True)
+            outer.addWidget(dlg.each_radio)
+        else:
+            dlg.all_radio = None
+        each_note = SecondaryLabel(each_text)
+        each_note.setWordWrap(True)
+        outer.addWidget(each_note)
+        # The column and the cell types: used only within each cell type.
+        each_box = QWidget()
+        layout = QVBoxLayout(each_box)
+        layout.setContentsMargins(T.SPACE_LG if offer_all else 0, 0, 0, 0)
+        outer.addWidget(each_box, 1)
 
         col_row = QHBoxLayout()
         col_row.addWidget(QLabel("Cell type column:"))
@@ -2504,13 +2503,21 @@ class GeneDEPage(SidebarTabbedPage):
         btn_row.addStretch()
         layout.addLayout(btn_row)
 
+        if offer_all:
+            outer.addWidget(dlg.all_radio)
+            all_note = SecondaryLabel(self._all_cells_note())
+            all_note.setWordWrap(True)
+            outer.addWidget(all_note)
+            dlg.each_radio.toggled.connect(each_box.setEnabled)
+
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok
             | QDialogButtonBox.StandardButton.Cancel)
         buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Run")
         buttons.accepted.connect(dlg.accept)
         buttons.rejected.connect(dlg.reject)
-        layout.addWidget(buttons)
+        outer.addWidget(buttons)
+        dlg.col_combo = col_combo
 
         min_cells = self.min_cells_spin.value()
         min_counts = self.min_counts_spin.value()
@@ -2575,7 +2582,10 @@ class GeneDEPage(SidebarTabbedPage):
         none_btn.clicked.connect(lambda: _set_all(False))
         _repopulate()
 
-        if dlg.exec() != QDialog.DialogCode.Accepted:
+        if not self._exec_dialog(dlg):
+            return
+        if dlg.all_radio is not None and dlg.all_radio.isChecked():
+            self._run_analysis(confirmed=True)
             return
 
         cell_types = _checked_types()

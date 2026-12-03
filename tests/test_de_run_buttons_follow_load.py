@@ -44,21 +44,38 @@ def test_gene_de_is_one_screen_with_one_run(app, monkeypatch):
     assert page.batch_btn.parent() is None                    # not on screen
     assert page.tabs.cornerWidget() is not None               # 'Results for' slot
 
-    obs = pd.DataFrame({'cell_type': ['A', 'B'] * 2}, index=[f"c{i}" for i in range(4)])
+    # Several cell types: Run asks, in its popup, whether to compare
+    # within each cell type or all cells as one group.
+    obs = pd.DataFrame({'cell_type': ['A', 'B'] * 2, 'sample': ['s1', 's2'] * 2,
+                        'condition': ['d', 'c'] * 2, '_role': ['disease', 'control'] * 2},
+                       index=[f"c{i}" for i in range(4)])
     ws.current_adata = AnnData(np.ones((4, 3)), obs=obs)
-    page.on_activated()
-    assert page.each_type_radio.isChecked()                   # several cell types
-    ran = []
-    monkeypatch.setattr(page, '_run_batch_by_cell_type', lambda: ran.append('each'))
+    ws.sample_col, ws.condition_col = 'sample', 'condition'
+    ran, seen = [], []
     monkeypatch.setattr(page, '_run_analysis', lambda confirmed=False: ran.append(('all', confirmed)))
+    monkeypatch.setattr(page, '_start_batch', lambda col, types: ran.append(('each', col)))
+    from types import SimpleNamespace
+    import kosmic.de.batch as batch
+    monkeypatch.setattr(batch, 'plan_cell_types', lambda adata, col, *a, **k: [
+        SimpleNamespace(cell_type=t, n_cells=50, n_disease_samples=3,
+                        n_control_samples=3, eligible=True, reason='') for t in 'AB'])
+
+    def answer(choice):
+        def _exec(dlg):
+            seen.append(dlg.windowTitle())
+            (dlg.all_radio if choice == 'all' else dlg.each_radio).setChecked(True)
+            return True
+        return _exec
+    monkeypatch.setattr(page, '_exec_dialog', answer('each'))
     page._on_run_clicked()
-    page.all_cells_radio.setChecked(True)
-    assert not page._all_cells_caveat.isHidden()
+    monkeypatch.setattr(page, '_exec_dialog', answer('all'))
     page._on_run_clicked()
-    assert ran == ['each', ('all', True)]
-    # A study with one cell type starts on all cells together.
+    assert seen == ["Run DE analysis"] * 2
+    assert ran == [('each', 'cell_type'), ('all', True)]
+    assert "A, B cells" in page._all_cells_note()
+    # One cell type: Run runs, with no popup.
+    ran.clear()
     ws.current_adata = AnnData(np.ones((2, 3)), obs=pd.DataFrame(
         {'cell_type': ['A', 'A']}, index=['c0', 'c1']))
-    page.each_type_radio.setChecked(True)
-    page.on_activated()
-    assert page.all_cells_radio.isChecked()
+    page._on_run_clicked()
+    assert ran == [('all', True)]
