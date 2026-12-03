@@ -1,31 +1,12 @@
-# Background workers for the Gene Meta-Analysis page and the
-# Study agreement step.
+# Background workers for the Gene Meta-Analysis page.
 #
 # 'GeneMAWorker' runs the selected pooling methods over the studies'
 # DE results, with one shared case/control permutation calibration
-# across methods. 'ReproducibilityWorker' computes cross-dataset
-# reproducibility (study agreement). Both call into 'kosmic.meta_analysis' and carry no
-# analysis logic themselves.
+# across methods. It calls into 'kosmic.meta_analysis' and carries no
+# analysis logic of its own.
 from __future__ import annotations
 
-
-from kosmic import DEFAULT_FDR
 from kosmic.gui.shared.widgets import BaseWorker
-
-
-class ReproducibilityWorker(BaseWorker):
-    """Run cross-dataset reproducibility analysis off the GUI thread."""
-
-    def __init__(self, datasets, labels):
-        super().__init__()
-        self.datasets = datasets
-        self.labels = labels
-
-    def _run(self):
-        from kosmic.meta_analysis.reproducibility import run_reproducibility
-        return run_reproducibility(
-            self.datasets, self.labels, threshold=DEFAULT_FDR,
-            progress_cb=lambda m: self.progress.emit(m))
 
 
 class GeneMAWorker(BaseWorker):
@@ -137,5 +118,4 @@ class GeneMAWorker(BaseWorker):
 
 __all__ = [
     "GeneMAWorker",
-    "ReproducibilityWorker",
 ]

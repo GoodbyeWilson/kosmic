@@ -391,10 +391,8 @@ _STAGE_TITLES = {
     'sample_conditions': 'Per-sample condition labelling',
     'gene_de': 'Gene differential expression',
     'pathway_de': 'Pathway differential expression',
-    'meta_gene': 'Gene meta-analysis', 'meta_pathway': 'Pathway meta-analysis',
+    'meta_gene': 'Gene meta-analysis',
     'meta_enrichment': 'Pathway enrichment of the pooled genes',
-    'meta_reproducibility': 'Cross-dataset reproducibility',
-    'meta_loo': 'Leave-one-study-out validation',
     'methods_comparison': 'Comparison of merged pseudobulk with meta-analysis',
 }
 

@@ -26,7 +26,6 @@ from kosmic.gui.de_analysis.pages.enrichment_page import EnrichmentPage  # noqa:
 from kosmic.gui.meta_analysis.pages.enrichment_step import (  # noqa: E402
     MetaEnrichmentPage,
 )
-from kosmic.gui.meta_analysis.pages.study_agreement_page import StudyAgreementPage  # noqa: E402
 from kosmic.gui.meta_analysis.workspace import MetaAnalysisWorkspace  # noqa: E402
 
 
@@ -54,8 +53,7 @@ def meta_df():
 
 def test_the_workspace_has_one_flow(app):
     steps = [t for t, _ in MetaAnalysisWorkspace.STEPS]
-    assert steps == ["Load Data", "Gene Meta-Analysis", "Enrichment",
-                     "Study agreement", "Methods"]
+    assert steps == ["Load Data", "Gene Meta-Analysis", "Enrichment", "Methods"]
     assert len(MetaAnalysisWorkspace.STEPS) == len(MetaAnalysisWorkspace._PAGE_MAP)
     # No mode to choose: no mode chooser, no Hypothesis or pathway pages.
     for gone in ('steps_for_mode', 'PAGE_CHOOSE_MODE', 'PAGE_PATHWAY_MA',
@@ -67,7 +65,7 @@ def test_page_name_matches_the_nav_label(app):
     ws = MetaAnalysisWorkspace()
     assert ws._stack_page_name(ws.PAGE_GENE_MA) == "Gene Meta-Analysis"
     assert ws._stack_page_name(ws.PAGE_ENRICHMENT) == "Enrichment"
-    assert ws._stack_page_name(ws.PAGE_AGREEMENT) == "Study agreement"
+    assert ws._stack_page_name(ws.PAGE_METHODS) == "Methods"
 
 
 def test_each_page_constant_indexes_its_page(app):
@@ -75,10 +73,9 @@ def test_each_page_constant_indexes_its_page(app):
     must point at its page, and the sidebar steps map onto them in order."""
     ws = MetaAnalysisWorkspace()
     stack = ws._master_stack
-    assert stack.count() == 5
+    assert stack.count() == 4
     assert stack.widget(ws.PAGE_GENE_MA) is ws._gene_ma_page
     assert stack.widget(ws.PAGE_ENRICHMENT) is ws._enrichment_page
-    assert stack.widget(ws.PAGE_AGREEMENT) is ws._agreement_page
     assert stack.widget(ws.PAGE_METHODS) is ws._methods_page
     for step, page in enumerate(ws.get_page_map()):
         ws.switch_page(step)
@@ -210,31 +207,13 @@ def test_meta_gsea_saves_one_file_per_library(app, meta_df, tmp_path):
     assert not (tmp_path / "results").exists()
 
 
-# -- study agreement step ---------------------------------------------
+# -- after pooling --------------------------------------------------
 
-def test_study_agreement_is_one_check_with_a_panel(app):
-    """Validation became Study agreement: its three views, and the studies
-    and Run in the panel beside them; held-out replication and the Olink
-    tab are gone."""
+def test_no_validation_or_study_agreement_step(app):
+    """Both were removed (2026-12-03): the vote levels show how the
+    studies agree; leave-one-out waits on the paper's design."""
     ws = MetaAnalysisWorkspace()
-    assert [s[0] for s in ws.STEPS] == [
-        "Load Data", "Gene Meta-Analysis", "Enrichment", "Study agreement", "Methods"]
-    p = StudyAgreementPage()
-    assert p._panel.isAncestorOf(p._studies_value)
-    assert p._studies_value.text() == "None loaded"
-    assert not hasattr(p, '_loo_btn') and not hasattr(p, '_olink_tab')
-
-
-def test_study_agreement_needs_two_studies(app, meta_df):
-    p = StudyAgreementPage()
-    assert not p._run_btn.isEnabled()
-    assert p._note.text() == "Needs at least 2 studies."
-    p.set_studies([{"name": "S1", "df": meta_df},
-                   {"name": "S2", "df": meta_df}])
-    assert p._run_btn.isEnabled()
-    assert p._run_btn.objectName() == "primary_button"     # due: blue
-    assert p._note.isHidden()
-    assert p._studies_value.text() == "2: S1, S2"
+    assert not hasattr(ws, '_agreement_page') and not hasattr(ws, '_validation_page')
 
 
 def test_pooling_run_feeds_enrichment(app, meta_df):

@@ -81,23 +81,20 @@ class MetaAnalysisWorkspace(QWidget):
     PAGE_SELECT           = 0
     PAGE_GENE_MA          = 1
     PAGE_ENRICHMENT       = 2
-    PAGE_AGREEMENT        = 3
-    PAGE_METHODS          = 4
+    PAGE_METHODS          = 3
 
     # Sidebar step -> stack page: step i shows stack page _PAGE_MAP[i].
-    _PAGE_MAP = (PAGE_SELECT, PAGE_GENE_MA, PAGE_ENRICHMENT, PAGE_AGREEMENT,
-                 PAGE_METHODS)
+    _PAGE_MAP = (PAGE_SELECT, PAGE_GENE_MA, PAGE_ENRICHMENT, PAGE_METHODS)
 
     # The sidebar steps.
     STEPS = (
         ("Load Data", "Picks the DE results to combine: one counts source and one cell type."),
         ("Gene Meta-Analysis", "Combines each gene's result across the studies."),
         ("Enrichment", "Finds the pathways most changed in the combined gene results (GSEA)."),
-        ("Study agreement", "Checks whether the studies agree with each other, gene by gene."),
         ("Methods", "Lists the settings and references behind this meta-analysis, ready to copy into a methods section."),
     )
     # Headings in the workflow sidebar, by the index of their first step.
-    WORKFLOW_GROUPS = {0: "Data", 1: "Analysis", 4: "Report"}
+    WORKFLOW_GROUPS = {0: "Data", 1: "Analysis", 3: "Report"}
 
     def figure_inputs(self) -> dict:
         """The results the Figures workspace draws from (ADR-010).
@@ -158,14 +155,7 @@ class MetaAnalysisWorkspace(QWidget):
         self._enrichment_page.log_message.connect(self._log)
         self._master_stack.addWidget(self._enrichment_page)
 
-        # Page 3: Study agreement.
-        from kosmic.gui.meta_analysis.pages.study_agreement_page import (
-            StudyAgreementPage)
-        self._agreement_page = StudyAgreementPage()
-        self._agreement_page.log_message.connect(self._log)
-        self._master_stack.addWidget(self._agreement_page)
-
-        # Page 4: Methods (last step, as in the DE workspace). Renders
+        # Page 3: Methods (last step, as in the DE workspace). Renders
         # the provenance every stage writes as it runs.
         from kosmic.gui.meta_analysis.pages.methods_page import (
             MetaMethodsPage)
@@ -177,7 +167,6 @@ class MetaAnalysisWorkspace(QWidget):
         self._framed_pages = {}
         for step, page in ((self.PAGE_GENE_MA, self._gene_ma_page),
                            (self.PAGE_ENRICHMENT, self._enrichment_page),
-                           (self.PAGE_AGREEMENT, self._agreement_page),
                            (self.PAGE_METHODS, self._methods_page)):
             frame_workflow_page(page, self.STEPS, step, self.switch_page)
             self._framed_pages[step] = page
@@ -891,7 +880,6 @@ class MetaAnalysisWorkspace(QWidget):
             self.PAGE_SELECT: "Import Studies",
             self.PAGE_GENE_MA: "Gene Meta-Analysis",
             self.PAGE_ENRICHMENT: "Enrichment",
-            self.PAGE_AGREEMENT: "Study agreement",
             self.PAGE_METHODS: "Methods",
         }
         return names.get(stack_page, "")
@@ -924,11 +912,6 @@ class MetaAnalysisWorkspace(QWidget):
             self._enrichment_page.progress_bar = self.progress_bar
             self._enrichment_page.set_project_folder(
                 self._project_folder, selection=self._run_selection())
-        elif stack_page == self.PAGE_AGREEMENT:
-            self._agreement_page.progress_bar = self.progress_bar
-            self._agreement_page.set_project_folder(
-                self._project_folder, selection=self.output_selection)
-            self._agreement_page.set_studies(self.datasets)
         elif stack_page == self.PAGE_GENE_MA:
             self._gene_ma_page.progress_bar = self.progress_bar
             self._gene_ma_page.set_datasets(

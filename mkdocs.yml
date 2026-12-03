@@ -109,7 +109,6 @@ nav:
       - meta/index.md
       - Load Data: meta/select_studies.md
       - Gene Meta-Analysis: meta/gene_ma.md
-      - Study agreement: meta/study_agreement.md
       - Statistical approach: meta/statistics.md
   - Methods Comparison:
       - comparison/index.md

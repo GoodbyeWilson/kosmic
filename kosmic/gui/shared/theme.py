@@ -1673,13 +1673,6 @@ def get_stylesheet() -> str:
         border: 1px solid {c['border']};
     }}
 
-    /* === Emphasised inline headlines (bold + padding) =============== */
-
-    QLabel[role="headline"] {{
-        font-weight: bold;
-        padding: 4px;
-    }}
-
     /* === Narrow thumb scrollbars ===================================== */
 
     QScrollArea[role="thin_scroll"] QScrollBar:vertical {{
