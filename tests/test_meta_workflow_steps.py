@@ -26,7 +26,6 @@ from kosmic.gui.de_analysis.pages.enrichment_page import EnrichmentPage  # noqa:
 from kosmic.gui.meta_analysis.pages.enrichment_step import (  # noqa: E402
     MetaEnrichmentPage,
 )
-from kosmic.gui.meta_analysis.pages.validation_page import ValidationPage  # noqa: E402
 from kosmic.gui.meta_analysis.workspace import MetaAnalysisWorkspace  # noqa: E402
 
 
@@ -54,8 +53,7 @@ def meta_df():
 
 def test_the_workspace_has_one_flow(app):
     steps = [t for t, _ in MetaAnalysisWorkspace.STEPS]
-    assert steps == ["Load Data", "Gene Meta-Analysis", "Enrichment",
-                     "Validation", "Methods"]
+    assert steps == ["Load Data", "Gene Meta-Analysis", "Enrichment", "Methods"]
     assert len(MetaAnalysisWorkspace.STEPS) == len(MetaAnalysisWorkspace._PAGE_MAP)
     # No mode to choose: no mode chooser, no Hypothesis or pathway pages.
     for gone in ('steps_for_mode', 'PAGE_CHOOSE_MODE', 'PAGE_PATHWAY_MA',
@@ -67,7 +65,7 @@ def test_page_name_matches_the_nav_label(app):
     ws = MetaAnalysisWorkspace()
     assert ws._stack_page_name(ws.PAGE_GENE_MA) == "Gene Meta-Analysis"
     assert ws._stack_page_name(ws.PAGE_ENRICHMENT) == "Enrichment"
-    assert ws._stack_page_name(ws.PAGE_VALIDATION) == "Validation"
+    assert ws._stack_page_name(ws.PAGE_METHODS) == "Methods"
 
 
 def test_each_page_constant_indexes_its_page(app):
@@ -75,10 +73,9 @@ def test_each_page_constant_indexes_its_page(app):
     must point at its page, and the sidebar steps map onto them in order."""
     ws = MetaAnalysisWorkspace()
     stack = ws._master_stack
-    assert stack.count() == 5
+    assert stack.count() == 4
     assert stack.widget(ws.PAGE_GENE_MA) is ws._gene_ma_page
     assert stack.widget(ws.PAGE_ENRICHMENT) is ws._enrichment_page
-    assert stack.widget(ws.PAGE_VALIDATION) is ws._validation_page
     assert stack.widget(ws.PAGE_METHODS) is ws._methods_page
     for step, page in enumerate(ws.get_page_map()):
         ws.switch_page(step)
@@ -210,47 +207,16 @@ def test_meta_gsea_saves_one_file_per_library(app, meta_df, tmp_path):
     assert not (tmp_path / "results").exists()
 
 
-# -- validation step ---------------------------------------------------
+# -- after pooling --------------------------------------------------
 
-def test_validation_has_all_four_routes(app):
-    p = ValidationPage()
-    labels = [p.tabs.tabText(i) for i in range(p.tabs.count())]
-    assert labels == ["Cross-Dataset Reproducibility", "LOO Validation",
-                      "Olink Panels", "GWAS Overlap"]
-
-
-def test_repro_needs_two_studies_loo_needs_a_run(app, meta_df):
-    p = ValidationPage()
-    assert not p._repro_btn.isEnabled()
-    assert not p._loo_btn.isEnabled()
-
-    p.set_studies([{"name": "S1", "df": meta_df},
-                   {"name": "S2", "df": meta_df}])
-    assert p._repro_btn.isEnabled()
-    assert not p._loo_btn.isEnabled()
-    assert "pooling run" in p._status_label.text()
-
-
-def test_loo_guard_counts_pooled_studies_not_loaded_ones(app, meta_df):
-    """LOO folds over the studies the run used, not everything loaded."""
-    p = ValidationPage()
-    p.set_studies([{"name": "S1", "df": meta_df},
-                   {"name": "S2", "df": meta_df}])
-    p.set_run_context({"meta_df": meta_df, "method_keys": ["reml"],
-                       "params": {"calibration": "analytical"},
-                       "de_dfs": [meta_df] * 3,
-                       "labels": ["S1", "S2", "S3"]})
-    assert p._loo_btn.isEnabled()
-
-
-def test_loo_result_goes_back_to_the_owning_page(app):
-    """GeneMAPage keeps the per-mode cache; Validation hands it back."""
+def test_no_validation_or_study_agreement_step(app):
+    """Both were removed (2026-12-03): the vote levels show how the
+    studies agree; leave-one-out waits on the paper's design."""
     ws = MetaAnalysisWorkspace()
-    ws._on_loo_complete({"avg_replication_pct": 50.0})
-    assert ws._gene_ma_page._loo_result is not None
+    assert not hasattr(ws, '_agreement_page') and not hasattr(ws, '_validation_page')
 
 
-def test_pooling_run_feeds_both_downstream_steps(app, meta_df):
+def test_pooling_run_feeds_enrichment(app, meta_df):
     ws = MetaAnalysisWorkspace()
     g = ws._gene_ma_page
     g._meta_df = meta_df
@@ -261,7 +227,6 @@ def test_pooling_run_feeds_both_downstream_steps(app, meta_df):
     g._last_consensus_labels = ["S1", "S2", "S3"]
     ws._on_gene_ma_analysis_complete()
     assert ws._enrichment_page.ws.de_results is not None
-    assert ws._validation_page._loo_btn.isEnabled()
 
 
 def test_moved_tabs_are_gone_from_the_pooling_page(app):
@@ -273,41 +238,32 @@ def test_moved_tabs_are_gone_from_the_pooling_page(app):
         assert gone not in labels
 
 
-# -- enrichment sidebar (shared by DE and meta) -----------------------
+# -- enrichment panel (shared by DE and meta) -------------------------
 
-def test_run_and_export_sit_outside_the_accordion(enrich):
-    """Run was inside the Settings group, so collapsing it hid Run."""
-    from PyQt6.QtWidgets import QPushButton
-    from kosmic.gui.shared.widgets import StageSummaryCard
-
-    in_cards = set()
-    for card in enrich.findChildren(StageSummaryCard):
-        in_cards.update(id(b) for b in card.findChildren(QPushButton))
-    outside = [b.text() for b in enrich.sidebar.findChildren(QPushButton)
-               if id(b) not in in_cards]
-    assert "Run GSEA" in outside            # GSEA is the default method
-    assert "Export CSV..." in outside
+def _stage_card(widget):
+    """The outlined settings card a panel widget sits in."""
+    w = widget
+    while w is not None and w.property("role") != "stage_card":
+        w = w.parentWidget()
+    return w
 
 
-def test_the_library_has_a_card_of_its_own(enrich):
-    """GSEA is the only method, so the library is the one choice of its card."""
-    assert enrich._library_combo in enrich._library_card.findChildren(
-        type(enrich._library_combo))
+def test_run_and_export_sit_at_the_panel_foot(enrich):
+    """The settings are rows of one panel, with Run and Export at its foot,
+    in the same outlined card as the settings they run with."""
+    card = _stage_card(enrich._panel)
+    assert card is not None
+    for w in (enrich._run_btn, enrich._export_btn):
+        assert card.isAncestorOf(w)
+        assert not enrich._panel.isAncestorOf(w)       # pinned, not scrolled
+    assert enrich._run_btn.text() == "Run GSEA"
+    assert enrich._panel.isAncestorOf(enrich._library_combo)
 
 
-def _summary(card):
-    box = card._summary_box
-    return [box.itemAt(i).widget().text() for i in range(box.count())
-            if box.itemAt(i).widget() is not None]
-
-
-def test_every_card_summarises_itself(enrich):
-    """A collapsed card with no summary is worse than no card."""
-    from kosmic.gui.shared.widgets import StageSummaryCard
-
-    for card in enrich.findChildren(StageSummaryCard):
-        lines = _summary(card)
-        assert lines and any(ln.strip() for ln in lines)
+def test_the_meta_page_ranks_in_a_row_of_the_panel(enrich):
+    """'Rank genes by' is a row of the panel, shown with several methods."""
+    assert enrich._panel.isAncestorOf(enrich._rank_combo)
+    assert enrich._rank_combo.isHidden()          # no run yet: no choice
 
 
 def test_meta_gsea_saves_into_the_selection_folder(enrich, tmp_path):
@@ -331,33 +287,26 @@ def test_hint_labels_wrap_by_default(app):
     assert label.wordWrap()
 
 
-def test_no_control_demands_a_wildly_oversized_card(enrich):
-    """Catch the pathology, not font-metric noise.
-
-    A HintLabel with word wrap off reported its entire sentence as its
-    minimum width -- 1,560px inside a 274px card, 5.7x over -- and
-    dragged every sibling control out of the container.
+def test_no_control_demands_a_wildly_oversized_panel(enrich):
+    """Catch the pathology, not font-metric noise: a control that cannot
+    shrink (a combo sized to its longest library name, a label that cannot
+    wrap) drags the panel wider than its card.
 
     The bound is deliberately loose (2x) because the headless Qt font is
     roughly twice the width of the real UI font, so exact widths here
-    mean nothing. Anything approaching 2x is a widget that cannot wrap,
-    which is the bug; a few percent over is measurement noise.
+    mean nothing.
     """
     from PyQt6.QtWidgets import QWidget
 
     enrich.resize(1400, 900)
     enrich.show()
     try:
-        for key in ("library", "sets"):
-            enrich._accordion.toggle(key)
-            enrich.grab()  # force a real layout pass
-            card = getattr(enrich, f"_{key}_card")
-            budget = card._settings_scroll.viewport().width()
-            for w in card._settings_scroll.widget().findChildren(QWidget):
-                need = w.minimumSizeHint().width()
-                assert need < budget * 2, (
-                    f"{key}: {w.__class__.__name__} wants {need}px "
-                    f"in a {budget}px card")
+        enrich.grab()  # force a real layout pass
+        budget = enrich._panel.width()
+        for w in enrich._panel.findChildren(QWidget):
+            need = w.minimumSizeHint().width()
+            assert need < budget * 2, (
+                f"{w.__class__.__name__} wants {need}px in a {budget}px panel")
     finally:
         enrich.hide()
 
@@ -496,6 +445,12 @@ def test_changing_the_selection_clears_the_previous_results(app, tmp_path):
     page._method_cache = {("reml",): {"meta_df": page._meta_df}}
 
     # Re-opening the page with the same selection keeps the results.
+    page.set_datasets(endo, [d["name"] for d in endo], str(tmp_path),
+                      output_selection="Endo")
+    assert page._meta_df is not None
+    # ... whatever order the studies come in: a run reloads them in the
+    # order found on disk, and coming back to the page cleared the plot.
+    page._labels = list(reversed(page._labels))
     page.set_datasets(endo, [d["name"] for d in endo], str(tmp_path),
                       output_selection="Endo")
     assert page._meta_df is not None
@@ -645,37 +600,36 @@ def test_sumrank_top_percent_follows_the_spin_box(app):
     assert not any(k.startswith("sumrank") for k in page._get_method_keys())
 
 
-def test_the_studies_card_names_every_study(app, tmp_path):
-    """Five long study names clipped the card; it now shows the names
-    without their shared suffix, and Details lists them in full."""
+def test_the_panel_names_every_study(app, tmp_path):
+    """The Studies row names the studies without their shared suffix."""
     from kosmic.gui.meta_analysis.pages.gene_ma_page import GeneMAPage, _short_study_names
 
     assert _short_study_names(["Chaffin_Ventricular_Cardiomyocyte",
                                "Guo_Ventricular_Cardiomyocyte"]) == ["Chaffin", "Guo"]
     assert _short_study_names(["A_x", "B_y"]) == ["A_x", "B_y"]
     page = GeneMAPage()
+    assert page._studies_list_label.text() == "None loaded: choose them on Load Data."
     studies = _tiny_studies("Endo", n=6)
     page.set_datasets(studies, [d["name"] for d in studies], str(tmp_path))
-    assert page._studies_list_label.text().split("\n") == [d["name"] for d in studies]
-    assert page._dataset_card._edit_btn.text().startswith("Details")
+    short = _short_study_names([d["name"] for d in studies])
+    assert page._studies_list_label.text() == "6: " + ", ".join(short)
+    assert page._panel.isAncestorOf(page._studies_list_label)
 
 
-def test_the_settings_card_follows_min_studies_and_the_de_method(app, tmp_path):
-    """The card read 'a gene needs 3 of 5 studies' with Min studies at 5."""
+def test_min_studies_reads_of_the_studies_loaded(app, tmp_path):
+    """'Min studies' reads '3 of 5', and is capped at the studies loaded."""
     from kosmic.gui.meta_analysis.pages.gene_ma_page import GeneMAPage
 
     page = GeneMAPage()
     studies = _tiny_studies("Endo", n=5)
     page.set_datasets(studies, [d["name"] for d in studies], str(tmp_path))
-
-    def summary():
-        from kosmic.gui.shared.widgets.semantic import SecondaryLabel
-        return [w.text() for w in page._settings_card.findChildren(SecondaryLabel)
-                if w.isVisibleTo(page._settings_card) or not w.isHidden()]
-
-    page._min_studies_spin.setValue(5)
-    lines = " | ".join(summary())
-    assert "a gene needs 5 of 5 studies" in lines and "DE input: DESeq2" in lines
+    spin = page._min_studies_spin
+    assert spin.text() == "3 of 5"
+    spin.setValue(9)
+    assert spin.value() == 5
+    assert page._de_input_value.text() == "DESeq2"
+    # Several methods ticked: the panel says what that means.
+    assert "all of them" in page._methods_note.text()
 
 
 def test_the_studies_are_listed_before_a_cell_type_is_chosen(app, per_cell_type_project):

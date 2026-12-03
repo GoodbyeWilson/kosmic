@@ -121,3 +121,11 @@ def test_fit_study_gives_none_when_no_donor_pair_remains():
     y, sample_df, genes = simulate(1, 1, 30, 6, outliers=0)
     sample_df['role'] = ['exclude', 'disease']
     assert vd.fit_study(y, sample_df, genes) is None
+
+
+def test_the_grid_search_fallback_is_found():
+    """The fallback for genes whose L-BFGS-B fit does not converge lives in
+    pydeseq2.grid_search from PyDESeq2 0.7 (pydeseq2.utils before); importing it
+    from the wrong module crashed the fast permutation on the paper's data."""
+    for name in ('grid_fit_alpha', 'grid_fit_beta'):
+        assert callable(vd.pydeseq2_grid(name))

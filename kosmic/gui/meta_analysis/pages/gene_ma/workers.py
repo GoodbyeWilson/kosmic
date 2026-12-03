@@ -1,33 +1,12 @@
-# Background workers for the Gene Meta-Analysis page and the
-# Validation step.
+# Background workers for the Gene Meta-Analysis page.
 #
 # 'GeneMAWorker' runs the selected pooling methods over the studies'
 # DE results, with one shared case/control permutation calibration
-# across methods. 'ReproducibilityWorker' computes cross-dataset
-# reproducibility; 'ConsensusLOOWorker' runs the leave-one-study-out
-# replication of the consensus, with analytical p-values. All call into 'kosmic.meta_analysis' and carry no
-# analysis logic themselves.
+# across methods. It calls into 'kosmic.meta_analysis' and carries no
+# analysis logic of its own.
 from __future__ import annotations
 
-from PyQt6.QtCore import pyqtSignal
-
-from kosmic import DEFAULT_FDR
 from kosmic.gui.shared.widgets import BaseWorker
-
-
-class ReproducibilityWorker(BaseWorker):
-    """Run cross-dataset reproducibility analysis off the GUI thread."""
-
-    def __init__(self, datasets, labels):
-        super().__init__()
-        self.datasets = datasets
-        self.labels = labels
-
-    def _run(self):
-        from kosmic.meta_analysis.reproducibility import run_reproducibility
-        return run_reproducibility(
-            self.datasets, self.labels, threshold=DEFAULT_FDR,
-            progress_cb=lambda m: self.progress.emit(m))
 
 
 class GeneMAWorker(BaseWorker):
@@ -137,62 +116,6 @@ class GeneMAWorker(BaseWorker):
             pb_paths, labels=self.labels, progress_cb=self.progress.emit)
 
 
-class ConsensusLOOWorker(BaseWorker):
-    """
-    Held-out replication LOO across all studies.
-
-    Re-runs the consensus pipeline once per fold (K folds), holding
-    out one study each time, then tests whether each fold's consensus
-    genes are independently replicated by the held-out study.
-    """
-
-    fold_progress = pyqtSignal(int, int, str)  # (fold_1based, n_folds, study_name)
-
-    def __init__(self, datasets, labels, params,
-                 replication_mode='strict'):
-        super().__init__()
-        self.datasets = datasets
-        self.labels = labels
-        self.params = dict(params, calibration='analytical')
-        self.replication_mode = replication_mode
-
-    def _run(self):
-        from kosmic.meta_analysis.consensus_loo import run_consensus_loo
-
-        K = len(self.datasets)
-        if K < 3:
-            raise RuntimeError(
-                f"LOO validation requires at least 3 studies; got K={K}.")
-
-        self.progress.emit(
-            f"LOO: K={K} folds, mode={self.replication_mode}, "
-            f"analytical p-values")
-
-        def _fold_cb(j, n, name):
-            self.fold_progress.emit(j, n, name)
-            self.progress.emit(f"Fold {j}/{n}: held out {name}")
-
-        def _stage_cb(msg):
-            self.progress.emit(msg)
-
-        result = run_consensus_loo(
-            self.datasets, self.labels, self.params,
-            replication_mode=self.replication_mode,
-            fold_progress_cb=_fold_cb,
-            stage_progress_cb=_stage_cb,
-        )
-
-        self.progress.emit(
-            f"LOO complete: avg replication "
-            f"{result['avg_replication_pct']:.1f}% "
-            f"(range {result['min_replication_pct']:.1f}-"
-            f"{result['max_replication_pct']:.1f}%)")
-        return result
-
-
-
 __all__ = [
-    "ConsensusLOOWorker",
     "GeneMAWorker",
-    "ReproducibilityWorker",
 ]

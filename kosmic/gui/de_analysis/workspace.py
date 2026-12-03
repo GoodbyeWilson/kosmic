@@ -134,6 +134,7 @@ class DEWorkspace(QWidget):
         self.sample_df = None
         self.pathway_de_results = None  # Meta-analysis compatible (same format as gene DE)
         self.parent_stats_df = None
+        self.parent_score_data = None
         self.fgsea_results = None  # preranked GSEA of the a-priori panel (Pathway DE page)
         self.gsea_library_results = None  # preranked GSEA of a library (Enrichment page)
         self.gsea_library_name = None  # display name of that library (for figure titles)
@@ -289,6 +290,7 @@ class DEWorkspace(QWidget):
     def _clear_downstream(self) -> None:
         self.pathway_de_results = None
         self.parent_stats_df = None
+        self.parent_score_data = None
         self.pathway_score_data = None
         self.fgsea_results = None
         self.gsea_library_results = None
@@ -404,7 +406,10 @@ class DEWorkspace(QWidget):
         """Move the run bar to the top of the shown page's results area; on
         a page without one (Methods), under the page's header."""
         page = self.stack.currentWidget()
-        target, index = getattr(page, 'content_layout', None), 0
+        slot = getattr(page, 'run_bar_slot', None)
+        self.run_bar.set_compact(slot is not None)
+        target = slot if slot is not None else getattr(page, 'content_layout', None)
+        index = 0
         if target is None and getattr(page, 'page_header', None) is not None:
             target, index = page._page_outer, 1
         if target is None:
@@ -552,6 +557,7 @@ class DEWorkspace(QWidget):
             self.sample_df = None
             self.pathway_de_results = None
             self.parent_stats_df = None
+            self.parent_score_data = None
             self.fgsea_results = None
             self.gsea_library_results = None
             self.gsea_library_name = None
@@ -673,7 +679,7 @@ class DEWorkspace(QWidget):
                 return (f"{prefix}Pathway DE complete: "
                         f"{len(self.pathway_de_results)} pathways", "success")
             if not self.uses_gene_sets:
-                return ("Choose gene sets on the Gene DE page", "warning")
+                return ("Choose gene sets to score", "warning")
             return ("Run pathway-level DE", "warning")
 
         if stack_page == 3:  # Enrichment

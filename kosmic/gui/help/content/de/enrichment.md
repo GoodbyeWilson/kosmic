@@ -10,7 +10,26 @@ Ranking by the test statistic, rather than the fold change alone, is the usual c
 
 In the meta-analysis Enrichment step, each pooling method gives its own z-statistic: REML's is the pooled log2 fold change divided by its standard error, Stouffer's is the combined Z, and SumRank's is its p-value expressed as a z, signed by direction. After a run with one method, the genes are ranked by that method's z. After a run with several, **Rank genes by** chooses which; each choice is a separate GSEA, saved under the run's name with the method added (`<run>_gsea_<method>_<library>.csv`). Vote counting gives a whole-number vote count, not a ranking, so it is not offered. The line under the settings names the ranking used.
 
-The page has three settings: the library, the gene-set size, and the FDR below which a set is called significant.
+## The screen
+
+One screen, as on Gene DE and Pathway DE: the results on the left, the settings on the right as label-and-value rows, with **Run GSEA** at the foot. Run is the screen's one blue button until there are results; then *Continue* is.
+
+The results have two tabs. **Bar plot**, first, gives each tested gene set's NES, solid where its FDR is below the threshold. **Table** lists each set's NES, p-value and FDR; hovering over a set's name shows its name as published and its leading-edge genes (the genes that carry its enrichment score), which are also in the exported table. **Results for**, in the tab row, chooses the gene DE run.
+
+## Settings (panel)
+
+| Setting | Effect |
+|---|---|
+| **Library** | The gene sets to test (see below). In the DE workspace, when gene sets are chosen on Gene DE or Pathway DE, the list starts with **Your gene sets**. |
+| **Rank genes by** | Meta-analysis only, after a run with several pooling methods (see above). |
+| **Gene sets tested: At least / At most** | The gene-set size bounds, counting a set's genes in the ranking (see below). |
+| **Significant when: FDR below** | The FDR below which a set is called significant: drawn solid in the bar plot and in bold in the table. |
+| **Test** | The method, and what the genes are ranked by and how many. |
+| **Results** | After a run: how many gene sets were tested, and how many are below the FDR threshold. |
+
+**Export CSV...**, above Run, saves the results table, leading-edge genes included.
+
+The results shown are always those of the library chosen: choosing another library clears them, and choosing the first again shows them again. A library run before, and saved with the DE run, is shown when it is chosen.
 
 ## Libraries
 
@@ -18,17 +37,19 @@ The page has three settings: the library, the gene-set size, and the FDR below w
 
 **MSigDB: Hallmark 2026.2 (mouse)** is MSigDB's own mouse edition of the same release, 2026.2.Mm (`mh.all.v2026.2.Mm.symbols.gmt`), with each set's genes given as mouse symbols mapped by MSigDB. Use it for mouse data. Matching a mouse dataset against the human file works for genes whose mouse symbol is the human one in different case, but misses those whose mouse ortholog is named differently, such as the MHC genes (*HLA-DRA* against *H2-Ea*), which sit in the interferon and inflammatory sets.
 
+**Your gene sets** are the gene sets chosen on Gene DE or Pathway DE, tested the same way as a library: GSEA asks whether each chosen pathway's genes stand out from the rest of the transcriptome. Pathway DE's own test asks a different question, whether the pathway's genes are higher or lower in disease; both are standard (Goeman & Bühlmann, *Bioinformatics* 2007), and when they agree the result is solid. Their results are saved in their own file, so running a library does not replace them, and Figure Export draws them.
+
 **Enrichr libraries** (KEGG, Reactome, WikiPathways, BioPlanet, the Gene Ontology libraries and an older Hallmark release) are downloaded from Enrichr each time the analysis runs. Enrichr keeps no version history, so a library served under the same name could change between two runs; the SHA-1 recorded with each run shows whether it did.
 
 ## Which gene sets are tested
 
-A gene set is tested only when enough of its genes are in the ranking. **Min genes per set** and **Max genes per set** set the bounds; the defaults, 15 and 500, are those of the Broad Institute's GSEA and of GSEApy. A smaller set gives an unstable enrichment score; a larger one is too broad to interpret. When few genes are tested, as in a small cell population, many sets fall below 15 and are not tested: the status line gives how many of the library's sets were tested. The FDR is computed over the sets tested.
+A gene set is tested only when enough of its genes are in the ranking. **At least** and **At most** set the bounds; the defaults, 15 and 500, are those of the Broad Institute's GSEA and of GSEApy. A smaller set gives an unstable enrichment score; a larger one is too broad to interpret. When few genes are tested, as in a small cell population, many sets fall below 15 and are not tested: **Tested**, under Results, and the output log give how many of the library's sets were tested. The FDR is computed over the sets tested.
 
-The a-priori panel on the Pathway DE page tests the pathways you chose whatever their size.
+Pathway DE's own test scores the pathways you chose whatever their size (at least 3 genes measured); GSEA of **Your gene sets** keeps these bounds.
 
 ## P-values and FDR
 
-Each gene set's p-value and FDR are estimated from 1,000 permutations of the gene sets. When none of the permutations reaches the gene set's observed enrichment score, the estimate is 0, which means the value is below 0.001 rather than zero. The results table, the bar plot and the figures show such a value as < 0.001; the saved results table keeps the 0. **FDR threshold** decides which sets are shown as significant.
+Each gene set's p-value and FDR are estimated from 1,000 permutations of the gene sets. When none of the permutations reaches the gene set's observed enrichment score, the estimate is 0, which means the value is below 0.001 rather than zero. The results table, the bar plot and the figures show such a value as < 0.001; the saved results table keeps the 0. **FDR below** decides which sets are shown as significant.
 
 ## What is recorded
 

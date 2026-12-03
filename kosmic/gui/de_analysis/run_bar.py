@@ -77,9 +77,12 @@ def detail_text(run, *, method: str, counts: Optional[str],
 
 
 class RunBar(QFrame):
-    """'Results for [run]' and the chosen run's details, above the DE pages."""
+    """'Results for [run]' and the chosen run's details, above the DE pages,
+    or compact in a page's views row."""
 
     run_chosen = pyqtSignal(int)
+    _COMBO_TIP = ("The gene DE run that Gene DE, Pathway DE, Enrichment and "
+                  "Methods show. Changing it changes every page.")
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -95,9 +98,7 @@ class RunBar(QFrame):
         row.addWidget(title)
         self.combo = NoScrollComboBox()
         self.combo.setMinimumWidth(320)
-        self.combo.setToolTip(
-            "The gene DE run that Gene DE, Pathway DE, Enrichment and Methods "
-            "show. Changing it changes every page.")
+        self.combo.setToolTip(self._COMBO_TIP)
         self.combo.currentIndexChanged.connect(self._on_index_changed)
         row.addWidget(self.combo, 1)
         row.addStretch(1)
@@ -106,6 +107,17 @@ class RunBar(QFrame):
         self.detail = SecondaryLabel("")
         self.detail.setWordWrap(True)
         outer.addWidget(self.detail)
+        self._compact = False
+        self.refresh_theme()
+
+    def set_compact(self, compact: bool) -> None:
+        """In a page's views row: the box alone, no band or detail line;
+        the detail is the box's tooltip."""
+        if compact == self._compact:
+            return
+        self._compact = compact
+        self.layout().setContentsMargins(*((0, 0, 0, 0) if compact else (12, 8, 12, 8)))
+        self.detail.setVisible(not compact)
         self.refresh_theme()
 
     def set_runs(self, runs, current: int) -> None:
@@ -123,12 +135,16 @@ class RunBar(QFrame):
 
     def set_detail(self, text: str) -> None:
         self.detail.setText(text)
+        self.combo.setToolTip(text or self._COMBO_TIP)
 
     def _on_index_changed(self, index: int) -> None:
         if index >= 0:
             self.run_chosen.emit(index)
 
     def refresh_theme(self) -> None:
+        if getattr(self, '_compact', False):
+            self.setStyleSheet("QFrame#de_run_bar { background: transparent; border: none; }")
+            return
         self.setStyleSheet(
             f"QFrame#de_run_bar {{ background: {get_color('bg_secondary')}; "
             f"border-bottom: 1px solid {get_color('border')}; }}")

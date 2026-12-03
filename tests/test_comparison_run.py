@@ -32,7 +32,8 @@ def _de_table(seed, n=60):
     p = np.clip(np.exp(-np.abs(lfc) * 8), 1e-12, 1)
     return pd.DataFrame({'names': [f'G{i}' for i in range(n)], 'logfoldchanges': lfc,
                          'se': 0.2, 'pvals': p, 'pvals_adj': np.minimum(p * 10, 1),
-                         'pct_disease': 0.6, 'pct_control': 0.6})
+                         'pct_disease': 0.6, 'pct_control': 0.6,
+                         'disease_samples': 2, 'control_samples': 2})
 
 
 @pytest.fixture

@@ -16,7 +16,8 @@ def _study(i, cooks=False):
         p[0] = np.nan                       # G0: Cook's outlier in this study
     return pd.DataFrame({"names": names, "logfoldchanges": rng.normal(0, 1, 30),
                          "se": rng.uniform(0.1, 0.5, 30), "pvals": p,
-                         "pvals_adj": np.minimum(p * 3, 1), "dataset": f"S{i}"})
+                         "pvals_adj": np.minimum(p * 3, 1), "dataset": f"S{i}",
+                         "disease_samples": 6, "control_samples": 4})
 
 
 STUDIES = [_study(i, cooks=(i == 2)) for i in range(4)]

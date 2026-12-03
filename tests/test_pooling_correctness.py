@@ -126,6 +126,7 @@ def three_studies_30_genes():
             'se': ses,
             'pvals': pvals,
             'dataset': [f'S{k+1}'] * n_genes,
+            'disease_samples': 6, 'control_samples': 4,
         }))
     return studies
 

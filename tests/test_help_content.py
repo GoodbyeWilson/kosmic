@@ -31,7 +31,7 @@ def _pages() -> set[str]:
 # they land; the test fails if one is written and left listed here, so
 # it cannot quietly go stale.
 KNOWN_MISSING = {
-    "meta/enrichment", "meta/methods", "meta/validation",
+    "meta/methods",
 }
 
 

@@ -5,9 +5,24 @@ methods. With one method ticked, the run reports that method's significant
 genes. With several, a gene is a consensus gene when every ticked method
 calls it.
 
+## The screen
+
+One screen, as on the DE pages: the plots and tables on the left, the
+settings on the right as label-and-value rows under four headings, with
+**Run** at the panel's foot. Run names what it will do: *Run Consensus*
+with several methods ticked, *Run Meta-analysis* with one.
+
+- **Studies** names the studies chosen on Load Data.
+- **Pooling methods**, **Genes pooled** and **Calibration** are described
+  below. **Genes pooled** also holds **Min studies**: a gene is pooled
+  when at least this many studies tested it (3 by default, at most the
+  number of studies loaded; the box reads "3 of 5").
+- **DE input**, under Calibration, is the DE method whose results are
+  pooled (DESeq2).
+
 ## Methods
 
-The **Methods** box has one tick box per method:
+**Pooling methods** has one tick box per method:
 
 - **REML**: random-effects pooling of each gene's log2 fold change, with
   the between-study variance estimated by restricted maximum likelihood.
@@ -15,7 +30,9 @@ The **Methods** box has one tick box per method:
 - **SumRank**: pools each gene's rank within every study, so it does not
   depend on the scale of the effects. **best N% of studies** sets how many
   of each gene's study ranks are summed (see below).
-- **Stouffer**: combines each study's signed z-score.
+- **Stouffer**: combines each study's signed z-score, each study weighted
+  by the square root of its effective number of donors (see
+  [Statistical approach](statistics.md#random-effects-meta-analysis-across-studies)).
 - **Vote counting**: counts the studies that call the gene significant
   (see below).
 
@@ -41,8 +58,9 @@ setting in words.
 
 **Vote counting** passes a gene when at least *N* studies
 call it significant (study FDR < 0.05) in the same direction and none
-calls it significant in the opposite direction. **Vote threshold** (*N*
-of *k*, all studies by default) appears when it is ticked.
+calls it significant in the opposite direction. The vote threshold, the
+box beside **Vote count** ("needs *N* of *k*", all studies by default),
+appears when it is ticked.
 Run with REML, the consensus genes are those with a pooled effect that
 at least *N* studies also call on their own. It ignores effect sizes and
 gives no pooled estimate, so use it beside REML, not in place of it. Run on its
@@ -52,7 +70,7 @@ significant genes. It has no p-value to draw a volcano from, so the
 up and down: the figure that Figure Export's
 [Study Agreement](../figures/meta_vote_levels.md) page exports.
 
-**Vote threshold** decides which genes the run calls significant: the
+The vote threshold decides which genes the run calls significant: the
 significant-gene count, the Venn diagram and the gene set the later
 steps use. Every gene's level is kept whatever the threshold: the
 results file has a `vote_level` column (for example `3/5` or
@@ -73,8 +91,8 @@ another method of the run calls significant. See
 
 ## Calibration (analytical / CC permutation)
 
-The Calibration box sets how the p-value of each pooling method is
-obtained.
+**P-values**, under Calibration, sets how the p-value of each pooling
+method is obtained.
 
 - **Analytical** uses each method's own p-value. Nothing is shuffled, and
   the result is immediate.
@@ -99,15 +117,15 @@ covariates of its DE run; a study that does not says so and asks for its
 DE run to be repeated. Leave-one-study-out validation uses each method's
 analytical p-value; it does not run a permutation.
 
-Two settings under the box apply to a permutation only. Both are off by
-default.
+Two settings under it, shown for a permutation only, apply to a
+permutation. Both are off by default.
 
-- **Null from the pooled gene set only.** Each shuffle still fits every
+- **Null from the pooled genes only.** Each shuffle still fits every
   study on all its genes, so size factors and the dispersion trend are as
   in the real fit. Only the genes this run pools, after the gene-set
   settings below, enter the null distribution and are calibrated. Off,
   every gene pooled from enough studies enters the null.
-- **Don't re-apply the CPM filter on shuffles.** Fast and exact engines
+- **Keep the CPM filter off on shuffles.** Fast and exact engines
   only. A study's saved pseudobulk holds only the genes its DE tested, so
   its library sizes are smaller than in the real fit, and re-applying the
   CPM rule on every shuffle drops some genes the real fit tested. Ticked,
@@ -119,9 +137,9 @@ the shuffle was within covariate groups, and the smallest calibrated
 p-value the null can give. How the permutation works and how the
 engines differ is on [Statistical approach](statistics.md#permutation-calibration).
 
-## Gene set
+## Genes pooled
 
-These settings choose the genes the run pools. Each is off by default, so
+Besides **Min studies**, these settings choose the genes the run pools. Each is off by default, so
 a run that sets none pools every gene the studies report. The log gives
 the number of genes each setting removed, and the run's settings file
 (`.json`) records them.
@@ -131,7 +149,7 @@ the number of genes each setting removed, and the run's settings file
 - **Current gene symbols only** keeps genes named by a current approved
   symbol (HGNC for human, MGI for mouse). Withdrawn or renamed symbols,
   Ensembl IDs and clone names are left out.
-- **Leave out genes merged inconsistently across studies.** Gene-name
+- **Leave out genes merged unevenly.** Gene-name
   harmonisation sums two features into one symbol where HGNC has merged
   the loci, but only in studies whose annotation carried both. Such a gene
   is a sum of two features in one study and a single feature in another.

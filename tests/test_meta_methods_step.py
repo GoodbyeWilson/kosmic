@@ -106,8 +106,6 @@ def test_study_lineage_still_appends(tmp_path):
 @pytest.mark.parametrize("stage,title", [
     ("meta_gene", "Gene meta-analysis"),
     ("meta_enrichment", "Pathway enrichment of the pooled genes"),
-    ("meta_reproducibility", "Cross-dataset reproducibility"),
-    ("meta_loo", "Leave-one-study-out validation"),
 ])
 def test_stage_renders_with_a_real_title(project, stage, title):
     """An unknown stage renders as its raw key, which reads as a bug."""
