@@ -149,12 +149,11 @@ class GeneMAPage(SidebarTabbedPage):
         self._highlight_scatter = None
         self._forest_xlim = None
         self._method_cache = {}
-        # LOO worker reuses these so the user doesn't have to re-pick methods.
+        # The last run's settings and studies, for its record and the
+        # downstream steps.
         self._last_consensus_params = None
         self._last_consensus_de_dfs = None
         self._last_consensus_labels = None
-        self._loo_result = None
-        self._loo_worker = None
         self._last_selected_gene = None
         self.progress_bar = None
         self._setup_ui()
@@ -170,7 +169,10 @@ class GeneMAPage(SidebarTabbedPage):
             Folder under meta_analysis/ for this selection's results and
             methods record (ADR-007).
         """
-        if (list(labels or []) != list(self._labels)
+        # Which studies, not their order: a run reloads them from disk in
+        # discovery order, and coming back to the page must not read
+        # that as another selection and clear the results.
+        if (sorted(map(str, labels or [])) != sorted(map(str, self._labels))
                 or project_folder != self._project_folder):
             # Another selection: results pooled from the previous one (and
             # the per-method cache of them) no longer describe it, and
@@ -644,8 +646,6 @@ class GeneMAPage(SidebarTabbedPage):
 
         self._venn_tab.clear()
 
-        self._loo_result = None
-
         self._gene_search.blockSignals(True)
         self._gene_search.clear()
         self._gene_search.blockSignals(False)
@@ -853,8 +853,12 @@ class GeneMAPage(SidebarTabbedPage):
                 self.log_message.emit(
                     f"  failed to load {acc}: {exc}")
 
-        self._datasets = new_datasets
-        self._labels = new_labels
+        # In the order they were chosen, not the order found on disk.
+        order = {str(name): i for i, name in enumerate(self._labels)}
+        pairs = sorted(zip(new_labels, new_datasets),
+                       key=lambda p: order.get(str(p[0]), len(order)))
+        self._datasets = [d for _n, d in pairs]
+        self._labels = [n for n, _d in pairs]
         self._sync_min_studies()
         # Different DE method may live in a different analysis folder.
         clear_pb_path_cache()
@@ -1020,7 +1024,8 @@ class GeneMAPage(SidebarTabbedPage):
             **self._vote_params(method_keys),
         }
 
-        # LOO worker re-uses these so the user doesn't have to re-pick methods.
+        # The run's settings and studies, for its record and the
+        # downstream steps.
         self._last_consensus_params = params
         self._last_consensus_de_dfs = de_dfs
         self._last_consensus_labels = labels
@@ -2222,17 +2227,9 @@ class GeneMAPage(SidebarTabbedPage):
         """Output folder of the last pooling run (ADR-007), or None."""
         return self._run_output_selection
 
-    def cache_loo_result(self, result):
-        """Store a LOO result produced by the Validation step."""
-        self._loo_result = result
-
     def get_run_context(self):
-        """Everything the Validation step needs from the last pooling run.
-
-        Handed over as a dict rather than letting another page reach
-        into this one's attributes: LOO has to refit on the *same*
-        studies and settings for the held-out test to mean anything.
-        """
+        """What the downstream steps need from the last pooling run, as a
+        dict rather than letting another page reach into this one."""
         return {
             'meta_df':     self._meta_df,
             # The saved run the table is ('consensus_reml_analytical'), so

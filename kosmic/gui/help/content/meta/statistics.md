@@ -78,13 +78,12 @@ different assumptions and fail in different ways:
   significant in the same direction. See
   [Vote counting](#vote-counting).
 
-The Discovery Meta-Analysis step can run any combination and show the
+The Gene Meta-Analysis step can run any combination and show the
 overlap. Genes found by every method ticked are the **consensus
 set**: a gene that survives effect-size pooling, rank aggregation and
 p-value combination is not depending on the assumptions of any one of
 them. It is a consensus of statistical methods on the same data, not an
-independent validation; the Validation step's proteomics (Olink) and
-GWAS comparisons are the external evidence.
+independent validation.
 
 With two studies, τ² rests on a single difference between them and is
 very uncertain, and the rank method has almost no resolution. Two studies is the minimum that runs; five or

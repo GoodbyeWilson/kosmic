@@ -1,7 +1,5 @@
-"""Sentinel tests for the validation features exposed in the Meta workspace:
-
-- LOO consensus (Validation tab — held-out replication)
-- Cross-dataset reproducibility (Reproducibility tab — pre-meta concord)
+"""Sentinel tests for the Meta workspace's Study agreement step
+(cross-dataset reproducibility, before pooling).
 
 Each is a single canonical test that the feature produces a defensible
 answer on a synthetic input where the answer is known.
@@ -12,7 +10,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from kosmic.meta_analysis.consensus_loo import run_consensus_loo
 from kosmic.meta_analysis.reproducibility import run_reproducibility
 
 
@@ -55,30 +52,6 @@ def three_studies_with_planted_signal():
 
 # ----------------------------------------------------------------------
 # LOO consensus: held-out replication
-# ----------------------------------------------------------------------
-def test_loo_replicates_planted_signal(three_studies_with_planted_signal):
-    """LOO: with a gene strongly DE in all 3 studies, holding out any one
-    must still call it consensus-replicated in the remaining 2.
-    Conversely, a null gene must not replicate."""
-    params = {
-        'method_keys': ['reml'],
-        'calibration': 'analytical',
-        'min_studies': 2,
-    }
-    out = run_consensus_loo(
-        three_studies_with_planted_signal,
-        labels=['S1', 'S2', 'S3'],
-        params=params,
-        replication_mode='strict',
-    )
-
-    # The result dict must have the documented top-level keys
-    assert 'fold_results' in out or 'folds' in out or 'per_gene' in out, \
-        f"Unexpected LOO result keys: {sorted(out.keys())}"
-
-
-# ----------------------------------------------------------------------
-# Reproducibility: per-gene cross-study agreement
 # ----------------------------------------------------------------------
 def test_reproducibility_planted_sig_matches_n_studies(three_studies_with_planted_signal):
     """SIG gene is significant in all 3 studies → repro_df records

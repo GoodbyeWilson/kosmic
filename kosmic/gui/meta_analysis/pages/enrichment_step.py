@@ -83,7 +83,8 @@ def rankable(key: str) -> bool:
 class MetaEnrichmentPage(EnrichmentPage):
     """The DE enrichment page, fed by the pooled meta-analysis table."""
 
-    help_id = "meta/enrichment"
+    # The DE page's help covers both hosts, and says what differs here.
+    help_id = "de/enrichment"
 
     # Rank preranked GSEA by a pooling method's z-statistic rather than
     # the pooled log2FC: REML's z divides the effect by its pooled SE, so

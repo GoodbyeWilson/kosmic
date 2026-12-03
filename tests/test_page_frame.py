@@ -128,8 +128,8 @@ def test_stage_two_pages_have_the_frame(app):
     assert de.pathway_de_page.page_header.title.text() == "Pathway Differential Expression"
 
     meta = MetaAnalysisWorkspace()
-    assert meta._validation_page.page_header.title.text() == "Validation"
-    assert meta._validation_page.action_bar.previous_btn.text() == "Enrichment"
+    assert meta._agreement_page.page_header.title.text() == "Study agreement"
+    assert meta._agreement_page.action_bar.previous_btn.text() == "Enrichment"
     assert meta._methods_page.page_header.title.text() == "Methods"
 
     scrna = ScRNAWorkspace()

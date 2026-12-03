@@ -81,11 +81,11 @@ class MetaAnalysisWorkspace(QWidget):
     PAGE_SELECT           = 0
     PAGE_GENE_MA          = 1
     PAGE_ENRICHMENT       = 2
-    PAGE_VALIDATION       = 3
+    PAGE_AGREEMENT        = 3
     PAGE_METHODS          = 4
 
     # Sidebar step -> stack page: step i shows stack page _PAGE_MAP[i].
-    _PAGE_MAP = (PAGE_SELECT, PAGE_GENE_MA, PAGE_ENRICHMENT, PAGE_VALIDATION,
+    _PAGE_MAP = (PAGE_SELECT, PAGE_GENE_MA, PAGE_ENRICHMENT, PAGE_AGREEMENT,
                  PAGE_METHODS)
 
     # The sidebar steps.
@@ -93,7 +93,7 @@ class MetaAnalysisWorkspace(QWidget):
         ("Load Data", "Picks the DE results to combine: one counts source and one cell type."),
         ("Gene Meta-Analysis", "Combines each gene's result across the studies."),
         ("Enrichment", "Finds the pathways most changed in the combined gene results (GSEA)."),
-        ("Validation", "Checks how stable the combined result is, and whether other data agree with it."),
+        ("Study agreement", "Checks whether the studies agree with each other, gene by gene."),
         ("Methods", "Lists the settings and references behind this meta-analysis, ready to copy into a methods section."),
     )
     # Headings in the workflow sidebar, by the index of their first step.
@@ -158,14 +158,12 @@ class MetaAnalysisWorkspace(QWidget):
         self._enrichment_page.log_message.connect(self._log)
         self._master_stack.addWidget(self._enrichment_page)
 
-        # Page 3: Validation.
-        from kosmic.gui.meta_analysis.pages.validation_page import (
-            ValidationPage)
-        self._validation_page = ValidationPage()
-        self._validation_page.log_message.connect(self._log)
-        self._validation_page.loo_complete.connect(
-            self._on_loo_complete)
-        self._master_stack.addWidget(self._validation_page)
+        # Page 3: Study agreement.
+        from kosmic.gui.meta_analysis.pages.study_agreement_page import (
+            StudyAgreementPage)
+        self._agreement_page = StudyAgreementPage()
+        self._agreement_page.log_message.connect(self._log)
+        self._master_stack.addWidget(self._agreement_page)
 
         # Page 4: Methods (last step, as in the DE workspace). Renders
         # the provenance every stage writes as it runs.
@@ -179,7 +177,7 @@ class MetaAnalysisWorkspace(QWidget):
         self._framed_pages = {}
         for step, page in ((self.PAGE_GENE_MA, self._gene_ma_page),
                            (self.PAGE_ENRICHMENT, self._enrichment_page),
-                           (self.PAGE_VALIDATION, self._validation_page),
+                           (self.PAGE_AGREEMENT, self._agreement_page),
                            (self.PAGE_METHODS, self._methods_page)):
             frame_workflow_page(page, self.STEPS, step, self.switch_page)
             self._framed_pages[step] = page
@@ -880,25 +878,20 @@ class MetaAnalysisWorkspace(QWidget):
         if self.PAGE_GENE_MA in page_map:
             self.mark_step_complete(page_map.index(self.PAGE_GENE_MA))
 
-        # Enrichment and Validation are downstream steps now, so they
-        # are told the run finished rather than reading this page.
+        # Enrichment is a downstream step, so it is told the run finished
+        # rather than reading this page.
         context = self._gene_ma_page.get_run_context()
         self._enrichment_page.set_meta_results(
             context.get('meta_df'), run_stem=context.get('run_stem'),
             method_dfs=context.get('method_dfs'),
             method_keys=context.get('run_method_keys'))
-        self._validation_page.set_run_context(context)
-
-    def _on_loo_complete(self, result):
-        """GeneMAPage keeps the run's results, so hand it back."""
-        self._gene_ma_page.cache_loo_result(result)
 
     def _stack_page_name(self, stack_page: int) -> str:
         names = {
             self.PAGE_SELECT: "Import Studies",
             self.PAGE_GENE_MA: "Gene Meta-Analysis",
             self.PAGE_ENRICHMENT: "Enrichment",
-            self.PAGE_VALIDATION: "Validation",
+            self.PAGE_AGREEMENT: "Study agreement",
             self.PAGE_METHODS: "Methods",
         }
         return names.get(stack_page, "")
@@ -931,11 +924,11 @@ class MetaAnalysisWorkspace(QWidget):
             self._enrichment_page.progress_bar = self.progress_bar
             self._enrichment_page.set_project_folder(
                 self._project_folder, selection=self._run_selection())
-        elif stack_page == self.PAGE_VALIDATION:
-            self._validation_page.progress_bar = self.progress_bar
-            self._validation_page.set_project_folder(
-                self._project_folder, selection=self._run_selection())
-            self._validation_page.set_studies(self.datasets)
+        elif stack_page == self.PAGE_AGREEMENT:
+            self._agreement_page.progress_bar = self.progress_bar
+            self._agreement_page.set_project_folder(
+                self._project_folder, selection=self.output_selection)
+            self._agreement_page.set_studies(self.datasets)
         elif stack_page == self.PAGE_GENE_MA:
             self._gene_ma_page.progress_bar = self.progress_bar
             self._gene_ma_page.set_datasets(

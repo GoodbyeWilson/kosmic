@@ -26,7 +26,7 @@ from kosmic.gui.de_analysis.pages.enrichment_page import EnrichmentPage  # noqa:
 from kosmic.gui.meta_analysis.pages.enrichment_step import (  # noqa: E402
     MetaEnrichmentPage,
 )
-from kosmic.gui.meta_analysis.pages.validation_page import ValidationPage  # noqa: E402
+from kosmic.gui.meta_analysis.pages.study_agreement_page import StudyAgreementPage  # noqa: E402
 from kosmic.gui.meta_analysis.workspace import MetaAnalysisWorkspace  # noqa: E402
 
 
@@ -55,7 +55,7 @@ def meta_df():
 def test_the_workspace_has_one_flow(app):
     steps = [t for t, _ in MetaAnalysisWorkspace.STEPS]
     assert steps == ["Load Data", "Gene Meta-Analysis", "Enrichment",
-                     "Validation", "Methods"]
+                     "Study agreement", "Methods"]
     assert len(MetaAnalysisWorkspace.STEPS) == len(MetaAnalysisWorkspace._PAGE_MAP)
     # No mode to choose: no mode chooser, no Hypothesis or pathway pages.
     for gone in ('steps_for_mode', 'PAGE_CHOOSE_MODE', 'PAGE_PATHWAY_MA',
@@ -67,7 +67,7 @@ def test_page_name_matches_the_nav_label(app):
     ws = MetaAnalysisWorkspace()
     assert ws._stack_page_name(ws.PAGE_GENE_MA) == "Gene Meta-Analysis"
     assert ws._stack_page_name(ws.PAGE_ENRICHMENT) == "Enrichment"
-    assert ws._stack_page_name(ws.PAGE_VALIDATION) == "Validation"
+    assert ws._stack_page_name(ws.PAGE_AGREEMENT) == "Study agreement"
 
 
 def test_each_page_constant_indexes_its_page(app):
@@ -78,7 +78,7 @@ def test_each_page_constant_indexes_its_page(app):
     assert stack.count() == 5
     assert stack.widget(ws.PAGE_GENE_MA) is ws._gene_ma_page
     assert stack.widget(ws.PAGE_ENRICHMENT) is ws._enrichment_page
-    assert stack.widget(ws.PAGE_VALIDATION) is ws._validation_page
+    assert stack.widget(ws.PAGE_AGREEMENT) is ws._agreement_page
     assert stack.widget(ws.PAGE_METHODS) is ws._methods_page
     for step, page in enumerate(ws.get_page_map()):
         ws.switch_page(step)
@@ -210,56 +210,34 @@ def test_meta_gsea_saves_one_file_per_library(app, meta_df, tmp_path):
     assert not (tmp_path / "results").exists()
 
 
-# -- validation step ---------------------------------------------------
+# -- study agreement step ---------------------------------------------
 
-def test_validation_has_three_checks_and_a_panel(app):
-    """Three tabs, no empty 'coming soon' one; the studies, the pooled
-    result and the two Run buttons in the panel beside them."""
-    p = ValidationPage()
-    labels = [p.tabs.tabText(i) for i in range(p.tabs.count())]
-    assert labels == ["Study agreement", "Leave one study out", "Olink panels"]
+def test_study_agreement_is_one_check_with_a_panel(app):
+    """Validation became Study agreement: its three views, and the studies
+    and Run in the panel beside them; held-out replication and the Olink
+    tab are gone."""
+    ws = MetaAnalysisWorkspace()
+    assert [s[0] for s in ws.STEPS] == [
+        "Load Data", "Gene Meta-Analysis", "Enrichment", "Study agreement", "Methods"]
+    p = StudyAgreementPage()
     assert p._panel.isAncestorOf(p._studies_value)
     assert p._studies_value.text() == "None loaded"
-    assert p._pooled_value.text() == "No pooling run yet"
+    assert not hasattr(p, '_loo_btn') and not hasattr(p, '_olink_tab')
 
 
-def test_repro_needs_two_studies_loo_needs_a_run(app, meta_df):
-    p = ValidationPage()
-    assert not p._repro_btn.isEnabled()
-    assert not p._loo_btn.isEnabled()
-
+def test_study_agreement_needs_two_studies(app, meta_df):
+    p = StudyAgreementPage()
+    assert not p._run_btn.isEnabled()
+    assert p._note.text() == "Needs at least 2 studies."
     p.set_studies([{"name": "S1", "df": meta_df},
                    {"name": "S2", "df": meta_df}])
-    assert p._repro_btn.isEnabled()
-    assert not p._loo_btn.isEnabled()
-    assert "pooling run" in p._status_label.text()
-    # The reason is shown under the check, and the one due is blue.
-    assert p._loo_note.text() == "Needs a pooling run first."
-    assert p._repro_btn.objectName() == "primary_button"
-    assert p._loo_btn.objectName() == "secondary_button"
+    assert p._run_btn.isEnabled()
+    assert p._run_btn.objectName() == "primary_button"     # due: blue
+    assert p._note.isHidden()
     assert p._studies_value.text() == "2: S1, S2"
 
 
-def test_loo_guard_counts_pooled_studies_not_loaded_ones(app, meta_df):
-    """LOO folds over the studies the run used, not everything loaded."""
-    p = ValidationPage()
-    p.set_studies([{"name": "S1", "df": meta_df},
-                   {"name": "S2", "df": meta_df}])
-    p.set_run_context({"meta_df": meta_df, "method_keys": ["reml"],
-                       "params": {"calibration": "analytical"},
-                       "de_dfs": [meta_df] * 3,
-                       "labels": ["S1", "S2", "S3"]})
-    assert p._loo_btn.isEnabled()
-
-
-def test_loo_result_goes_back_to_the_owning_page(app):
-    """GeneMAPage keeps the per-mode cache; Validation hands it back."""
-    ws = MetaAnalysisWorkspace()
-    ws._on_loo_complete({"avg_replication_pct": 50.0})
-    assert ws._gene_ma_page._loo_result is not None
-
-
-def test_pooling_run_feeds_both_downstream_steps(app, meta_df):
+def test_pooling_run_feeds_enrichment(app, meta_df):
     ws = MetaAnalysisWorkspace()
     g = ws._gene_ma_page
     g._meta_df = meta_df
@@ -270,7 +248,6 @@ def test_pooling_run_feeds_both_downstream_steps(app, meta_df):
     g._last_consensus_labels = ["S1", "S2", "S3"]
     ws._on_gene_ma_analysis_complete()
     assert ws._enrichment_page.ws.de_results is not None
-    assert ws._validation_page._loo_btn.isEnabled()
 
 
 def test_moved_tabs_are_gone_from_the_pooling_page(app):
@@ -489,6 +466,12 @@ def test_changing_the_selection_clears_the_previous_results(app, tmp_path):
     page._method_cache = {("reml",): {"meta_df": page._meta_df}}
 
     # Re-opening the page with the same selection keeps the results.
+    page.set_datasets(endo, [d["name"] for d in endo], str(tmp_path),
+                      output_selection="Endo")
+    assert page._meta_df is not None
+    # ... whatever order the studies come in: a run reloads them in the
+    # order found on disk, and coming back to the page cleared the plot.
+    page._labels = list(reversed(page._labels))
     page.set_datasets(endo, [d["name"] for d in endo], str(tmp_path),
                       output_selection="Endo")
     assert page._meta_df is not None
