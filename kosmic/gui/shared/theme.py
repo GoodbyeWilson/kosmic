@@ -647,18 +647,20 @@ def get_stylesheet() -> str:
     }}
 
     QCheckBox::indicator, QRadioButton::indicator,
-    QTableView::indicator {{
+    QTableView::indicator, QTreeView::indicator, QListView::indicator {{
         width: 16px;
         height: 16px;
         border: 1px solid {c['button_border']};
         background-color: {c['bg_input']};
     }}
 
-    QCheckBox::indicator, QTableView::indicator {{
+    QCheckBox::indicator, QTableView::indicator,
+    QTreeView::indicator, QListView::indicator {{
         border-radius: {T.RADIUS_SM}px;
     }}
 
-    QTableView::indicator:checked {{
+    QTableView::indicator:checked, QTreeView::indicator:checked,
+    QListView::indicator:checked {{
         background-color: {c['accent_primary']};
         border-color: {c['accent_primary']};
     }}
@@ -1688,15 +1690,6 @@ def get_stylesheet() -> str:
         background-color: transparent;
     }}
 
-    /* === Sub-section title (13px bold, used inside cards) ============ */
-
-    QLabel[role="subsection_title"] {{
-        font-size: 13px;
-        font-weight: bold;
-        background-color: transparent;
-        border: none;
-    }}
-
     /* === Success banner (green bold with padding) ==================== */
 
     QLabel[role="success_banner"] {{
@@ -1711,6 +1704,38 @@ def get_stylesheet() -> str:
 
     QListWidget[role="borderless"] {{
         border: none;
+        background-color: transparent;
+    }}
+
+    /* === Choice cards (a popup's options: radio, sentence, body) ===== */
+
+    QFrame[role="choice_card"] {{
+        background-color: transparent;
+        border: 1px solid {c['border']};
+        border-radius: {T.RADIUS_LG}px;
+    }}
+
+    QFrame[role="choice_card"][selected="true"] {{
+        border: 1px solid {c['accent_primary']};
+        background-color: {c['bg_secondary']};
+    }}
+
+    QFrame[role="choice_card"] QLabel {{
+        background-color: transparent;
+        border: none;
+    }}
+
+    QTreeWidget[role="choice_table"] {{
+        background-color: transparent;
+        border: none;
+    }}
+
+    QTreeWidget[role="choice_table"]::item {{
+        padding: 3px 0px;
+    }}
+
+    QFrame[role="choice_card"] > QRadioButton {{
+        font-weight: 600;
     }}
 
     /* === Cluster-tab per-colour legend overlay ======================= */

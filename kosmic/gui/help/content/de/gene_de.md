@@ -23,26 +23,27 @@ change; then *Continue* is.
 
 | Setting | Effect |
 |---|---|
-| **Gene sets** | Optional. None by default: every gene is tested. **Choose...** opens the [gene-set picker](gene_set.md). With gene sets chosen, the DESeq2 fit stays genome-wide but the FDR is corrected over the sets' genes only, the results show those genes, the Pathway Genes and Top DE Genes tabs appear, and Pathway DE scores each pathway. **Clear** returns to every gene. Changing them flags the run for re-running. |
+| **Gene sets** | Optional. **All genes** by default: every gene is tested. The button opens the [gene-set picker](gene_set.md) and then shows the sets chosen. With gene sets chosen, the DESeq2 fit stays genome-wide but the FDR is corrected over the sets' genes only, the results show those genes, the Pathway Genes and Top DE Genes tabs appear, and Pathway DE scores each pathway. **Clear**, under it, returns to every gene. Changing them flags the run for re-running. |
 | **Adjust for** | Sample-level columns to add to the DESeq2 design, before condition (sex, or study on a pooled dataset). Shown only when the study has a column the design could fit; 'study' is ticked by default when there are several. A pooled dataset not adjusted for study says so here. |
-| **Significant when** | The significance rule. A gene is significant when its FDR is below the first value and, if Min \|log2FC\| is set, its \|log2FC\| exceeds the second. Min \|log2FC\| is Off by default, so significance rests on FDR alone. Both values are recorded with each run: the significant-genes file, the per-cell-type summary and the Methods text use them, and a saved run reopens with them. A new run starts from FDR < 0.05 with no minimum, not from the values of a saved run shown before it, unless you change them yourself; the output log says when it resets them. Changing them after a run does not run the test again: press **Apply filters** under the volcano to update the shown results and the run's files: its significant-genes file, its .json record and, for a run of one cell type, its row of the summary table. The DE Results tab states the rule its count uses. A run saved before KOSMIC recorded them reopens with \|log2FC\| > 0.25, the setting of the time, and the output log says the value is assumed. |
-| **Test** | One line each: the donors and their groups, the test (DESeq2 on counts summed per donor), and the counts loaded (original or DecontX-corrected; chosen under *Counts* on the Load Data page). Any advanced setting not at its standard value is named here ("Not standard: MT genes excluded"). |
+| **Significant when** | The significance rule. A gene is significant when its FDR is below **FDR below** and, if **\|log2FC\| above** is set, its \|log2FC\| exceeds it. \|log2FC\| above is off by default, so significance rests on FDR alone. Both values are recorded with each run: the significant-genes file, the per-cell-type summary and the Methods text use them, and a saved run reopens with them. A new run starts from FDR < 0.05 with no minimum, not from the values of a saved run shown before it, unless you change them yourself; the output log says when it resets them. Changing them after a run does not run the test again: press **Apply filters** under the volcano to update the shown results and the run's files: its significant-genes file, its .json record and, for a run of one cell type, its row of the summary table. The DE Results tab states the rule its count uses. A run saved before KOSMIC recorded them reopens with \|log2FC\| > 0.25, the setting of the time, and the output log says the value is assumed. |
+| **Test** | Three rows: **Donors** (disease and control; on a pooled dataset, how many studies), **Method** (DESeq2, cells summed per donor) and **Counts** (original or DecontX-corrected; chosen under *Counts* on the Load Data page). Any advanced setting not at its standard value is named under them ("Changed from standard: MT genes excluded."). |
 
 ## Advanced settings
 
 **Advanced settings...**, under Test, opens one window with the settings
 an ordinary run leaves at their standard values. Every run records them,
-whatever they are. **Reset to standard values** puts them all back.
+whatever they are. **Reset to standard values** puts them all back; **Done**
+closes the window.
 
 | Setting | Effect |
 |---|---|
-| **Replicate unit** | Sample / donor (pseudobulk), the standard. Cell (scanpy Wilcoxon) treats each cell as a replicate, which inflates significance; use it only when there are too few donors for pseudobulk. |
-| **Pseudobulk method** | DESeq2. limma-voom is planned and listed, not yet available. |
-| **Count source** | Which counts are loaded: the original counts, or the DecontX-corrected counts. Every step on this page, the per-cell-type run and the exported pseudobulk read the counts loaded. An atlas combined from the studies' DecontX counts holds only those counts, so its runs are saved under `decontX_counts/`. |
+| **Replicate unit** | Donor (pseudobulk), the standard. Cell (Wilcoxon) treats each cell as a replicate, which inflates significance; use it only when there are too few donors for pseudobulk. |
+| **Method** | DESeq2. limma-voom is planned and listed, not yet available. |
+| **Counts** | Which counts are loaded: the original counts, or the DecontX-corrected counts. Every step on this page, the per-cell-type run and the exported pseudobulk read the counts loaded. An atlas combined from the studies' DecontX counts holds only those counts, so its runs are saved under `decontX_counts/`. |
 | **Min cells per donor** | A donor contributing fewer cells is dropped. 10 by default. |
 | **Min transcripts per donor** | A donor whose cells sum to fewer transcripts is dropped. Off (0) by default. |
 | **Shared atlas genes only** | Correct and report over the gene list of the project's shared atlas. Enabled only when the project has an atlas; the label shows how many genes that is. |
-| **Cell-type batch: each cell type's meta-analysis genes only** | Run by cell type only. Correct and report each cell type over the genes its newest meta-analysis tested -- see below. |
+| **Per cell type: only the genes its meta-analysis tested** | Runs within each cell type only. Correct and report each cell type over the genes its newest meta-analysis tested -- see below. |
 | **Filter genes within each study** | Pooled datasets only -- see below. On by default. |
 | **Exclude mitochondrial genes (MT-)** | Removes MT- genes before testing. In single-nucleus data, mitochondrial transcripts come from cytoplasmic carry-over or ambient RNA, so differences between conditions are technical. Off by default. |
 | **Exclude ribosomal protein genes (RPL/RPS)** | Removes cytosolic ribosomal protein genes before testing; mitochondrial ribosomal genes (MRPL/MRPS) are kept. These genes are transcribed in the nucleus, so exclude them only if you treat their changes as technical. Off by default. |
@@ -69,8 +70,8 @@ applies within the list. The methods text records the choice.
 
 The meta-analysis may test fewer genes than the atlas holds, when its
 gene-set settings are used (see [Gene Meta-Analysis](../meta/gene_ma.md#gene-set)).
-For the merged analysis to test the same genes, tick **Cell-type batch:
-each cell type's meta-analysis genes only** and run by cell type on the
+For the merged analysis to test the same genes, tick **Per cell type: only
+the genes its meta-analysis tested** and run within each cell type on the
 atlas. Each cell type is then corrected and reported over the genes its
 newest meta-analysis tested, read from
 `meta_analysis/<counts>/<cell type>/consensus_*_genes.csv` for the counts
@@ -162,9 +163,11 @@ the study holds several cell types it first asks how to compare disease
 with control:
 
 - **Within each cell type** (the default): one result per cell type, each
-  cell type's cells summed per donor and tested on their own. Choose the
-  cell type column and the cell types; those too small to test are listed
-  with the reason. Meta-analysis pools these results, cell type by cell
+  cell type's cells summed per donor and tested on their own. A table
+  lists the cell types with their cells and their disease and control
+  donors, all ticked; those with too few donors to test are greyed, with
+  the reason. **Cell types from** chooses the column the labels come from.
+  Run names how many it will run, and greys out when none is ticked. Meta-analysis pools these results, cell type by cell
   type, and **Results for** switches between them.
 - **All cells as one group**: one result, every cell of a donor summed
   into one profile. A change in the cell-type mix between disease and

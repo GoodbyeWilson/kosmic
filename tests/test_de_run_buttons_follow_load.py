@@ -63,6 +63,14 @@ def test_gene_de_is_one_screen_with_one_run(app, monkeypatch):
     def answer(choice):
         def _exec(dlg):
             seen.append(dlg.windowTitle())
+            # Run says what it will run, and greys out with nothing ticked.
+            assert dlg.run_btn.text() == "Run 2 cell types"
+            dlg.untick_all.click()
+            assert not dlg.run_btn.isEnabled()
+            assert dlg.run_btn.toolTip() == "Tick at least one cell type."
+            dlg.tick_all.click()
+            # All cells as one group names the cell types it adds together.
+            assert "(A, B)" in dlg.all_card.note.text()
             (dlg.all_radio if choice == 'all' else dlg.each_radio).setChecked(True)
             return True
         return _exec
@@ -72,7 +80,6 @@ def test_gene_de_is_one_screen_with_one_run(app, monkeypatch):
     page._on_run_clicked()
     assert seen == ["Run DE analysis"] * 2
     assert ran == [('each', 'cell_type'), ('all', True)]
-    assert "A, B cells" in page._all_cells_note()
     # One cell type: Run runs, with no popup.
     ran.clear()
     ws.current_adata = AnnData(np.ones((2, 3)), obs=pd.DataFrame(

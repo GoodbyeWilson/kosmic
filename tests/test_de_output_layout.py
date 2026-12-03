@@ -330,15 +330,17 @@ def test_the_panel_shows_the_choices_and_advanced_holds_the_rest():
         assert page._advanced_dialog.isAncestorOf(w)
     # Nothing to adjust for without data: the section is not shown.
     assert page._design_section.isHidden()
-    assert page._sets_status.text() == "None: every gene is tested"
-    assert "DESeq2 on counts summed per donor" in page._test_label.text()
-    assert "Not standard" not in page._test_label.text()
+    assert page._choose_sets_btn.text() == "All genes"
+    assert page._sets_note.isHidden()
+    assert page._method_value.text() == "DESeq2, cells summed per donor"
+    assert page._not_standard.isHidden()
     page.exclude_mt_check.setChecked(True)
     page.cooks_filter_check.setChecked(False)
-    assert page._test_label.text().endswith(
-        "Not standard: MT genes excluded, Cook's filtering")
+    assert page._not_standard.text() == (
+        "Changed from standard: MT genes excluded, Cook's filtering.")
+    assert not page._not_standard.isHidden()
     page._reset_advanced_filters()
-    assert "Not standard" not in page._test_label.text()
+    assert page._not_standard.isHidden()
     ws.close()
     ws.deleteLater()
     app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
