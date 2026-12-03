@@ -30,7 +30,9 @@ with several methods ticked, *Run Meta-analysis* with one.
 - **SumRank**: pools each gene's rank within every study, so it does not
   depend on the scale of the effects. **best N% of studies** sets how many
   of each gene's study ranks are summed (see below).
-- **Stouffer**: combines each study's signed z-score.
+- **Stouffer**: combines each study's signed z-score, each study weighted
+  by the square root of its effective number of donors (see
+  [Statistical approach](statistics.md#random-effects-meta-analysis-across-studies)).
 - **Vote counting**: counts the studies that call the gene significant
   (see below).
 

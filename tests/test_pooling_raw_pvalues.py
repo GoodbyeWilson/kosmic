@@ -25,6 +25,7 @@ def _studies(with_raw=True, with_adj=True, k=3, n_genes=40, seed=3):
             'logfoldchanges': rng.normal(0, 0.5, n_genes),
             'se': rng.uniform(0.15, 0.35, n_genes),
             'dataset': f'S{s + 1}',
+            'disease_samples': 6, 'control_samples': 4,
         })
         if with_raw:
             df['pvals'] = p

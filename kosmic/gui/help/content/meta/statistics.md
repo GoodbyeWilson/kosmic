@@ -67,8 +67,15 @@ different assumptions and fail in different ways:
   can sum every study's rank or only each gene's best share of them (see
   [Gene Meta-Analysis](gene_ma.md#sumrank-best-n-of-studies)).
 - **Stouffer's method** combines each study's signed z-score and pools
-  evidence without an effect size. It is the textbook method: each
-  study's p-value is used as it is, with no floor, and a study with
+  evidence without an effect size. Each study is weighted by the square
+  root of its effective number of donors, N_eff = 4 / (1/n_disease +
+  1/n_control), the donors its DE compared: Z = Σ wᵢzᵢ / √(Σ wᵢ²), with
+  wᵢ = √N_effᵢ (Liptak 1958; Whitlock 2005; the sample-size scheme of
+  METAL, Willer et al. 2010). A larger study then counts for more, as it
+  should when the studies differ in size; with equal weights a small study
+  would count as much as a large one. Weights of 1/SE are not used: they
+  would make the method the fixed-effect inverse-variance meta-analysis.
+  Each study's p-value is used as it is, with no floor, and a study with
   p = 1 counts (it adds z = 0 to the sum). The
   only limit is numerical: a p-value that underflowed to 0 is taken as
   10⁻³⁰⁰. With p-values as small as single-cell studies give, the pooled

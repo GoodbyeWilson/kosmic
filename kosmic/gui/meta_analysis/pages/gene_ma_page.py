@@ -70,7 +70,8 @@ _METHOD_TIPS = {
                "'best %' below 100 only the gene's best-ranked share of studies "
                "is summed, for effects present in a subset of cohorts.",
     'stouffer': "Stouffer's Z: combines each study's p-value, signed by its "
-                "direction.",
+                "direction, each study weighted by the square root of its "
+                "effective number of donors, so larger studies count for more.",
     'vote_count': "Vote counting: the number of studies calling the gene "
                   "significant in the same direction (a rule, no p-value).",
 }

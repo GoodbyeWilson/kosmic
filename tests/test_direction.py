@@ -26,6 +26,7 @@ def _study(name, rows, adjusted=True):
     df = pd.DataFrame(rows, columns=['names', 'logfoldchanges', 'p'])
     df['se'] = 0.2
     df['dataset'] = name
+    df['disease_samples'], df['control_samples'] = 6, 4
     return df.rename(columns={'p': 'pvals_adj' if adjusted else 'pvals'})
 
 
@@ -112,6 +113,7 @@ def _pooling_fixture():
         studies.append(pd.DataFrame({
             'names': genes, 'logfoldchanges': lfc, 'se': 0.2,
             'pvals': padj / 10, 'pvals_adj': padj, 'dataset': f'S{s + 1}',
+            'disease_samples': 6, 'control_samples': 4,
         }))
     return studies
 

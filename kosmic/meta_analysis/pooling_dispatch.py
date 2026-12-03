@@ -37,7 +37,8 @@ RULE_METHODS = {'vote_count': 'vote_pass'}
 _METHOD_NAMES = {
     'reml': 'REML random effects',
     'sumrank': 'SumRank',
-    'stouffer': "Stouffer's Z",
+    'stouffer': ("Stouffer's Z, each study weighted by the square root of "
+                 "its effective number of donors"),
     'vote_count': 'vote counting',
 }
 
