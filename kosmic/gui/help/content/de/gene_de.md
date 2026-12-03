@@ -39,17 +39,16 @@ closes the window.
 |---|---|
 | **Replicate unit** | Donor (pseudobulk), the standard. Cell (Wilcoxon) treats each cell as a replicate, which inflates significance; use it only when there are too few donors for pseudobulk. |
 | **Method** | DESeq2. limma-voom is planned and listed, not yet available. |
-| **Counts** | Which counts are loaded: the original counts, or the DecontX-corrected counts. Every step on this page, the per-cell-type run and the exported pseudobulk read the counts loaded. An atlas combined from the studies' DecontX counts holds only those counts, so its runs are saved under `decontX_counts/`. |
-| **Min cells per donor** | A donor contributing fewer cells is dropped. 10 by default. |
-| **Min transcripts per donor** | A donor whose cells sum to fewer transcripts is dropped. Off (0) by default. |
-| **Shared atlas genes only** | Correct and report over the gene list of the project's shared atlas. Enabled only when the project has an atlas; the label shows how many genes that is. |
+| **Donors: Min cells** | A donor contributing fewer cells is dropped. 10 by default. |
+| **Donors: Min transcripts** | A donor whose cells sum to fewer transcripts is dropped. Off (0) by default. |
+| **Only genes in the shared atlas** | Correct and report over the gene list of the project's shared atlas. Enabled only when the project has an atlas; the label shows how many genes that is. |
 | **Per cell type: only the genes its meta-analysis tested** | Runs within each cell type only. Correct and report each cell type over the genes its newest meta-analysis tested -- see below. |
 | **Filter genes within each study** | Pooled datasets only -- see below. On by default. |
-| **Exclude mitochondrial genes (MT-)** | Removes MT- genes before testing. In single-nucleus data, mitochondrial transcripts come from cytoplasmic carry-over or ambient RNA, so differences between conditions are technical. Off by default. |
-| **Exclude ribosomal protein genes (RPL/RPS)** | Removes cytosolic ribosomal protein genes before testing; mitochondrial ribosomal genes (MRPL/MRPS) are kept. These genes are transcribed in the nucleus, so exclude them only if you treat their changes as technical. Off by default. |
-| **Counts in a typical donor**, **...in at least (donors)** | The gene filter -- see below. The line under them states the rule in words. |
-| **Cell-level floor** | Optional and not standard: a gene counts as present in a donor only when it is detected in at least this share of the donor's cells, in at least this share of a group's donors. Off by default. |
-| **DESeq2 independent filtering**, **Cook's outlier filtering** | DESeq2's own filtering, both on by default as in DESeq2. Genes removed by either get a blank FDR and a tag in the results. |
+| **Leave out mitochondrial genes (MT-)** | Removes MT- genes before testing. In single-nucleus data, mitochondrial transcripts come from cytoplasmic carry-over or ambient RNA, so differences between conditions are technical. Off by default. |
+| **Leave out ribosomal protein genes (RPL/RPS)** | Removes cytosolic ribosomal protein genes before testing; mitochondrial ribosomal genes (MRPL/MRPS) are kept. These genes are transcribed in the nucleus, so exclude them only if you treat their changes as technical. Off by default. |
+| **Test a gene with at least ... counts in ... donors** | The gene filter, as one line -- see below. On a pooled dataset filtered within each study, a line under it gives each study's own requirement. |
+| **Extra gene filter** | Optional and not standard: a gene counts as present in a donor only when it is detected in at least this share of the donor's cells, in at least this share of a group's donors. Off by default. |
+| **DESeq2: Independent filtering**, **Cook's outlier filtering** | DESeq2's own filtering, both on by default as in DESeq2. Genes removed by either get a blank FDR and a tag in the results. |
 
 Excluded genes take no part in normalisation or the FDR correction, and
 the exclusion is recorded in provenance and on the Methods page. The
@@ -60,7 +59,7 @@ per-cell-type run uses the same settings.
 The shared atlas is an inner join: it holds only the genes every study
 carries (on the DCM project 21,828 of a study's 32,000-36,000, the rest
 being unnamed loci one deposit lacks). A mega-analysis on the atlas is
-therefore tested over that list. With **Shared atlas genes only**
+therefore tested over that list. With **Only genes in the shared atlas**
 ticked, each per-study run is corrected and reported over the same
 list, so the meta-analysis of the per-study results and the
 mega-analysis are comparable gene for gene. The DESeq2 fit still uses

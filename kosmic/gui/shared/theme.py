@@ -802,6 +802,16 @@ def get_stylesheet() -> str:
 
     /* === Section headers (uppercase sidebar labels) =============== */
 
+    /* A group's heading inside a settings panel or window: brighter and
+       bolder than the settings under it. */
+    QLabel[role="group_title"] {{
+        color: {c['fg_primary']};
+        font-size: 14px;
+        font-weight: 600;
+        padding-top: 2px;
+        background-color: transparent;
+    }}
+
     QLabel[role="section_header"] {{
         color: {c['fg_secondary']};
         font-family: "Segoe UI";
