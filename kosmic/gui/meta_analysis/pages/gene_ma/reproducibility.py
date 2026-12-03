@@ -1,6 +1,6 @@
-# Cross-Dataset Reproducibility tab.
+# Study agreement tab (cross-dataset reproducibility).
 #
-# Three sub-tabs: Pairwise Matrices / Per-Study Orphans / Per-Gene.
+# Three sub-tabs: Study by study / Each study's genes / Each gene.
 # Owns its own state cache; parent calls 'populate' on worker finish.
 from __future__ import annotations
 
@@ -21,10 +21,8 @@ from kosmic.gui.shared.widgets import (
 
 
 _DEFAULT_STATUS = (
-    "Cross-dataset reproducibility BEFORE any meta-analysis pooling. "
-    "Three complementary views in the sub-tabs below. All use the "
-    "testable denominator convention (genes not measured in a "
-    "comparison study don't count as failures).")
+    "How well the studies agree, before any pooling. A gene a study did "
+    "not measure does not count against it.")
 
 
 class ReproducibilityTab(QWidget):
@@ -58,11 +56,11 @@ class ReproducibilityTab(QWidget):
 
         self._inner_tabs = QTabWidget()
         self._inner_tabs.addTab(
-            self._build_matrix_subtab(), "Pairwise Matrices")
+            self._build_matrix_subtab(), "Study by study")
         self._inner_tabs.addTab(
-            self._build_orphan_subtab(), "Per-Study Orphans")
+            self._build_orphan_subtab(), "Each study's genes")
         self._inner_tabs.addTab(
-            self._build_per_gene_subtab(), "Per-Gene Reproducibility")
+            self._build_per_gene_subtab(), "Each gene")
         lay.addWidget(self._inner_tabs, stretch=1)
 
     # -- sub-tab builders ----------------------------------------------
@@ -75,12 +73,11 @@ class ReproducibilityTab(QWidget):
         m_lay = QVBoxLayout(widget)
         m_lay.setContentsMargins(2, 2, 2, 2)
         intro = SecondaryLabel(
-            "K x K pairwise agreement. Row i = significant genes from "
-            "study i; column j = study they're compared against. Each "
-            "cell = % of row i's DEGs that are also called in column j "
-            "with the same direction, restricted to genes measured in j "
-            "(testable denominator). Rows and columns do not have to "
-            "match -- agreement(i -> j) can differ from agreement(j -> i).")
+            "Each row is one study's significant genes; each column, a study "
+            "they are checked in. A cell is the % of the row study's genes "
+            "also found, in the same direction, in the column study, counting "
+            "only genes the column study measured. So a row and its column "
+            "can differ.")
         intro.setWordWrap(True)
         m_lay.addWidget(intro)
 
@@ -89,7 +86,7 @@ class ReproducibilityTab(QWidget):
         strict_wrap = QWidget()
         strict_lay = borderless(QVBoxLayout, strict_wrap)
         strict_lay.addWidget(SectionHeader(
-            "Strict mode -- 'significant' = FDR < 0.05 AND same direction"))
+            "Found = significant (FDR < 0.05), same direction"))
         self.matrix_table_strict = CopyableTableWidget()
         self.matrix_table_strict.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectItems)
@@ -100,8 +97,7 @@ class ReproducibilityTab(QWidget):
         dir_wrap = QWidget()
         dir_lay = borderless(QVBoxLayout, dir_wrap)
         dir_lay.addWidget(SectionHeader(
-            "Direction-only mode -- 'significant' = any non-zero "
-            "log2FC in the same direction (no p-value test)"))
+            "Found = changed in the same direction (no p-value)"))
         self.matrix_table_dir = CopyableTableWidget()
         self.matrix_table_dir.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectItems)
@@ -118,15 +114,11 @@ class ReproducibilityTab(QWidget):
         lay = QVBoxLayout(widget)
         lay.setContentsMargins(2, 2, 2, 2)
         intro = SecondaryLabel(
-            "One row per study. For each study's own DEG list, how "
-            "reproducible are those calls?\n"
-            "  * Orphans = called here, called nowhere else with the "
-            "same direction.\n"
-            "  * >= Half = also called in at least ceil(K/2) total "
-            "studies (consensus core).\n"
-            "Three modes shown side-by-side: (S) Strict / (L) Loose / "
-            "(D) Direction-only. Higher orphan % = lower reproducibility "
-            "for that study's DEGs.")
+            "One row per study: how many of its significant genes are found "
+            "again in the others, in the same direction. Orphans: found in "
+            "no other study. Half or more: found in at least half of all "
+            "the studies. Each is given three ways: (S) FDR < 0.05; "
+            "(L) p < 0.05; (D) same direction only.")
         intro.setWordWrap(True)
         lay.addWidget(intro)
         self.orphan_table = ResultsTable()
@@ -141,14 +133,11 @@ class ReproducibilityTab(QWidget):
         lay = QVBoxLayout(widget)
         lay.setContentsMargins(2, 2, 2, 2)
         intro = SecondaryLabel(
-            "One row per gene observed in any study. Shows how many "
-            "studies call the gene significant AND agree on the majority "
-            "direction, in each of the three modes: (S) Strict / (L) "
-            "Loose / (D) Direction-only. A gene called up in 4 studies "
-            "and down in 1 reports n_studies = 4, not 5 -- reproduced "
-            "genes have both significance and direction concordance "
-            "baked in. Sort by any 'n studies' column to find the most "
-            "widely-called genes.")
+            "One row per gene measured in any study: in how many studies it "
+            "is significant in its usual direction, given three ways: "
+            "(S) FDR < 0.05; (L) p < 0.05; (D) same direction only. A gene "
+            "up in 4 studies and down in 1 counts 4. Sort a column to find "
+            "the genes found most widely.")
         intro.setWordWrap(True)
         lay.addWidget(intro)
         self.repro_table = ResultsTable()

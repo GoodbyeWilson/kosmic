@@ -1,19 +1,19 @@
 # Meta-Analysis Validation step: how much should the pooled gene list be believed?
 #
-# Four questions, four tabs, deliberately under one heading because in
+# Three questions, three tabs, deliberately under one heading because in
 # practice they are asked together:
 #
-#   - Cross-Dataset Reproducibility: do the studies agree gene by gene?
-#     Needs only the loaded per-study DE, so it runs before any pooling.
-#   - LOO Validation: hold each study out, refit, does the call survive?
-#     Reuses the last pooling run's exact settings so the held-out test
-#     is apples-to-apples, and so needs a pooling run first.
-#   - Olink Panels: can these proteins be measured on a routine assay?
+#   - Study agreement: do the studies agree gene by gene? Needs only the
+#     loaded per-study DE, so it runs before any pooling.
+#   - Leave one study out: hold each study out, pool again, does the call
+#     survive? Reuses the last pooling run's exact settings so the
+#     held-out test is like for like, and so needs a pooling run first.
+#   - Olink panels: can these proteins be measured on a routine assay?
 #     A clinical-measurability flag, NOT evidence the protein changed.
-#   - GWAS Overlap: not built yet.
 #
-# The first two moved here from GeneMAPage, where they were two buttons
-# in a sidebar card and two tabs among nine.
+# One screen, as the DE pages: the tabs on the left; on the right a panel
+# of rows (the studies, the pooled result, what each check does), with
+# the two Run buttons at its foot, the next one due in blue.
 from __future__ import annotations
 
 from typing import Optional
@@ -28,9 +28,13 @@ from PyQt6.QtWidgets import (
 
 from kosmic import DEFAULT_FDR
 from kosmic.gui.shared import dialogs, run_worker
+from kosmic.gui.de_analysis.panel import section
+from kosmic.gui.shared import tokens as T
 from kosmic.gui.shared.widgets import (
-    Column, PrimaryButton, ResultsTable, SecondaryLabel, SectionHeader,
-    SidebarTabbedPage, StageAccordion, StageSummaryCard,
+    Column, PrimaryButton, ResultsTable, SecondaryLabel, SidebarTabbedPage,
+)
+from kosmic.gui.shared.widgets.step_bar import (
+    STAGE_PAGE_MARGINS, emphasise, settings_panel, stage_screen,
 )
 from kosmic.gui.meta_analysis.pages.gene_ma.workers import (
     ConsensusLOOWorker,
@@ -65,48 +69,67 @@ class ValidationPage(SidebarTabbedPage):
     # -- UI ------------------------------------------------------------
 
     def _setup_ui(self):
-        lay = self.sidebar_layout
-        lay.addWidget(SectionHeader("VALIDATION"))
-        self._accordion = StageAccordion(lay)
+        # No side panel of the page's own: the settings go in an outlined
+        # panel to the right of the results, as on the DE pages.
+        self.splitter.widget(0).hide()
+        self.content_layout.setContentsMargins(*STAGE_PAGE_MARGINS)
+        self.content_layout.removeWidget(self.tabs)
+        self._panel = QWidget()
+        panel_lay = QVBoxLayout(self._panel)
+        panel_lay.setContentsMargins(T.SPACE_SM, 0, T.SPACE_SM, 0)
+        panel_lay.setSpacing(0)
+        self._repro_done = False
+        self._loo_done = False
 
-        self._studies_card = StageSummaryCard("Studies", icon="dataset")
-        self._studies_card.set_read_only(True)
-        self._studies_card.set_summary(["No studies loaded yet", ""])
-        lay.addWidget(self._studies_card)
+        self._studies_value = QLabel("None loaded")
+        self._studies_value.setWordWrap(True)
+        self._pooled_value = QLabel("No pooling run yet")
+        self._pooled_value.setWordWrap(True)
+        self._methods_value = QLabel("—")
+        self._methods_value.setWordWrap(True)
+        panel_lay.addWidget(section(None, [("Studies", self._studies_value),
+                                           ("Pooled", self._pooled_value),
+                                           ("Methods", self._methods_value)]))
 
-        self._pooling_card = StageSummaryCard("Pooled result", icon="bar-chart-2")
-        self._pooling_card.set_read_only(True)
-        self._pooling_card.set_summary(["No pooling run yet", ""])
-        lay.addWidget(self._pooling_card)
+        self._repro_note = SecondaryLabel("")
+        self._repro_note.setWordWrap(True)
+        about_repro = SecondaryLabel(
+            "Do the studies agree gene by gene? Needs no pooling run: it "
+            "reads each study's own DE.")
+        about_repro.setWordWrap(True)
+        panel_lay.addWidget(section("Study agreement", None,
+                                    [about_repro, self._repro_note]))
 
-        lay.addStretch()
-        self._accordion.finalize()
+        self._loo_note = SecondaryLabel("")
+        self._loo_note.setWordWrap(True)
+        about_loo = SecondaryLabel(
+            "Pools again without each study in turn, with the last run's "
+            "methods and genes, and checks each call holds.")
+        about_loo.setWordWrap(True)
+        panel_lay.addWidget(section("Leave one study out", None,
+                                    [about_loo, self._loo_note]))
+        panel_lay.addStretch()
 
-        # Actions sit below the cards, always reachable.
-        self._repro_btn = PrimaryButton("Run Cross-Dataset Reproducibility")
+        # The panel's foot: both checks; the next one due is blue.
+        self._repro_btn = PrimaryButton("Run study agreement")
         self._repro_btn.setToolTip(
             "Gene-by-gene agreement between the loaded studies. Needs no "
             "pooling run -- it reads the per-study DE directly.")
         self._repro_btn.clicked.connect(self._run_repro_analysis)
-        lay.addWidget(self._repro_btn)
-
-        self._loo_btn = PrimaryButton("Run LOO Validation")
+        self._loo_btn = PrimaryButton("Run leave one out")
         self._loo_btn.setToolTip(
             "Hold each study out in turn, refit, and check the call "
             "survives. Reuses the last pooling run's methods and gene "
             "set, with analytical p-values.")
         self._loo_btn.clicked.connect(self._run_loo_validation)
-        lay.addWidget(self._loo_btn)
-
+        # The notes above, joined; kept for the tests but not shown.
         self._status_label = SecondaryLabel("")
-        self._status_label.setWordWrap(True)
-        lay.addWidget(self._status_label)
 
         # -- Tabs --
         from kosmic.gui.meta_analysis.pages.gene_ma.reproducibility import (
             ReproducibilityTab)
         self._repro_tab = ReproducibilityTab()
-        self.add_tab(self._repro_tab, "Cross-Dataset Reproducibility")
+        self.add_tab(self._repro_tab, "Study agreement")
 
         from kosmic.gui.meta_analysis.pages.gene_ma.loo import LOOTab
         self._loo_tab = LOOTab(
@@ -114,18 +137,15 @@ class ValidationPage(SidebarTabbedPage):
         )
         self._loo_tab.characterise_clicked.connect(
             self._show_replicator_characterisation)
-        self.add_tab(self._loo_tab, "LOO Validation")
+        self.add_tab(self._loo_tab, "Leave one study out")
 
         self._olink_tab = _OlinkTab()
-        self.add_tab(self._olink_tab, "Olink Panels")
+        self.add_tab(self._olink_tab, "Olink panels")
 
-        self._gwas_tab = _ComingSoonTab(
-            "GWAS Overlap",
-            "Does a GWAS hit for this trait sit near the gene?\n\n"
-            "The overlap calculation exists in 'dev/bench/gwas_overlap.py' "
-            "but has not been brought into the app yet, so there is "
-            "nothing to show here.")
-        self.add_tab(self._gwas_tab, "GWAS Overlap")
+        panel = settings_panel(self._panel, width=340)
+        panel.actions.add(self._repro_btn, primary=True)
+        panel.actions.add(self._loo_btn, primary=True)
+        self.content_layout.addWidget(stage_screen(self.tabs, panel), 1)
 
         self._sync_buttons()
 
@@ -146,14 +166,12 @@ class ValidationPage(SidebarTabbedPage):
 
     def set_studies(self, datasets):
         """Per-study DE, available as soon as studies are imported."""
+        from kosmic.gui.meta_analysis.pages.gene_ma_page import _short_study_names
         self._datasets = list(datasets or [])
         n = len(self._datasets)
-        names = ", ".join(d['name'] for d in self._datasets[:3])
-        if n > 3:
-            names += f", +{n - 3} more"
-        self._studies_card.set_summary(
-            [f"{n} stud{'y' if n == 1 else 'ies'} loaded", names or ""]
-            if n else ["No studies loaded yet", ""])
+        names = _short_study_names([str(d['name']) for d in self._datasets])
+        self._studies_value.setText(
+            f"{n}: " + ", ".join(names) if n else "None loaded")
         self._sync_buttons()
 
     def set_run_context(self, context):
@@ -162,10 +180,12 @@ class ValidationPage(SidebarTabbedPage):
         self._meta_df = self._run_context.get('meta_df')
         n_genes = 0 if self._meta_df is None else len(self._meta_df)
         methods = self._run_context.get('method_keys') or []
-        self._pooling_card.set_summary(
-            [f"{n_genes:,} genes pooled",
-             f"method: {'+'.join(methods)}" if methods else ""]
-            if n_genes else ["No pooling run yet", ""])
+        names = {'reml': 'REML', 'stouffer': 'Stouffer', 'vote_count': 'Vote count'}
+        self._pooled_value.setText(f"{n_genes:,} genes" if n_genes else "No pooling run yet")
+        self._methods_value.setText(", ".join(
+            names.get(k, 'SumRank' if str(k).startswith('sumrank') else str(k))
+            for k in methods) if n_genes else "—")
+        self._loo_done = False
         self._olink_tab.populate(self._meta_df)
         self._sync_buttons()
 
@@ -181,16 +201,26 @@ class ValidationPage(SidebarTabbedPage):
         n_folds = len(self._run_context.get('de_dfs') or [])
         self._loo_btn.setEnabled(has_run and n_folds >= 3)
 
-        notes = []
-        if n < 2:
-            notes.append("Reproducibility needs at least 2 studies.")
+        repro_why = "" if n >= 2 else "Needs at least 2 studies."
         if not has_run:
-            notes.append("LOO needs a pooling run first.")
+            loo_why = "Needs a pooling run first."
         elif n_folds < 3:
-            notes.append(
-                f"LOO needs at least 3 pooled studies; the last run "
-                f"used {n_folds}.")
-        self._status_label.setText("  ".join(notes))
+            loo_why = (f"Needs at least 3 pooled studies; the last run "
+                       f"used {n_folds}.")
+        else:
+            loo_why = ""
+        self._repro_note.setText(repro_why)
+        self._repro_note.setVisible(bool(repro_why))
+        self._loo_note.setText(loo_why)
+        self._loo_note.setVisible(bool(loo_why))
+        self._status_label.setText("  ".join(
+            t for t in (repro_why and "Study agreement " + repro_why[0].lower() + repro_why[1:],
+                        loo_why and "Leave one out " + loo_why[0].lower() + loo_why[1:]) if t))
+        # One blue button: the next check to run, of those that can.
+        repro_due = self._repro_btn.isEnabled() and not self._repro_done
+        emphasise(self._repro_btn, repro_due)
+        emphasise(self._loo_btn, not repro_due and self._loo_btn.isEnabled()
+                  and not self._loo_done)
 
 
     def _run_repro_analysis(self):
@@ -224,7 +254,8 @@ class ValidationPage(SidebarTabbedPage):
         self.log_message.emit(f"  repro: {msg}")
 
     def _on_repro_finished(self, result):
-        self._repro_btn.setEnabled(True)
+        self._repro_done = True
+        self._sync_buttons()
         K = result['n_studies']
         summary = result['summary']
         self._repro_tab.populate(result)
@@ -309,6 +340,8 @@ class ValidationPage(SidebarTabbedPage):
 
     def _on_loo_finished(self, result):
         self._loo_btn.setEnabled(True)
+        self._loo_done = True
+        self._sync_buttons()
         if self.progress_bar is not None:
             self.progress_bar.setRange(0, 0)
         self._loo_result = result
@@ -648,21 +681,3 @@ class _OlinkTab(QWidget):
                 f"{info['label']}: {info['n_on_panel']:,} "
                 f"({info['pct']:.1f}%)")
         self._body.setText("\n".join(lines))
-
-
-class _ComingSoonTab(QWidget):
-    """Placeholder for a validation route that is not built yet."""
-
-    def __init__(self, title: str, detail: str,
-                 parent: Optional[QWidget] = None):
-        super().__init__(parent)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(12, 12, 12, 12)
-        lay.setSpacing(8)
-        heading = QLabel(f"{title} — coming soon")
-        heading.setProperty("role", "stage_card_title")
-        lay.addWidget(heading)
-        body = SecondaryLabel(detail)
-        body.setWordWrap(True)
-        lay.addWidget(body)
-        lay.addStretch()

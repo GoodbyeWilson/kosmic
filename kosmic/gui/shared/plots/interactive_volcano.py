@@ -45,8 +45,8 @@ class InteractiveVolcano(InteractivePlot):
 
     gene_selected = pyqtSignal(str)
 
-    def __init__(self, parent=None):
-        super().__init__(parent)
+    def __init__(self, parent=None, unavailable_message=None):
+        super().__init__(parent, unavailable_message=unavailable_message)
         self.setMouseEnabled(x=True, y=True)
 
         # Data cache used by hover/click

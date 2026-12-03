@@ -212,11 +212,15 @@ def test_meta_gsea_saves_one_file_per_library(app, meta_df, tmp_path):
 
 # -- validation step ---------------------------------------------------
 
-def test_validation_has_all_four_routes(app):
+def test_validation_has_three_checks_and_a_panel(app):
+    """Three tabs, no empty 'coming soon' one; the studies, the pooled
+    result and the two Run buttons in the panel beside them."""
     p = ValidationPage()
     labels = [p.tabs.tabText(i) for i in range(p.tabs.count())]
-    assert labels == ["Cross-Dataset Reproducibility", "LOO Validation",
-                      "Olink Panels", "GWAS Overlap"]
+    assert labels == ["Study agreement", "Leave one study out", "Olink panels"]
+    assert p._panel.isAncestorOf(p._studies_value)
+    assert p._studies_value.text() == "None loaded"
+    assert p._pooled_value.text() == "No pooling run yet"
 
 
 def test_repro_needs_two_studies_loo_needs_a_run(app, meta_df):
@@ -229,6 +233,11 @@ def test_repro_needs_two_studies_loo_needs_a_run(app, meta_df):
     assert p._repro_btn.isEnabled()
     assert not p._loo_btn.isEnabled()
     assert "pooling run" in p._status_label.text()
+    # The reason is shown under the check, and the one due is blue.
+    assert p._loo_note.text() == "Needs a pooling run first."
+    assert p._repro_btn.objectName() == "primary_button"
+    assert p._loo_btn.objectName() == "secondary_button"
+    assert p._studies_value.text() == "2: S1, S2"
 
 
 def test_loo_guard_counts_pooled_studies_not_loaded_ones(app, meta_df):
@@ -629,37 +638,36 @@ def test_sumrank_top_percent_follows_the_spin_box(app):
     assert not any(k.startswith("sumrank") for k in page._get_method_keys())
 
 
-def test_the_studies_card_names_every_study(app, tmp_path):
-    """Five long study names clipped the card; it now shows the names
-    without their shared suffix, and Details lists them in full."""
+def test_the_panel_names_every_study(app, tmp_path):
+    """The Studies row names the studies without their shared suffix."""
     from kosmic.gui.meta_analysis.pages.gene_ma_page import GeneMAPage, _short_study_names
 
     assert _short_study_names(["Chaffin_Ventricular_Cardiomyocyte",
                                "Guo_Ventricular_Cardiomyocyte"]) == ["Chaffin", "Guo"]
     assert _short_study_names(["A_x", "B_y"]) == ["A_x", "B_y"]
     page = GeneMAPage()
+    assert page._studies_list_label.text() == "None loaded: choose them on Load Data."
     studies = _tiny_studies("Endo", n=6)
     page.set_datasets(studies, [d["name"] for d in studies], str(tmp_path))
-    assert page._studies_list_label.text().split("\n") == [d["name"] for d in studies]
-    assert page._dataset_card._edit_btn.text().startswith("Details")
+    short = _short_study_names([d["name"] for d in studies])
+    assert page._studies_list_label.text() == "6: " + ", ".join(short)
+    assert page._panel.isAncestorOf(page._studies_list_label)
 
 
-def test_the_settings_card_follows_min_studies_and_the_de_method(app, tmp_path):
-    """The card read 'a gene needs 3 of 5 studies' with Min studies at 5."""
+def test_min_studies_reads_of_the_studies_loaded(app, tmp_path):
+    """'Min studies' reads '3 of 5', and is capped at the studies loaded."""
     from kosmic.gui.meta_analysis.pages.gene_ma_page import GeneMAPage
 
     page = GeneMAPage()
     studies = _tiny_studies("Endo", n=5)
     page.set_datasets(studies, [d["name"] for d in studies], str(tmp_path))
-
-    def summary():
-        from kosmic.gui.shared.widgets.semantic import SecondaryLabel
-        return [w.text() for w in page._settings_card.findChildren(SecondaryLabel)
-                if w.isVisibleTo(page._settings_card) or not w.isHidden()]
-
-    page._min_studies_spin.setValue(5)
-    lines = " | ".join(summary())
-    assert "a gene needs 5 of 5 studies" in lines and "DE input: DESeq2" in lines
+    spin = page._min_studies_spin
+    assert spin.text() == "3 of 5"
+    spin.setValue(9)
+    assert spin.value() == 5
+    assert page._de_input_value.text() == "DESeq2"
+    # Several methods ticked: the panel says what that means.
+    assert "all of them" in page._methods_note.text()
 
 
 def test_the_studies_are_listed_before_a_cell_type_is_chosen(app, per_cell_type_project):
