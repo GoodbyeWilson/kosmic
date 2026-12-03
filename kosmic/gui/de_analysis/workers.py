@@ -15,9 +15,7 @@
 #                            Meta-Analysis workspace will find them
 
 from pathlib import Path
-import numpy as np
 
-from kosmic.gui.shared.theme import get_font_sizes
 from kosmic.gui.shared.widgets import BaseWorker
 from kosmic.paths import de_run_dir
 from kosmic import DEFAULT_FDR
@@ -540,10 +538,9 @@ class CellTypeBatchWorker(BaseWorker):
 
 
 class PathwayDataWorker(BaseWorker):
-    """
-    Compute pseudobulk expression and pathway score for one pathway.
-
-    Used by PathwayDEPage for pathway detail plots.
+    """Per-donor score of one pathway, for the Pathway scores plot, when
+    the pathway run did not keep it (a run loaded from disk without its
+    per-donor scores). Only the score: nothing the plot does not draw.
 
     Emits 'finished_ok' with a dict of results, or 'None' if nothing
     could be computed.
@@ -551,8 +548,7 @@ class PathwayDataWorker(BaseWorker):
 
     def __init__(self, adata, genes, sample_col, condition_col,
                  disease_label, control_label, pathway_name,
-                 method='deseq2', counts_layer=None,
-                 precomputed_scores=None, allowed_genes=None, parent=None):
+                 method='deseq2', counts_layer=None, cache_key=None, parent=None):
         super().__init__(parent)
         self._adata = adata
         self._genes = genes
@@ -563,145 +559,31 @@ class PathwayDataWorker(BaseWorker):
         self._pathway_name = pathway_name
         self._method = method
         self._counts_layer = counts_layer
-        # (scores, sample_df) already computed by the pathway run; when set,
-        # the per-donor score is reused rather than recomputed.
-        self._precomputed_scores = precomputed_scores
-        # DE-tested gene set; the per-gene heatmap restricts to it so it matches
-        # the gene DE table (and the exported heatmap).
-        self._allowed_genes = allowed_genes
+        self._cache_key = cache_key or pathway_name
 
     def _run(self):
         try:
-            from kosmic.de.de_analysis import create_pseudobulk
-            from scipy import sparse
-
-            adata = self._adata
-            genes = self._genes
-
-            pb_matrix, sample_df, genes_used = create_pseudobulk(
-                adata, genes, self._sample_col, self._condition_col,
-                aggregate='mean', counts_layer=self._counts_layer,
-            )
-            if len(genes_used) == 0 or pb_matrix.size == 0:
-                return None
-
-            # Per-donor score: reuse the one the pathway run already computed;
-            # only recompute when it wasn't retained (e.g. results loaded from
-            # disk), which is when the expensive full-genome pseudobulk is
-            # rebuilt.
-            if self._precomputed_scores is not None:
-                pathway_scores, score_sdf = self._precomputed_scores
-            else:
-                from kosmic.de.pathway_scoring import per_donor_pathway_score
-                pathway_scores, score_sdf = per_donor_pathway_score(
-                    adata, self._pathway_name, genes,
-                    self._sample_col, self._condition_col, self._method,
-                    counts_layer=self._counts_layer)
-            if pathway_scores.size == 0:
-                # Too few of its genes measured to be scored: no score is drawn
-                # (no other score is put in its place).
-                pathway_scores = None
-                disease_mask = control_mask = None
-            else:
-                disease_mask = (score_sdf['condition'] == self._disease_label).values
-                control_mask = (score_sdf['condition'] == self._control_label).values
-
-            # Per-gene summary uses pb_matrix (mean expression) with its own
-            # condition masks aligned to pb_matrix rows.
-            gene_dmask = (sample_df['condition'] == self._disease_label).values
-            gene_cmask = (sample_df['condition'] == self._control_label).values
-            gene_summary = []
-            for i, gene in enumerate(genes_used):
-                d_vals = pb_matrix[gene_dmask, i]
-                c_vals = pb_matrix[gene_cmask, i]
-                d_mean = d_vals.mean() if len(d_vals) else 0
-                c_mean = c_vals.mean() if len(c_vals) else 0
-                d_sem = d_vals.std(ddof=1) / np.sqrt(len(d_vals)) if len(d_vals) > 1 else 0
-                c_sem = c_vals.std(ddof=1) / np.sqrt(len(c_vals)) if len(c_vals) > 1 else 0
-
-                pct = 0.0
-                if gene in adata.var_names:
-                    idx = list(adata.var_names).index(gene)
-                    col = adata.X[:, idx]
-                    if sparse.issparse(col):
-                        col = col.toarray().flatten()
-                    pct = (col > 0).mean() * 100
-
-                gene_summary.append({
-                    'gene': gene,
-                    'disease_mean': d_mean, 'control_mean': c_mean,
-                    'disease_sem': d_sem, 'control_sem': c_sem,
-                    'disease_samples': d_vals.tolist(),
-                    'control_samples': c_vals.tolist(),
-                    'log2fc': np.log2((d_mean + 0.01) / (c_mean + 0.01)),
-                    'pct_expressing': pct,
-                })
-
-            # Heatmap
-            heatmap_bytes = self._render_heatmap(adata, genes_used)
-
+            from kosmic.de.pathway_scoring import per_donor_pathway_score
+            scores, sample_df = per_donor_pathway_score(
+                self._adata, self._pathway_name, self._genes,
+                self._sample_col, self._condition_col, self._method,
+                counts_layer=self._counts_layer)
+            ok = scores.size > 0
+            # Too few of its genes measured to be scored: no score is drawn
+            # (no other score is put in its place).
             return {
                 'pathway_name': self._pathway_name,
-                'method': self._method,
-                'genes_used': genes_used,
-                'pb_matrix': pb_matrix,
-                'sample_df': sample_df,
-                'pathway_scores': pathway_scores,
-                'gene_summary': gene_summary,
-                'heatmap_bytes': heatmap_bytes,
+                'cache_key': self._cache_key,
+                'pathway_scores': scores if ok else None,
+                'disease_mask': (sample_df['condition'] == self._disease_label).values if ok else None,
+                'control_mask': (sample_df['condition'] == self._control_label).values if ok else None,
                 'disease_label': self._disease_label,
                 'control_label': self._control_label,
-                'disease_mask': disease_mask,
-                'control_mask': control_mask,
             }
         except Exception:
             import traceback
             traceback.print_exc()
             return None
-
-    def _render_heatmap(self, adata, genes_used):
-        """Render heatmap using create_gene_heatmap."""
-        from kosmic.visualisation.de.gene_heatmap import prepare_heatmap_data, create_gene_heatmap
-        from kosmic.gui.shared.theme import get_color
-        import io
-
-        pw_sets = {self._pathway_name: genes_used}
-
-        try:
-            sample_df, available = prepare_heatmap_data(
-                adata, pw_sets,
-                self._sample_col, self._condition_col,
-                allowed_genes=self._allowed_genes,
-            )
-        except Exception:
-            return None
-
-        pw_genes = available.get(self._pathway_name)
-        if not pw_genes or sample_df is None or sample_df.empty:
-            return None
-
-        theme_colors = {
-            'bg_primary': get_color('bg_primary'),
-            'fg_primary': get_color('fg_primary'),
-            'fg_secondary': get_color('fg_secondary'),
-        }
-
-        fig = create_gene_heatmap(
-            sample_df, pw_genes, self._pathway_name,
-            self._control_label, self._disease_label,
-            theme_colors=theme_colors,
-            font_sizes=get_font_sizes(),
-        )
-        if fig is None:
-            return None
-
-        import matplotlib.pyplot as plt
-        buf = io.BytesIO()
-        fig.savefig(buf, format='png', dpi=130, bbox_inches='tight',
-                    facecolor=fig.get_facecolor())
-        plt.close(fig)
-        buf.seek(0)
-        return buf.getvalue()
 
 
 class SpilloverWorker(BaseWorker):

@@ -88,3 +88,40 @@ def left_aligned(widget) -> QWidget:
     lay.addWidget(widget)
     lay.addStretch()
     return row
+
+
+def elided_button(text: str = ""):
+    """A button as wide as its place in the panel, whatever its text: a
+    long name (a gene-set library, say) is shortened with '...' rather
+    than widening the panel, and shown whole on hover. text() gives the
+    whole text."""
+    from PyQt6.QtWidgets import QPushButton, QSizePolicy
+
+    class _Elided(QPushButton):
+        def __init__(self, full):
+            super().__init__()
+            self._full = ""
+            # Its width comes from the panel, not from its text.
+            self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+            self.setMinimumWidth(60)
+            self.setText(full)
+
+        def setText(self, full):            # noqa: N802 (Qt's name)
+            self._full = full or ""
+            self.setToolTip(self._full)
+            self._elide()
+
+        def text(self):
+            return self._full
+
+        def resizeEvent(self, event):       # noqa: N802 (Qt's name)
+            super().resizeEvent(event)
+            self._elide()
+
+        def _elide(self):
+            room = max(self.width() - 24, 20)
+            shown = self.fontMetrics().elidedText(
+                self._full, Qt.TextElideMode.ElideRight, room)
+            QPushButton.setText(self, shown)
+
+    return _Elided(text)

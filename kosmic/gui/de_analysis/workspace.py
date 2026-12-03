@@ -134,6 +134,7 @@ class DEWorkspace(QWidget):
         self.sample_df = None
         self.pathway_de_results = None  # Meta-analysis compatible (same format as gene DE)
         self.parent_stats_df = None
+        self.parent_score_data = None
         self.fgsea_results = None  # preranked GSEA of the a-priori panel (Pathway DE page)
         self.gsea_library_results = None  # preranked GSEA of a library (Enrichment page)
         self.gsea_library_name = None  # display name of that library (for figure titles)
@@ -289,6 +290,7 @@ class DEWorkspace(QWidget):
     def _clear_downstream(self) -> None:
         self.pathway_de_results = None
         self.parent_stats_df = None
+        self.parent_score_data = None
         self.pathway_score_data = None
         self.fgsea_results = None
         self.gsea_library_results = None
@@ -555,6 +557,7 @@ class DEWorkspace(QWidget):
             self.sample_df = None
             self.pathway_de_results = None
             self.parent_stats_df = None
+            self.parent_score_data = None
             self.fgsea_results = None
             self.gsea_library_results = None
             self.gsea_library_name = None

@@ -27,7 +27,9 @@ from kosmic.gui.de_analysis.workers import PathwayScoringWorker
 from kosmic.gui.shared import dialogs, run_worker
 from kosmic.gui.shared.plots import InteractivePlot
 from kosmic.gui.shared.theme import NoScrollComboBox, NoScrollDoubleSpinBox, get_color
-from kosmic.gui.de_analysis.panel import left_aligned, link_button, section, with_unit
+from kosmic.gui.de_analysis.panel import (
+    elided_button, left_aligned, link_button, section, with_unit,
+)
 from kosmic.gui.shared import tokens as T
 from kosmic.gui.shared.widgets import (
     Column, PrimaryButton, ResultsTableView, SecondaryLabel, SidebarTabbedPage,
@@ -72,10 +74,7 @@ class PathwayDEPage(SidebarTabbedPage):
         panel_lay.setSpacing(0)
 
         # -- Gene sets: the same choice as on Gene DE ------------------------
-        self._sets_btn = QPushButton("None chosen")
-        self._sets_btn.setToolTip(
-            "The pathways to score. The same choice as on Gene DE: changing\n"
-            "them here changes them there.")
+        self._sets_btn = elided_button("Choose...")
         self._sets_btn.clicked.connect(self._choose_gene_sets)
         self._sets_note = SecondaryLabel("")
         self._sets_note.setWordWrap(True)
@@ -155,8 +154,10 @@ class PathwayDEPage(SidebarTabbedPage):
         self.run_pathway_btn = PrimaryButton("Run Pathway Analysis")
         self.run_pathway_btn.setEnabled(False)
         self.run_pathway_btn.clicked.connect(self._on_run_pathway_clicked)
+        # The last message, kept for the sidebar and the tests but not shown:
+        # progress is in the progress bar and the Output log, so nothing
+        # appears or changes under Run while it runs.
         self.status_label = SecondaryLabel("Run Gene DE first, then Run Pathway Analysis.")
-        self.status_label.setWordWrap(True)
 
         # -- The results' tab row: the run bar, then the pathway picker -------
         self.plot_tabs = self.tabs
@@ -230,7 +231,6 @@ class PathwayDEPage(SidebarTabbedPage):
         panel.actions.add(self.spill_btn, primary=False)
         panel.actions.add(self.export_btn, primary=False)
         panel.actions.add(self.run_pathway_btn, primary=True)
-        panel.actions.add(self.status_label, primary=True)
         visual = QWidget()
         visual_lay = QVBoxLayout(visual)
         visual_lay.setContentsMargins(0, 0, 0, 0)
@@ -341,7 +341,6 @@ class PathwayDEPage(SidebarTabbedPage):
         if gs:
             label = self.ws.geneset_label or f"{len(gs)} pathways"
             self._sets_btn.setText(label)
-            self._sets_btn.setToolTip(label)
             self._sets_note.setText(f"{len(gs):,} pathways to score.")
             self._sets_note.setVisible(self.ws.pathway_de_results is None)
         else:
@@ -356,8 +355,14 @@ class PathwayDEPage(SidebarTabbedPage):
             n_sig = 0
             if 'pvals_adj' in res.columns:
                 n_sig = int((pd.to_numeric(res['pvals_adj'], errors='coerce') < 0.05).sum())
-            total = len(gs) if gs else len(res)
-            self._scored_value.setText(f"{len(res):,} of {total:,} pathways")
+            # From the run's own record of what it tried, not the gene sets
+            # chosen now (a saved run may have scored other sets).
+            report = getattr(self.ws, 'pathway_coverage_report', None)
+            if report is not None and len(report) and 'status' in report.columns:
+                n_scored = int((report['status'] == 'scored').sum())
+                self._scored_value.setText(f"{n_scored:,} of {len(report):,} pathways")
+            else:
+                self._scored_value.setText(f"{len(res):,} pathways")
             self._sig_value.setText(f"{n_sig:,} pathway{'s' if n_sig != 1 else ''}")
         ready = self.ws.current_adata is not None and bool(gs)
         self.run_pathway_btn.setEnabled(ready)
@@ -370,14 +375,19 @@ class PathwayDEPage(SidebarTabbedPage):
                                      else "Run Pathway Analysis")
         self.export_btn.setEnabled(has)
         metrics = self._spill_metric_columns()
-        can_check = has and bool(metrics)
+        can_check = has and bool(metrics) and bool(gs)
+        if can_check:
+            why = ("How much of the picked pathway's disease effect is explained by\n"
+                   "ambient RNA from other cell types.")
+        elif not has:
+            why = "Run the pathway analysis first."
+        elif not metrics:
+            why = ("No contamination measure in this data: score a contamination\n"
+                   "panel in the QC step, or run Decontaminate.")
+        else:
+            why = "Choose the gene sets: the check needs each pathway's genes."
         self.spill_btn.setEnabled(can_check)
-        self.spill_btn.setToolTip(
-            "How much of the picked pathway's disease effect is explained by\n"
-            "ambient RNA from other cell types." if can_check else
-            ("Run the pathway analysis first." if not has else
-             "No contamination measure in this data: score a contamination\n"
-             "panel in the QC step, or run Decontaminate."))
+        self.spill_btn.setToolTip(why)
 
     # ------------------------------------------------------------------
     # Activation and the run chosen
@@ -411,9 +421,14 @@ class PathwayDEPage(SidebarTabbedPage):
             self.ws.pathway_de_results = pd.read_csv(csv_path)
             from kosmic.de.pathway_scoring import PER_DONOR_SCORES_FILE, load_per_donor_scores
             self.ws.pathway_score_data = load_per_donor_scores(folder / PER_DONOR_SCORES_FILE)
+            coverage = folder / "pathway_coverage.csv"
+            self._populate_coverage_table(
+                pd.read_csv(coverage) if coverage.exists() else None)
             parent = folder / "parent_pathway_de_results.csv"
             if parent.exists():
                 self.ws.parent_stats_df = pd.read_csv(parent)
+                self.ws.parent_score_data = load_per_donor_scores(
+                    folder / f"parent_{PER_DONOR_SCORES_FILE}")
             self._pw_cache = {}
             self.export_btn.setEnabled(True)
             self.ws.log_message.emit(f"Loaded previous pathway DE results from {csv_path.name}")
@@ -428,6 +443,8 @@ class PathwayDEPage(SidebarTabbedPage):
         self.ws.pathway_de_results = None
         self.ws.pathway_score_data = None
         self.ws.parent_stats_df = None
+        self.ws.parent_score_data = None
+        self._populate_coverage_table(None)
         self.export_btn.setEnabled(False)
         self._fgsea_details = {}
         for plot in (self._score_plot, self._fgsea_nes_plot, self._fgsea_plot):
@@ -469,11 +486,13 @@ class PathwayDEPage(SidebarTabbedPage):
         current = self.pathway_combo.currentData()
         self.pathway_combo.blockSignals(True)
         self.pathway_combo.clear()
-        names = list((self.ws.pathway_gene_sets or {}).keys())
         res = self.ws.pathway_de_results
         rows = {}
         if res is not None and 'names' in res.columns:
             rows = {str(r['names']): r for _, r in res.iterrows()}
+        # The chosen gene sets; with none chosen (a saved run opened in a new
+        # session), the pathways the run scored.
+        names = list((self.ws.pathway_gene_sets or {}).keys()) or list(rows)
         order = sorted(names, key=lambda n: (rows[n]['pvals_adj'] if n in rows
                                              and np.isfinite(rows[n]['pvals_adj'])
                                              else np.inf, n.lower()))
@@ -523,24 +542,43 @@ class PathwayDEPage(SidebarTabbedPage):
             return
         self._show_score_stats(name, is_category)
         self._draw_fgsea_enrichment(name)
-        if self.ws.current_adata is None or not genes:
+        if self.ws.current_adata is None:
             return
-        if name in self._pw_cache:
-            self._show_pathway_plots(self._pw_cache[name])
+        key = _CATEGORY + name if is_category else name
+        if key in self._pw_cache:
+            self._show_pathway_plots(self._pw_cache[key])
             return
-        from kosmic.de.de_analysis import tested_gene_set
+        # The run saved every pathway's per-donor score: draw from it, at
+        # once. Only scores the run did not keep (a run loaded from disk
+        # without them) are computed, off the main thread.
+        stored = self._stored_pathway_score(name, is_category)
+        if stored is not None:
+            self._on_pw_plot_ready(self._plot_data(name, key, *stored))
+            return
         from kosmic.gui.de_analysis.workers import PathwayDataWorker
         cells = self.ws.run_adata()
-        if cells is None:
+        if cells is None or not genes:
             return
+        self._score_plot.clear_plot_items()
+        self._score_plot.show_unavailable_message(f"Scoring {name}...")
         self._pw_plot_worker = PathwayDataWorker(
             cells, genes, self.ws.sample_col, self.ws.condition_col,
             self.ws.disease_label, self.ws.control_label, name,
-            method=SCORING_METHOD,
-            precomputed_scores=None if is_category else self._stored_pathway_score(name),
-            allowed_genes=tested_gene_set(getattr(self.ws, 'de_results', None)),
-        )
+            method=SCORING_METHOD, cache_key=key)
         run_worker(self._pw_plot_worker, on_finished=self._on_pw_plot_ready)
+
+    def _plot_data(self, name, key, scores, sample_df):
+        """What the score plot draws, from a pathway's per-donor scores."""
+        scores = np.asarray(scores, dtype=float)
+        ok = scores.size > 0
+        return {
+            'pathway_name': name, 'cache_key': key,
+            'pathway_scores': scores if ok else None,
+            'disease_mask': (sample_df['condition'] == self.ws.disease_label).values if ok else None,
+            'control_mask': (sample_df['condition'] == self.ws.control_label).values if ok else None,
+            'disease_label': self.ws.disease_label,
+            'control_label': self.ws.control_label,
+        }
 
     def _show_score_stats(self, name, is_category):
         row = self._result_row(name, is_category)
@@ -560,9 +598,11 @@ class PathwayDEPage(SidebarTabbedPage):
             parts.append(f"{int(n_d)} disease, {int(n_c)} control donors")
         self.score_stats_label.setText("; ".join(parts) + " (Welch's t-test).")
 
-    def _stored_pathway_score(self, pathway_name):
-        """Per-donor (scores, sample_df) for a pathway from the last run, or None."""
-        data = getattr(self.ws, 'pathway_score_data', None)
+    def _stored_pathway_score(self, pathway_name, is_category=False):
+        """Per-donor (scores, sample_df) for a pathway, or a parent category,
+        from the last run, or None."""
+        data = getattr(self.ws, 'parent_score_data' if is_category
+                       else 'pathway_score_data', None)
         if not data or pathway_name not in data['names']:
             return None
         col = data['names'].index(pathway_name)
@@ -571,8 +611,10 @@ class PathwayDEPage(SidebarTabbedPage):
     def _on_pw_plot_ready(self, results):
         if results is None:
             return
-        self._pw_cache[results['pathway_name']] = results
-        if results['pathway_name'] == self._picked()[0]:
+        key = results.get('cache_key', results['pathway_name'])
+        self._pw_cache[key] = results
+        name, _genes, is_category = self._picked()
+        if key == (_CATEGORY + name if is_category else name):
             self._show_pathway_plots(results)
 
     def _show_pathway_plots(self, results):
@@ -760,9 +802,11 @@ class PathwayDEPage(SidebarTabbedPage):
                    on_progress=self._on_progress)
 
     def _on_parent_scoring_finished(self, payload):
-        stats_df, _scores, _coverage, message = payload
+        stats_df, scores, _coverage, message = payload
         self.ws.log_message.emit(message)
         self.ws.parent_stats_df = stats_df
+        # Kept, so picking a category draws at once.
+        self.ws.parent_score_data = scores
         self._finalize_analysis()
 
     def _on_parent_scoring_failed(self, message: str):

@@ -50,7 +50,8 @@ from kosmic.gui.shared import dialogs, run_worker
 from kosmic.gui.shared import tokens as T
 from kosmic.gui.shared.widgets.semantic import StatusLabel
 from kosmic.gui.de_analysis.panel import (
-    form_rows as _form_rows, group_title as _group_title, with_unit as _with_unit,
+    elided_button as _elided_button, form_rows as _form_rows,
+    group_title as _group_title, with_unit as _with_unit,
 )
 
 
@@ -319,7 +320,7 @@ class GeneDEPage(SidebarTabbedPage):
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.setSpacing(T.SPACE_SM)
 
-        self._choose_sets_btn = QPushButton("All genes")
+        self._choose_sets_btn = _elided_button("All genes")
         self._choose_sets_btn.setToolTip(
             "Optional. With gene sets chosen, the FDR is corrected over their\n"
             "genes only (the fit stays genome-wide), the results show those\n"
@@ -704,8 +705,10 @@ class GeneDEPage(SidebarTabbedPage):
         self._transcriptome_btn.clicked.connect(self._on_transcriptome_btn)
         self._transcriptome_btn.setEnabled(False)
 
+        # The last message, kept for the tests but not shown: progress is in
+        # the progress bar and the Output log, so nothing appears or changes
+        # under Run while it runs.
         self.status_label = SecondaryLabel("")
-        self.status_label.setWordWrap(True)
 
 
         # The significance rule: recorded with each run (ADR-015), so it
@@ -1098,7 +1101,6 @@ class GeneDEPage(SidebarTabbedPage):
         panel = settings_panel(self._panel, width=340)
         panel.actions.add(self._transcriptome_btn, primary=False)
         panel.actions.add(self.run_btn, primary=True)
-        panel.actions.add(self.status_label, primary=True)
         self.content_layout.addWidget(stage_screen(results_tabs, panel), 1)
 
     def _on_results_tab_changed(self, index):
@@ -2023,7 +2025,6 @@ class GeneDEPage(SidebarTabbedPage):
             n_genes = len({g for genes in gs.values() for g in genes})
             label = self.ws.geneset_label or f"{len(gs)} pathways"
             self._choose_sets_btn.setText(label)
-            self._choose_sets_btn.setToolTip(label)
             self._sets_status.setText(f"FDR corrected over their {n_genes:,} genes.")
         else:
             self._choose_sets_btn.setText("All genes")
