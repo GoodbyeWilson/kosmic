@@ -55,6 +55,7 @@ def _capture(monkeypatch):
         def __init__(self, rank_df, lib_id, *a, **k):
             seen['rank'] = rank_df.set_index('names')['logfoldchanges'].to_dict()
             seen['library'] = lib_id
+            seen['gene_sets'] = k.get('gene_sets')
     monkeypatch.setattr(workers, 'LibraryGseaWorker', FakeWorker)
     monkeypatch.setattr(ep, 'run_worker', lambda *a, **k: None)
     return seen
@@ -76,6 +77,49 @@ def test_gsea_ranks_by_the_test_statistic(app, monkeypatch):
     params = page._enrichment_params()
     assert params['method'] == 'gsea' and params['rank_by'] == 'statistic'
     assert (params['gsea_min_size'], params['gsea_max_size']) == (15, 500)
+
+
+def test_the_chosen_gene_sets_are_a_library_of_their_own(app, monkeypatch, tmp_path):
+    """GSEA of the gene sets chosen on Gene DE runs here, as the first
+    library, through the same test; its results keep their own file (the
+    one Figure Export reads), so a library run does not replace them."""
+    from kosmic.de.fgsea import FGSEA_RESULTS_FILE, GSEA_LIBRARY_RESULTS_FILE
+    from kosmic.gui.de_analysis.pages.enrichment_page import CHOSEN, EnrichmentPage
+    seen = _capture(monkeypatch)
+    ws = _Ws(DE)
+    page = EnrichmentPage(ws)
+    assert page._library_combo.findData(CHOSEN) == -1      # none chosen: not offered
+    ws.pathway_gene_sets = {'P1': ['A', 'B'], 'P2': ['C']}
+    ws.geneset_label = 'Metabolic'
+    page._populate_libraries()
+    assert page._library_combo.itemText(0) == 'Your gene sets: Metabolic'
+    page._library_combo.setCurrentIndex(0)
+    page._run_gsea()
+    assert seen['gene_sets'] == {'P1': ['A', 'B'], 'P2': ['C']}
+    ws.run_folder = lambda: tmp_path
+    page._results_folder = lambda: tmp_path
+    assert page._gsea_results_path().name == FGSEA_RESULTS_FILE
+    page._gsea_library_id = 'MSigDB_Hallmark_2026.2_Hs'
+    assert page._gsea_results_path().name == GSEA_LIBRARY_RESULTS_FILE
+
+
+def test_results_follow_the_library_chosen(app):
+    """A library's results are shown under its own name only: choosing
+    another clears them, choosing it again shows them again."""
+    page = _de_page(DE)
+    res = pd.DataFrame({'names': ['HALLMARK_X', 'HALLMARK_Y'], 'nes': [2.1, -1.5],
+                        'es': [0.6, -0.4], 'pvals': [0.001, 0.2],
+                        'pvals_adj': [0.002, 0.3], 'leading_edge': ['A;B', 'C']})
+    page._running_choice = page._library_combo.currentData()
+    page._show_gsea_results(res, save=False)
+    assert page._table.rowCount() == 2
+    assert not page._results_section.isHidden()
+    assert page._tested_value.text() == '2 gene sets'
+    assert page._sig_value.text() == '1 gene set'
+    page._library_combo.setCurrentIndex(page._library_combo.currentIndex() + 1)
+    assert page._table.rowCount() == 0 and page._results_section.isHidden()
+    page._library_combo.setCurrentIndex(page._library_combo.currentIndex() - 1)
+    assert page._table.rowCount() == 2
 
 
 def test_a_result_without_the_statistic_is_not_ranked_by_something_else(app, monkeypatch):

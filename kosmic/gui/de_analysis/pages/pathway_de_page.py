@@ -7,10 +7,11 @@
 # One score per donor for each chosen pathway (DESeq2-normalised log2
 # expression averaged over the pathway's genes), compared between disease
 # and control donors with Welch's t-test. One screen, as Gene DE: the
-# results on the left (the picked pathway's per-donor scores, and GSEA of
-# the chosen pathways), with the run bar and the pathway picker in the tab
-# row; the settings on the right as label-and-value rows, with Run at the
-# foot. Genes measured and the ambient-RNA check open in their own windows.
+# picked pathway's per-donor scores on the left, under the pathway picker,
+# with the run bar in the tab row; the settings on the right as
+# label-and-value rows, with Run at the foot. Genes measured and the
+# ambient-RNA check open in their own windows. GSEA of the chosen
+# pathways is on the Enrichment page (library: Your gene sets).
 
 from pathlib import Path
 
@@ -53,7 +54,6 @@ class PathwayDEPage(SidebarTabbedPage):
         self.scoring_worker = None
         self.parent_scoring_worker = None
         self._pw_cache = {}
-        self._fgsea_details = {}
         self._setup_ui()
         # The run bar's choice (ADR-016).
         self.ws.run_changed.connect(self._on_run_changed)
@@ -176,7 +176,7 @@ class PathwayDEPage(SidebarTabbedPage):
         self.pathway_combo = NoScrollComboBox()
         self.pathway_combo.setMinimumWidth(420)
         self.pathway_combo.setToolTip(
-            "The pathway the per-donor scores, the GSEA curve and the ambient "
+            "The pathway the per-donor scores and the ambient "
             "RNA check show. Each entry gives the pathway's direction and FDR.")
         self.pathway_combo.currentIndexChanged.connect(self._on_pathway_picked)
         picker_lay.addWidget(self.pathway_combo, 1)
@@ -196,31 +196,6 @@ class PathwayDEPage(SidebarTabbedPage):
         )
         score_layout.addWidget(self._score_plot, 1)
         self.plot_tabs.addTab(score_tab, "Pathway scores")
-
-        # -- Tab: GSEA of the chosen pathways ---------------------------------
-        fgsea_tab = QWidget()
-        fgsea_layout = QVBoxLayout(fgsea_tab)
-        fgsea_controls = QHBoxLayout()
-        self.fgsea_run_btn = QPushButton("Run GSEA")
-        self.fgsea_run_btn.clicked.connect(self._on_run_fgsea)
-        fgsea_controls.addWidget(self.fgsea_run_btn)
-        self.fgsea_status_label = SecondaryLabel(
-            "Preranked GSEA of the chosen pathways: every tested gene ranked by "
-            "its DESeq2 Wald statistic; a pathway is tested when 15-500 of its "
-            "genes are in the ranking. It asks whether a pathway's genes stand "
-            "out from the rest of the transcriptome.")
-        self.fgsea_status_label.setWordWrap(True)
-        fgsea_controls.addWidget(self.fgsea_status_label, 1)
-        fgsea_layout.addLayout(fgsea_controls)
-        self._fgsea_nes_plot = InteractivePlot(
-            title='Pathway NES', left_label='',
-            unavailable_message='Run GSEA to see the pathways\' NES.')
-        fgsea_layout.addWidget(self._fgsea_nes_plot, 2)
-        self._fgsea_plot = InteractivePlot(
-            title='GSEA enrichment', left_label='Running enrichment score',
-            unavailable_message='Run GSEA; the picked pathway\'s curve is shown here.')
-        fgsea_layout.addWidget(self._fgsea_plot, 1)
-        self.plot_tabs.addTab(fgsea_tab, "GSEA of these pathways")
 
         self._build_coverage_dialog()
         self._build_spill_dialog()
@@ -395,7 +370,6 @@ class PathwayDEPage(SidebarTabbedPage):
 
     def on_activated(self):
         """Called when page becomes visible."""
-        self._fgsea_ready_state()
         self._refresh_count_source()
         if self.ws.pathway_de_results is None:
             self._try_load_previous_results()
@@ -446,8 +420,7 @@ class PathwayDEPage(SidebarTabbedPage):
         self.ws.parent_score_data = None
         self._populate_coverage_table(None)
         self.export_btn.setEnabled(False)
-        self._fgsea_details = {}
-        for plot in (self._score_plot, self._fgsea_nes_plot, self._fgsea_plot):
+        for plot in (self._score_plot,):
             plot.clear_plot_items()
             plot.show_unavailable_message()
         self.score_stats_label.setText("")
@@ -457,8 +430,7 @@ class PathwayDEPage(SidebarTabbedPage):
             from kosmic.de.fgsea import FGSEA_RESULTS_FILE, load_fgsea_results
             res = load_fgsea_results(folder / FGSEA_RESULTS_FILE)
             if res is not None:
-                self.ws.fgsea_results = res
-                self._draw_fgsea_nes(res)
+                self.ws.fgsea_results = res     # for Figure Export
         if self.ws.pathway_de_results is None:
             self.status_label.setText(
                 f"No saved pathway results for {self.ws.run_label() or 'this run'}. "
@@ -541,7 +513,6 @@ class PathwayDEPage(SidebarTabbedPage):
         if not name:
             return
         self._show_score_stats(name, is_category)
-        self._draw_fgsea_enrichment(name)
         if self.ws.current_adata is None:
             return
         key = _CATEGORY + name if is_category else name
@@ -1000,144 +971,6 @@ class PathwayDEPage(SidebarTabbedPage):
         self._spill_plot.getPlotItem().setLabel('bottom', f"{metric} contamination")
         self._spill_plot.setTitle(
             f"{res['pathway']}: contamination vs score (disease vs control)", color=fg)
-
-    # ------------------------------------------------------------------
-    # GSEA of the chosen pathways
-    # ------------------------------------------------------------------
-
-    def _fgsea_ready_state(self):
-        gene_de = self.ws.de_results
-        have_de = gene_de is not None and len(gene_de) > 0
-        have_sets = bool(self.ws.pathway_gene_sets)
-        self.fgsea_run_btn.setEnabled(have_de and have_sets)
-        if not have_de:
-            self.fgsea_status_label.setText("Run Gene DE first: GSEA ranks its genes.")
-        elif not have_sets:
-            self.fgsea_status_label.setText("Select gene sets first.")
-
-    def _on_run_fgsea(self):
-        # GSEA's null is the whole transcriptome, so it ranks the genome-wide
-        # gene DE the run kept, not the hypothesis-restricted table.
-        gene_de = getattr(self.ws, 'gene_de_genome_wide', None)
-        if gene_de is None:
-            gene_de = self.ws.de_results
-        if gene_de is None or len(gene_de) == 0 or not self.ws.pathway_gene_sets:
-            return
-        if 'statistic' not in gene_de.columns:
-            self.fgsea_status_label.setText(
-                "This DE result has no 'statistic' column to rank by (it was saved "
-                "by an earlier version). Run Gene DE again.")
-            return
-        from kosmic.gui.de_analysis.workers import FgseaWorker
-        self.fgsea_run_btn.setEnabled(False)
-        self.fgsea_status_label.setText("Running preranked GSEA...")
-        self._fgsea_worker = FgseaWorker(gene_de, dict(self.ws.pathway_gene_sets))
-        run_worker(self._fgsea_worker, on_finished=self._on_fgsea_ready,
-                   on_failed=self._on_fgsea_failed)
-
-    def _on_fgsea_failed(self, message):
-        self.fgsea_run_btn.setEnabled(True)
-        self.fgsea_status_label.setText(f"GSEA failed: {message}")
-
-    def _on_fgsea_ready(self, payload):
-        from kosmic.de.fgsea import GSEA_MIN_SIZE, GSEA_MAX_SIZE
-        self.fgsea_run_btn.setEnabled(True)
-        res, details = payload if isinstance(payload, tuple) else (payload, {})
-        self._fgsea_details = details or {}
-        chosen = list(self.ws.pathway_gene_sets or {})
-        tested = set() if res is None else set(res['names'].astype(str))
-        untested = [n for n in chosen if n not in tested]
-        note = ""
-        if untested:
-            note = (f" Not tested, fewer than {GSEA_MIN_SIZE} (or more than "
-                    f"{GSEA_MAX_SIZE}) of their genes in the ranking: "
-                    + ", ".join(untested) + ".")
-        if res is None or len(res) == 0:
-            self.fgsea_status_label.setText("No pathway could be tested." + note)
-            for p in (self._fgsea_nes_plot, self._fgsea_plot):
-                p.clear_plot_items()
-                p.show_unavailable_message()
-            return
-        n_sig = int((pd.to_numeric(res['pvals_adj'], errors='coerce') < 0.05).sum())
-        self.fgsea_status_label.setText(
-            f"GSEA complete: {len(res)} of {len(chosen)} pathways tested, {n_sig} at "
-            "FDR < 0.05. NES > 0: towards the disease-up end of the ranking; "
-            "NES < 0: towards the control-up end." + note)
-        # Kept for Figure Export and saved, so it survives a reload.
-        self.ws.fgsea_results = res
-        if getattr(self.ws, 'project_dir', None):
-            try:
-                from kosmic.de.fgsea import FGSEA_RESULTS_FILE, save_fgsea_results
-                save_fgsea_results(res, self.ws.run_folder() / FGSEA_RESULTS_FILE)
-            except Exception as e:
-                self.ws.log_message.emit(f"Could not save GSEA results: {e}")
-        self._draw_fgsea_nes(res)
-        self._draw_fgsea_enrichment(self._picked()[0])
-
-    def _draw_fgsea_nes(self, res):
-        """NES bar chart across pathways, sorted, coloured by FDR significance."""
-        import pyqtgraph as pg
-        res = res.copy()
-        res['nes'] = pd.to_numeric(res['nes'], errors='coerce')
-        res['pvals_adj'] = pd.to_numeric(res['pvals_adj'], errors='coerce')
-        res = res.dropna(subset=['nes']).sort_values('nes', ascending=True)
-        self._fgsea_nes_plot.clear_plot_items()
-        self._fgsea_nes_plot.hide_unavailable_message()
-        fg = get_color('fg_primary')
-        sig_color = (60, 170, 160, 220)      # teal  = FDR < 0.05
-        ns_color = (215, 120, 140, 200)      # pink  = not significant
-        names = res['names'].astype(str).tolist()
-        for i, (name, v, p) in enumerate(zip(names, res['nes'], res['pvals_adj'])):
-            color = sig_color if (np.isfinite(p) and p < 0.05) else ns_color
-            self._fgsea_nes_plot.addItem(pg.BarGraphItem(
-                x0=[0], x1=[float(v)], y=[float(i)], height=0.7,
-                brush=color, pen=pg.mkPen('k', width=0.5)))
-            label = pg.TextItem(text=name.replace('_', ' '), color=fg,
-                                anchor=(1, 0.5) if v >= 0 else (0, 0.5))
-            label.setPos(0, i)
-            self._fgsea_nes_plot.addItem(label)
-        self._fgsea_nes_plot.addItem(pg.InfiniteLine(pos=0, angle=90, pen=pg.mkPen(fg, width=1)))
-        self._fgsea_nes_plot.setYRange(-0.5, len(names) - 0.5)
-        self._fgsea_nes_plot.getPlotItem().setLabel('bottom', 'Normalized Enrichment Score')
-        self._fgsea_nes_plot.setTitle('Pathway NES', color=fg)
-
-    def _draw_fgsea_enrichment(self, term):
-        """Running-enrichment curve + hit rug for the picked pathway."""
-        import pyqtgraph as pg
-        details = self._fgsea_details
-        if not term or not details or term not in details:
-            self._fgsea_plot.clear_plot_items()
-            self._fgsea_plot.show_unavailable_message(
-                "Run GSEA; the picked pathway's curve is shown here."
-                if not details else f"{term} was not tested by GSEA.")
-            return
-        d = details[term]
-        res = np.asarray(d['RES'], dtype=float)
-        hits = np.asarray(d['hits'], dtype=int)
-        n = len(res)
-        if n == 0:
-            return
-        x = np.arange(n, dtype=float)
-        fg = get_color('fg_primary')
-        es_line = (60, 160, 90)
-        self._fgsea_plot.clear_plot_items()
-        self._fgsea_plot.hide_unavailable_message()
-        self._fgsea_plot.plot(x, res, pen=pg.mkPen(es_line, width=2))
-        self._fgsea_plot.addItem(pg.InfiniteLine(pos=0, angle=0, pen=pg.mkPen(fg, width=1)))
-        peak = int(np.argmax(np.abs(res)))
-        self._fgsea_plot.plot(
-            [float(x[peak])], [float(res[peak])], pen=None, symbol='o',
-            symbolSize=9, symbolBrush=pg.mkBrush(*es_line), symbolPen=pg.mkPen(fg, width=0.5))
-        span = float(res.max() - res.min()) or 1.0
-        base = float(res.min()) - 0.06 * span
-        tick = 0.04 * span
-        for h in hits:
-            self._fgsea_plot.plot([float(h), float(h)], [base, base - tick],
-                                  pen=pg.mkPen(fg, width=1))
-        self._fgsea_plot.setXRange(0, n)
-        self._fgsea_plot.setTitle(f"{term} -- GSEA (NES = {d['nes']:+.2f})", color=fg)
-        self._fgsea_plot.getPlotItem().setLabel(
-            'bottom', 'Gene rank (disease-up  ->  control-up)')
 
     def refresh_theme(self):
         """Re-apply theme to pyqtgraph plots."""

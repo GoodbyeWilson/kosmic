@@ -8,7 +8,8 @@
 #
 # - 'MetabolicDEWorker'   -- pseudobulk gene-level DE (Welch or DESeq2)
 # - 'PathwayScoringWorker' -- pathway-level DE on pseudobulk scores
-# - 'PathwayDataWorker'   -- loads the gene sets a pathway run needs
+# - 'PathwayDataWorker'   -- one pathway's per-donor score, when a run did not keep it
+# - 'LibraryGseaWorker'   -- preranked GSEA of a library, or of the chosen gene sets
 # - 'CellTypeBatchWorker' -- the per-cell-type batch run ('kosmic.de.batch')
 # - 'SpilloverWorker'     -- the ambient-spillover diagnostic for one pathway
 # - 'MetaExportWorker'    -- writes the DE result + pseudobulk where the
@@ -620,29 +621,6 @@ class SpilloverWorker(BaseWorker):
         )
 
 
-class FgseaWorker(BaseWorker):
-    """Preranked GSEA of the chosen pathways against the gene DE ranks,
-    off-thread: genes ranked by the DESeq2 Wald statistic, sets of 15-500
-    genes in the ranking (GSEA's defaults), as on the Enrichment page.
-
-    Emits 'finished_ok' with '(summary, details)' (names, nes, es, pvals,
-    pvals_adj, leading_edge; running-enrichment curves).
-    """
-
-    def __init__(self, gene_de_results, pathway_gene_sets,
-                 rank_by='statistic', parent=None):
-        super().__init__(parent)
-        self._gene_de = gene_de_results
-        self._gene_sets = pathway_gene_sets
-        self._rank_by = rank_by
-
-    def _run(self):
-        from kosmic.de.fgsea import run_fgsea
-        self.progress.emit("Running preranked GSEA...")
-        return run_fgsea(self._gene_de, self._gene_sets, rank_by=self._rank_by,
-                         return_details=True)
-
-
 class LibraryGseaWorker(BaseWorker):
     """Preranked GSEA of a library against the ranked gene DE.
 
@@ -656,11 +634,14 @@ class LibraryGseaWorker(BaseWorker):
 
     def __init__(self, gene_de_results, library_name,
                  rank_by='logfoldchanges', min_size=None, max_size=None,
-                 parent=None):
+                 gene_sets=None, parent=None):
         from kosmic.de.fgsea import GSEA_MIN_SIZE, GSEA_MAX_SIZE
         super().__init__(parent)
         self._gene_de = gene_de_results
         self._library_name = library_name
+        # The user's chosen gene sets ({name: [genes]}) instead of a
+        # library: the same test, on the pathways they picked.
+        self._gene_sets = gene_sets
         self._rank_by = rank_by
         self._min_size = GSEA_MIN_SIZE if min_size is None else int(min_size)
         self._max_size = GSEA_MAX_SIZE if max_size is None else int(max_size)
@@ -670,8 +651,15 @@ class LibraryGseaWorker(BaseWorker):
         from kosmic.de.fgsea import run_fgsea
         from kosmic.reference.pathways.libraries import load_library
 
-        self.progress.emit(f"Loading {self._library_name}...")
-        gene_sets, self.library_source = load_library(self._library_name)
+        if self._gene_sets is not None:
+            gene_sets = dict(self._gene_sets)
+            self.library_source = {
+                'source': 'chosen gene sets', 'name': self._library_name,
+                'n_sets': len(gene_sets),
+                'n_genes': len({g for genes in gene_sets.values() for g in genes})}
+        else:
+            self.progress.emit(f"Loading {self._library_name}...")
+            gene_sets, self.library_source = load_library(self._library_name)
         if not gene_sets:
             raise RuntimeError(f"Could not fetch library '{self._library_name}'.")
 

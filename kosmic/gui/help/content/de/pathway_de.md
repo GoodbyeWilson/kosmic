@@ -6,7 +6,7 @@ Test the pathways you chose for a change between disease and control donors.
 
 Each donor gets one score per pathway. The donor's counts are summed over its cells, divided by DESeq2's median-of-ratios size factors (computed by pydeseq2, from every gene) and log2(x + 1) transformed, which is DESeq2's normTransform, the same normalisation as the gene DE; the score is the average of the pathway's genes. Disease and control donors are compared with Welch's t-test. The difference in mean score is in log2 units: it is the average of the pathway's genes' log2 differences.
 
-This is a self-contained test: it asks whether the pathway's genes are higher or lower in disease. The **GSEA of these pathways** tab asks a different, competitive question: whether the pathway's genes stand out from the rest of the transcriptome. Both are standard (Goeman & Bühlmann, *Bioinformatics* 2007); when they agree, the result is solid.
+This is a self-contained test: it asks whether the pathway's genes are higher or lower in disease. GSEA of the same pathways, on the [Enrichment](enrichment.md) page (library: **Your gene sets**), asks a different, competitive question: whether the pathway's genes stand out from the rest of the transcriptome. Both are standard (Goeman & Bühlmann, *Bioinformatics* 2007); when they agree, the result is solid.
 
 The test does not adjust for covariates such as sex, which the gene DE may do; the methods say so.
 
@@ -42,17 +42,16 @@ At the panel's foot:
 
 ## Above the results
 
-**Pathway** chooses the pathway the tabs and the ambient RNA check show.
+**Pathway** chooses the pathway the scores and the ambient RNA check show.
 Each pathway in the list gives its direction and FDR, most significant
 first; when the gene sets have parent categories, these follow.
 **Results for**, in the tab row, chooses the gene DE run.
 
-## Tabs
+## Pathway scores
 
-| Tab | Shows |
-|---|---|
-| **Pathway scores** | The picked pathway's score for each donor, a box per group, with its difference, p-value and FDR. |
-| **GSEA of these pathways** | Preranked GSEA of the chosen pathways: every tested gene ranked by its DESeq2 Wald statistic, and a pathway tested when 15-500 of its genes are in the ranking (GSEA's defaults, as on the Enrichment page). The bar chart gives each pathway's NES; the curve is the picked pathway's. Pathways with too few genes in the ranking are listed as not tested. |
+The picked pathway's score for each donor, a box per group, with its difference, p-value and FDR. The scores are the ones the run saved, so picking another pathway draws it at once.
+
+GSEA of the chosen pathways is on the [Enrichment](enrichment.md) page: choose **Your gene sets** as the library.
 
 ## Which cells are scored
 

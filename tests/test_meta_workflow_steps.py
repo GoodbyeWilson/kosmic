@@ -273,41 +273,32 @@ def test_moved_tabs_are_gone_from_the_pooling_page(app):
         assert gone not in labels
 
 
-# -- enrichment sidebar (shared by DE and meta) -----------------------
+# -- enrichment panel (shared by DE and meta) -------------------------
 
-def test_run_and_export_sit_outside_the_accordion(enrich):
-    """Run was inside the Settings group, so collapsing it hid Run."""
-    from PyQt6.QtWidgets import QPushButton
-    from kosmic.gui.shared.widgets import StageSummaryCard
-
-    in_cards = set()
-    for card in enrich.findChildren(StageSummaryCard):
-        in_cards.update(id(b) for b in card.findChildren(QPushButton))
-    outside = [b.text() for b in enrich.sidebar.findChildren(QPushButton)
-               if id(b) not in in_cards]
-    assert "Run GSEA" in outside            # GSEA is the default method
-    assert "Export CSV..." in outside
+def _stage_card(widget):
+    """The outlined settings card a panel widget sits in."""
+    w = widget
+    while w is not None and w.property("role") != "stage_card":
+        w = w.parentWidget()
+    return w
 
 
-def test_the_library_has_a_card_of_its_own(enrich):
-    """GSEA is the only method, so the library is the one choice of its card."""
-    assert enrich._library_combo in enrich._library_card.findChildren(
-        type(enrich._library_combo))
+def test_run_and_export_sit_at_the_panel_foot(enrich):
+    """The settings are rows of one panel, with Run and Export at its foot,
+    in the same outlined card as the settings they run with."""
+    card = _stage_card(enrich._panel)
+    assert card is not None
+    for w in (enrich._run_btn, enrich._export_btn):
+        assert card.isAncestorOf(w)
+        assert not enrich._panel.isAncestorOf(w)       # pinned, not scrolled
+    assert enrich._run_btn.text() == "Run GSEA"
+    assert enrich._panel.isAncestorOf(enrich._library_combo)
 
 
-def _summary(card):
-    box = card._summary_box
-    return [box.itemAt(i).widget().text() for i in range(box.count())
-            if box.itemAt(i).widget() is not None]
-
-
-def test_every_card_summarises_itself(enrich):
-    """A collapsed card with no summary is worse than no card."""
-    from kosmic.gui.shared.widgets import StageSummaryCard
-
-    for card in enrich.findChildren(StageSummaryCard):
-        lines = _summary(card)
-        assert lines and any(ln.strip() for ln in lines)
+def test_the_meta_page_ranks_in_a_row_of_the_panel(enrich):
+    """'Rank genes by' is a row of the panel, shown with several methods."""
+    assert enrich._panel.isAncestorOf(enrich._rank_combo)
+    assert enrich._rank_combo.isHidden()          # no run yet: no choice
 
 
 def test_meta_gsea_saves_into_the_selection_folder(enrich, tmp_path):
@@ -331,33 +322,26 @@ def test_hint_labels_wrap_by_default(app):
     assert label.wordWrap()
 
 
-def test_no_control_demands_a_wildly_oversized_card(enrich):
-    """Catch the pathology, not font-metric noise.
-
-    A HintLabel with word wrap off reported its entire sentence as its
-    minimum width -- 1,560px inside a 274px card, 5.7x over -- and
-    dragged every sibling control out of the container.
+def test_no_control_demands_a_wildly_oversized_panel(enrich):
+    """Catch the pathology, not font-metric noise: a control that cannot
+    shrink (a combo sized to its longest library name, a label that cannot
+    wrap) drags the panel wider than its card.
 
     The bound is deliberately loose (2x) because the headless Qt font is
     roughly twice the width of the real UI font, so exact widths here
-    mean nothing. Anything approaching 2x is a widget that cannot wrap,
-    which is the bug; a few percent over is measurement noise.
+    mean nothing.
     """
     from PyQt6.QtWidgets import QWidget
 
     enrich.resize(1400, 900)
     enrich.show()
     try:
-        for key in ("library", "sets"):
-            enrich._accordion.toggle(key)
-            enrich.grab()  # force a real layout pass
-            card = getattr(enrich, f"_{key}_card")
-            budget = card._settings_scroll.viewport().width()
-            for w in card._settings_scroll.widget().findChildren(QWidget):
-                need = w.minimumSizeHint().width()
-                assert need < budget * 2, (
-                    f"{key}: {w.__class__.__name__} wants {need}px "
-                    f"in a {budget}px card")
+        enrich.grab()  # force a real layout pass
+        budget = enrich._panel.width()
+        for w in enrich._panel.findChildren(QWidget):
+            need = w.minimumSizeHint().width()
+            assert need < budget * 2, (
+                f"{w.__class__.__name__} wants {need}px in a {budget}px panel")
     finally:
         enrich.hide()
 
