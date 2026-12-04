@@ -139,7 +139,18 @@ With CellTypist's *Broad labels*, the model's subtypes are grouped into
 broad types: the ventricular cardiomyocyte states into Ventricular
 Cardiomyocyte, the T-cell subsets into T Cell, NK and innate lymphoid
 cells into NK Cell, the macrophage subsets into Macrophage and the
-monocytes into Monocyte. *Majority voting* then gives each cluster the
+monocytes into Monocyte. The mouse whole-brain model's 334 subclasses
+are grouped the same way: its 311 neuron subclasses into Neuron (two
+immature-neuron subclasses into Neuroblast), and its non-neuronal ones
+into Astrocyte, Ependymal Cell, Choroid Plexus Cell, Oligodendrocyte
+Precursor Cell, Oligodendrocyte, Olfactory Ensheathing Cell, Fibroblast
+(arachnoid barrier cells and VLMC), Pericyte, Smooth Muscle Cell,
+Endothelial Cell, Microglia, Macrophage (border-associated macrophages),
+Monocyte, Dendritic Cell and Lymphoid Cell, named as in the heart model
+where the type is the same. Neurons are not split by transmitter at
+this level: a cluster of neurons holds many subclasses, and a vote
+between excitatory and inhibitory would mislabel whichever half lost.
+*Majority voting* then gives each cluster the
 broad type most of its cells were predicted as, so a type the model
 splits into several subtypes is not outvoted by one it does not. Each
 cell's own fine label is kept in `cell_type_fine`, for a cluster you
