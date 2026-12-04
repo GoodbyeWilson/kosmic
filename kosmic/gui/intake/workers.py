@@ -137,11 +137,26 @@ def _record_import(out: Path, adata, candidates=None) -> None:
             'file': out.name,
             'n_cells': int(adata.n_obs),
             'n_genes': int(adata.n_vars),
-            **{k: str(v) for k, v in (adata.uns.get('kosmic_import') or {}).items()},
+            **{k: _plain(v) for k, v in (adata.uns.get('kosmic_import') or {}).items()},
             **({'candidates': list(candidates)} if candidates else {}),
         })
     except Exception:  # noqa: BLE001 -- provenance is best-effort
         pass
+
+
+def _plain(value):
+    """A value of an import record as JSON: nested records (one per file of
+    a merged import) and lists kept as they are, anything else as text."""
+    if isinstance(value, dict):
+        return {str(k): _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    import numpy as np
+    if isinstance(value, np.generic):
+        value = value.item()          # h5ad stores numbers as numpy scalars
+    if isinstance(value, (bool, int, float)):
+        return value
+    return str(value)
 
 
 class H5adImportWorker(BaseWorker):
@@ -421,6 +436,10 @@ class ExtractAndConvert10xWorker(BaseWorker):
             str(self.raw_data_dir), str(self.output_path),
             progress_callback=lambda msg: self.progress.emit(msg),
         )
+        # The archives the samples came from, as the study's 'load' stage.
+        adata.uns.setdefault('kosmic_import', {}).setdefault(
+            'source_folder', self.raw_data_dir.name)
+        _record_import(self.output_path, adata)
 
         self.progress_pct.emit(100)
         n_samples = adata.obs['sample'].nunique() if 'sample' in adata.obs.columns else 1
@@ -460,6 +479,8 @@ class BatchConvertWorker(BaseWorker):
 
             adata = self._converter_fn(
                 path, progress_emit=self.progress.emit)
+            adata.uns.setdefault('kosmic_import', {}).setdefault(
+                'source_file', Path(path).name)
             if 'sample' in adata.obs.columns:
                 sample_name = adata.obs['sample'].iloc[0]
             else:
@@ -536,6 +557,8 @@ class TenXFolderConvertWorker(BaseWorker):
             if mtx_files:
                 adata = load_10x_folder(folder, cells_only=True,
                                         progress=self.progress.emit)
+                adata.uns.setdefault('kosmic_import', {}).setdefault(
+                    'source_folder', folder.name)
                 all_adatas.append((folder.name, loaded(adata, folder.name)))
             else:
                 # Prefixed files
@@ -550,9 +573,21 @@ class TenXFolderConvertWorker(BaseWorker):
                         sample_adatas.append(loaded(adata, s_info['sample']))
 
                     if len(sample_adatas) > 1:
-                        # Each keeps its own obs['sample'].
+                        # Each keeps its own obs['sample']. concat drops
+                        # uns, so the per-file import records are kept
+                        # under the sample names for the 'load' stage.
                         combined = sc.concat(sample_adatas)
                         combined.obs_names_make_unique()
+                        record = {
+                            'source_folder': folder.name,
+                            'source_files': [Path(s_info['matrix']).name
+                                             for s_info in prefixed]}
+                        per_file = {s_info['sample']: dict(a.uns['kosmic_import'])
+                                    for s_info, a in zip(prefixed, sample_adatas)
+                                    if a.uns.get('kosmic_import')}
+                        if per_file:
+                            record['per_file'] = per_file
+                        combined.uns['kosmic_import'] = record
                         all_adatas.append((folder.name, combined))
                     elif sample_adatas:
                         all_adatas.append((prefixed[0]['sample'], sample_adatas[0]))

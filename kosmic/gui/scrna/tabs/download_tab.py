@@ -22,10 +22,33 @@ from kosmic.gui.shared import borderless, dialogs, run_worker
 from kosmic.gui.intake.workers import (
     BatchConvertWorker, CSVConvertWorker, ExtractAndConvert10xWorker,
     ExtractWorker, H5adImportWorker, RDSConvertWorker, TenXFolderConvertWorker,
+    _record_import,
     _H5adLoadWorker, _convert_h5, _convert_matrix_txt, _convert_tsv,
 )
 
 
+
+
+
+# Folder names that say how a deposit was laid out, not what it is. A
+# dataset converted from one of them is named after the study instead;
+# the study and its methods are named after the working file.
+_LAYOUT_FOLDER_NAMES = {'raw_data', 'outs', 'filtered_feature_bc_matrix',
+                        'raw_feature_bc_matrix', 'filtered_gene_bc_matrices',
+                        'raw_gene_bc_matrices'}
+
+
+def study_file_stem(name: str, study_dir) -> str:
+    """File name (without '.h5ad') for a dataset converted from 'name'.
+
+    A sample name keeps its name; a folder named only after the deposit
+    layout ('raw_data', 'filtered_feature_bc_matrix') is replaced by the
+    study's name, so the study is not called 'raw_data'.
+    """
+    safe = str(name).replace("/", "_").replace("\\", "_")
+    if safe.lower() in _LAYOUT_FOLDER_NAMES and study_dir:
+        return Path(study_dir).name
+    return safe
 
 
 class DownloadTab(SimplePage):
@@ -1012,25 +1035,27 @@ class DownloadTab(SimplePage):
                     if records:
                         merged.uns['kosmic_import'] = {'per_file': records}
 
-                    output_path = processed_dir / "merged_samples.h5ad"
+                    output_path = processed_dir / f"{Path(self.project_dir).name}.h5ad"
                     save_h5ad(merged, output_path)
+                    _record_import(output_path, merged)
                     self._log(f"Saved merged: {output_path.name} ({merged.n_obs:,} cells x {merged.n_vars:,} genes)")
                     self._load_and_set_adata(str(output_path))
                 else:
                     last_path = None
                     for name, adata in adatas_list:
-                        safe_name = name.replace("/", "_").replace("\\", "_")
-                        output_path = processed_dir / f"{safe_name}.h5ad"
+                        output_path = processed_dir / f"{study_file_stem(name, self.project_dir)}.h5ad"
                         save_h5ad(adata, output_path)
                         self._log(f"Saved: {output_path.name}")
-                        last_path = output_path
+                        last_path, last_adata = output_path, adata
                     if last_path:
+                        # The file loaded below is the study's dataset.
+                        _record_import(last_path, last_adata)
                         self._load_and_set_adata(str(last_path))
             else:
                 name, adata = adatas_list[0]
-                safe_name = name.replace("/", "_").replace("\\", "_")
-                output_path = processed_dir / f"{safe_name}.h5ad"
+                output_path = processed_dir / f"{study_file_stem(name, self.project_dir)}.h5ad"
                 save_h5ad(adata, output_path)
+                _record_import(output_path, adata)
                 self._log(f"Saved: {output_path.name} ({adata.n_obs:,} cells x {adata.n_vars:,} genes)")
                 self._load_and_set_adata(str(output_path))
 

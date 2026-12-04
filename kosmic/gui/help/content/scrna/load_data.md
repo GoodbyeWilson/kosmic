@@ -63,6 +63,11 @@ the working dataset has been processed.
   runs in the background and the result becomes the working dataset.
   Imports made from the Overview do this automatically; this
   button is for files that were dropped into `raw_data/` by hand.
+  Several files merged into one dataset, or files lying loose in
+  `raw_data/`, are saved under the study's name (`GSE229373.h5ad`); a
+  file converted on its own keeps its sample name. The methods start
+  with the import: the files that were read and the cells and genes
+  they gave.
 - **A 10x matrix with every barcode.** Some deposits contain every
   barcode of the 10x whitelist, not only the cells: an unfiltered
   Cell Ranger matrix, or several samples combined with `cellranger aggr`
