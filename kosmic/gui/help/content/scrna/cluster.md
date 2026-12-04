@@ -187,6 +187,9 @@ the most common label of its own study in its cluster, and the hover
 text lists that label for each study.
 Labels that came with the dataset are kept until you annotate; the
 line at the top of the methods says so. Annotating replaces them.
+Only labels the file came with are kept as the authors': labels from an
+earlier annotation in KOSMIC, or atlas labels propagated into a study
+that had none, are not.
 
 The **Flags** column is where to look first. The QC step filters cells
 one at a time, and a doublet or a damaged nucleus passes every per-cell

@@ -1,8 +1,8 @@
 # Comparing clusters with the labels the authors deposited.
 #
 # Many public objects carry the authors' own cell-type calls. The Annotate
-# tab keeps them in obs['cell_type_author'] before writing its own labels,
-# and this module summarises how the clusters line up with them: per
+# tab keeps them in obs['cell_type_author'] before writing its own labels
+# (keep_author_labels), and this module summarises how the clusters line up with them: per
 # cluster, which author label dominates and what share of the cluster it
 # covers; overall, what share of author-labelled cells carry their
 # cluster's dominant label (cluster purity against the authors). No mapping
@@ -12,6 +12,14 @@
 #
 # Cells the authors left unlabelled (NaN, empty, 'unknown', 'NA' and the
 # like) are counted separately and never as disagreement.
+#
+# 'cell_type' is the authors' only while KOSMIC has not written it. A
+# second annotation run used to copy the first run's labels into
+# 'cell_type_author', and the Annotate table then showed KOSMIC's own
+# earlier labels as the authors' (GSE304499, three CellTypist runs).
+# KOSMIC's annotation leaves 'cell_type_auto' and its record in uns;
+# atlas labels propagated into a study without labels of its own are also
+# in 'cell_type_atlas'. Either means the labels are not the authors'.
 #
 # A combined dataset holds the labels of several studies, each in its own
 # authors' vocabulary ('CM' in one, 'Cardiomyocyte' in another), so no
@@ -118,3 +126,66 @@ def study_groups(obs: pd.DataFrame, col: str = 'study'):
     return None
 
 
+# uns entries written only by KOSMIC's annotation methods.
+_ANNOTATION_UNS = ('cluster_annotation_details', 'celltypist_model')
+
+
+def labels_are_authors(adata, uns=None) -> bool:
+    """True when obs['cell_type'] holds labels that came with the file.
+
+    False when there is no 'cell_type', or when KOSMIC wrote it: an
+    annotation run ('cell_type_auto' in obs, or its record in uns) or
+    atlas labels propagated into the study ('cell_type' equal to
+    'cell_type_atlas' in every cell, or in every study of a combined
+    dataset). 'uns' is the study's uns when
+    'adata' is a working subset that does not carry it.
+    """
+    obs = adata.obs
+    uns = adata.uns if uns is None else uns
+    if 'cell_type' not in obs.columns:
+        return False
+    if 'cell_type_auto' in obs.columns or any(k in uns for k in _ANNOTATION_UNS):
+        return False
+    return not _propagated(obs).all()
+
+
+def _propagated(obs: pd.DataFrame) -> np.ndarray:
+    """Cells whose 'cell_type' is the atlas label propagated into them.
+
+    Judged per study when obs has a 'study' column: a combined dataset
+    built after propagation holds, side by side, studies that kept their
+    authors' labels and studies that had none and were given the atlas's.
+    A study counts as propagated when its 'cell_type' equals
+    'cell_type_atlas' in every cell.
+    """
+    out = np.zeros(len(obs), dtype=bool)
+    if 'cell_type_atlas' not in obs.columns:
+        return out
+    own = obs['cell_type'].astype(object).where(obs['cell_type'].notna(), '').astype(str)
+    atlas = obs['cell_type_atlas'].astype(object).where(
+        obs['cell_type_atlas'].notna(), '').astype(str)
+    same = (own.to_numpy() == atlas.to_numpy())
+    groups = (obs['study'].astype(str).to_numpy() if 'study' in obs.columns
+              else np.zeros(len(obs), dtype=object))
+    for g in pd.unique(groups):
+        rows = groups == g
+        if same[rows].all():
+            out[rows] = True
+    return out
+
+
+def keep_author_labels(adata, uns=None) -> bool:
+    """Copy the file's own labels to obs['cell_type_author'] before an
+    annotation replaces 'cell_type'.
+
+    Does nothing when 'cell_type_author' already exists or the labels
+    are KOSMIC's (labels_are_authors, which 'uns' is passed to). In a
+    combined dataset, the cells of studies that were given the atlas's
+    labels are left unlabelled. Returns True when it copied.
+    """
+    if 'cell_type_author' in adata.obs.columns or not labels_are_authors(adata, uns):
+        return False
+    labels = adata.obs['cell_type'].astype(object).copy()
+    labels[_propagated(adata.obs)] = np.nan       # studies given the atlas's labels
+    adata.obs['cell_type_author'] = pd.Categorical(labels)
+    return True

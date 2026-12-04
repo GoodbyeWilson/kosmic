@@ -27,7 +27,7 @@ from kosmic.reference.cell_type_focus import load_focus_presets
 from kosmic import DEFAULT_FDR
 from kosmic.gui.shared import dialogs, run_worker
 from kosmic.scrna.annotate.author_labels import (
-    author_breakdown, author_label_series, study_groups,
+    author_breakdown, author_label_series, keep_author_labels, study_groups,
 )
 from kosmic.scrna.annotate.cluster_qc import flag_clusters, prediction_agreement
 from kosmic.scrna.annotate.labels import cluster_column, cluster_label_summary, set_cell_type
@@ -85,10 +85,9 @@ class ReferenceAnnotationWorker(BaseWorker):
         self._full = self.adata
         self.adata = working_subset(self._full)
 
-        # Preserve author annotations before overwriting
-        if 'cell_type' in self.adata.obs.columns and 'cell_type_author' not in self.adata.obs.columns:
-            self.adata.obs['cell_type_author'] = self.adata.obs['cell_type'].copy()
-            self.progress.emit("Preserved author annotations in 'cell_type_author' column")
+        # Keep the labels the file came with before replacing them.
+        if keep_author_labels(self.adata, self._full.uns):
+            self.progress.emit("Kept the file's own labels in 'cell_type_author'")
 
         self.progress.emit(f"Loading reference: {self.reference_name_or_path}...")
         self.progress_pct.emit(5)
@@ -157,10 +156,9 @@ class MarkerScoringWorker(BaseWorker):
         self._full = self.adata
         self.adata = working_subset(self._full)
 
-        # Preserve author annotations before overwriting
-        if 'cell_type' in self.adata.obs.columns and 'cell_type_author' not in self.adata.obs.columns:
-            self.adata.obs['cell_type_author'] = self.adata.obs['cell_type'].copy()
-            self.progress.emit("Preserved author annotations in 'cell_type_author' column")
+        # Keep the labels the file came with before replacing them.
+        if keep_author_labels(self.adata, self._full.uns):
+            self.progress.emit("Kept the file's own labels in 'cell_type_author'")
 
         self.progress.emit("Scoring marker genes...")
         self.progress.emit(f"  Score threshold: {score_threshold}, Confidence margin: {confidence_margin}")
@@ -354,10 +352,9 @@ class CellTypistWorker(BaseWorker):
         self._full = self.adata
         self.adata = working_subset(self._full)
 
-        # Preserve author annotations before overwriting
-        if 'cell_type' in self.adata.obs.columns and 'cell_type_author' not in self.adata.obs.columns:
-            self.adata.obs['cell_type_author'] = self.adata.obs['cell_type'].copy()
-            self.progress.emit("Preserved author annotations in 'cell_type_author' column")
+        # Keep the labels the file came with before replacing them.
+        if keep_author_labels(self.adata, self._full.uns):
+            self.progress.emit("Kept the file's own labels in 'cell_type_author'")
 
         self.progress.emit(f"Running CellTypist with model: {self.model_name}...")
         self.progress_pct.emit(10)
