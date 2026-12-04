@@ -203,6 +203,8 @@ def find_sample_tarballs(raw_data_dir: str) -> List[Path]:
     Find sample-level tar.gz files in a directory (e.g. GSM*_filtered_feature_bc_matrix.tar.gz).
 
     Filters out main RAW.tar and validates that tarballs contain 10X data.
+    When a sample has both a filtered and a raw tarball, only the filtered
+    one is returned.
 
     Parameters
     ----------
@@ -227,6 +229,14 @@ def find_sample_tarballs(raw_data_dir: str) -> List[Path]:
 
     # Filter out the main RAW.tar
     tarballs = [t for t in tarballs if '_RAW.tar' not in t.name and t.name != 'RAW.tar']
+
+    # A sample deposited both filtered and raw (GSE304499) would otherwise
+    # be loaded twice, once with its empty droplets. Keep the filtered one.
+    filtered = {t.name.replace('_filtered_feature_bc_matrix.tar.gz', '')
+                for t in tarballs if t.name.endswith('_filtered_feature_bc_matrix.tar.gz')}
+    tarballs = [t for t in tarballs
+                if not (t.name.endswith('_raw_feature_bc_matrix.tar.gz')
+                        and t.name.replace('_raw_feature_bc_matrix.tar.gz', '') in filtered)]
 
     # Validate: must contain matrix.mtx + barcodes.tsv
     valid = []
@@ -320,11 +330,13 @@ def load_multi_sample_10x(
     if progress_callback:
         progress_callback(f"Found {len(tarballs)} sample tar.gz file(s)")
 
+    say = progress_callback or (lambda _msg: None)
+    failures = []   # (file, reason): reported, and raised if nothing loads
+
     # Extract each tarball
     extracted_samples = []
     for tb in tarballs:
-        if progress_callback:
-            progress_callback(f"Extracting {tb.name}...")
+        say(f"Extracting {tb.name}...")
         try:
             folder = extract_tarball(tb, raw_data_dir)
             if folder.exists():
@@ -332,29 +344,32 @@ def load_multi_sample_10x(
                 for suffix in ['_filtered_feature_bc_matrix', '_raw_feature_bc_matrix', '_matrix']:
                     sample_name = sample_name.replace(suffix, '')
                 extracted_samples.append((folder, sample_name))
-        except (tarfile.TarError, OSError, RuntimeError):
-            continue
+        except (tarfile.TarError, OSError, RuntimeError) as exc:
+            failures.append((tb.name, str(exc)))
+            say(f"  Could not extract {tb.name}: {exc}")
 
     if not extracted_samples:
-        raise RuntimeError("Failed to extract any tar.gz files")
+        raise RuntimeError("Failed to extract any tar.gz files:\n"
+                           + "\n".join(f"{n}: {r}" for n, r in failures))
 
     # Load each sample
     adata_list = []
     sample_names = []
     for folder, sample_name in extracted_samples:
-        if progress_callback:
-            progress_callback(f"Loading {sample_name}...")
+        say(f"Loading {sample_name}...")
         try:
             adata = load_10x_folder(folder, cells_only=True,
                                     progress=progress_callback)
             adata.obs['sample'] = sample_name
             adata_list.append(adata)
             sample_names.append(sample_name)
-        except (OSError, ValueError, KeyError):
-            continue
+        except (OSError, ValueError, KeyError) as exc:
+            failures.append((sample_name, str(exc)))
+            say(f"  Could not load {sample_name}: {exc}")
 
     if not adata_list:
-        raise RuntimeError("Failed to load any samples from extracted folders")
+        raise RuntimeError("Failed to load any samples from extracted folders:\n"
+                           + "\n".join(f"{n}: {r}" for n, r in failures))
 
     # Make sample names unique
     if len(sample_names) != len(set(sample_names)):

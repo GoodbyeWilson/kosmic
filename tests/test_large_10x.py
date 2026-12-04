@@ -100,3 +100,64 @@ def test_one_suffix_is_one_sample():
     adata.obs['sample'] = 'kept'
     large_10x.split_by_barcode_suffix(adata, 'other')
     assert set(adata.obs['sample']) == {'kept'}
+
+
+# ----------------------------------------------------------------------
+# The same rule for a matrix already in memory (a raw 10x .h5)
+# ----------------------------------------------------------------------
+def test_keep_cells_reduces_an_unfiltered_matrix_in_memory():
+    from anndata import AnnData
+    rng = np.random.default_rng(1)
+    M = np.zeros((40, N_GENES), dtype=np.float32)
+    M[:3] = 2                                    # three cells: 600 UMIs, 300 genes
+    M[3:, :][np.arange(37), rng.integers(0, N_GENES, 37)] = 1   # empty droplets
+    a = AnnData(X=csr_matrix(M))
+    out = large_10x.keep_cells(a, 'GSM1_WT_1_raw.h5', min_umi=500, min_genes=200)
+    assert out.n_obs == 3
+    rec = out.uns['kosmic_import']
+    assert (rec['barcodes_kept'], rec['barcodes_dropped']) == (3, 37)
+
+
+def test_keep_cells_leaves_a_filtered_matrix_alone():
+    from anndata import AnnData
+    a = AnnData(X=csr_matrix(np.full((5, N_GENES), 2, dtype=np.float32)))
+    out = large_10x.keep_cells(a, 'filtered.h5')
+    assert out is a and 'cell_filter' not in out.uns['kosmic_import']
+
+
+# ----------------------------------------------------------------------
+# Matrices nested in pipeline output, and duplicate deposits
+# ----------------------------------------------------------------------
+def test_dnbelab_output_loads_the_filtered_matrix(tmp_path):
+    """DNBelab C4: '<sample>/02.count/filter_matrix' beside 'raw_matrix'."""
+    sample = tmp_path / 'Ctrl_1'
+    (sample / '01.data').mkdir(parents=True)
+    (sample / '04.report').mkdir()
+    _write_10x(sample / '02.count' / 'filter_matrix', empty_counts=False)
+    _write_10x(sample / '02.count' / 'raw_matrix')
+    adata = load_10x_folder(sample)
+    assert adata.n_obs == 2 * N_BARCODES                 # the filtered one
+
+
+def test_several_unnamed_matrices_are_an_error(tmp_path):
+    from kosmic.scrna.load.converters import find_matrix_folder
+    _write_10x(tmp_path / 'run' / 'a')
+    _write_10x(tmp_path / 'run' / 'b')
+    with pytest.raises(ValueError, match='several matrices'):
+        find_matrix_folder(tmp_path / 'run')
+
+
+def test_filtered_tarball_is_kept_over_raw(tmp_path):
+    import tarfile
+    from kosmic.scrna.load.download import find_sample_tarballs
+    _write_10x(tmp_path / 'm')
+    for kind in ('filtered', 'raw'):
+        with tarfile.open(tmp_path / f'GSM1_1608_{kind}_feature_bc_matrix.tar.gz', 'w:gz') as t:
+            for f in (tmp_path / 'm').iterdir():
+                t.add(f, arcname=f.name)
+    with tarfile.open(tmp_path / 'GSM2_1609_raw_feature_bc_matrix.tar.gz', 'w:gz') as t:
+        for f in (tmp_path / 'm').iterdir():
+            t.add(f, arcname=f.name)
+    names = [p.name for p in find_sample_tarballs(tmp_path)]
+    assert names == ['GSM1_1608_filtered_feature_bc_matrix.tar.gz',
+                     'GSM2_1609_raw_feature_bc_matrix.tar.gz']

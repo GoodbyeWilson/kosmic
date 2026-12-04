@@ -220,6 +220,9 @@ class H5adImportWorker(BaseWorker):
         # Where the counts came from, for the 'load' stage of the record.
         label = by_slot.get(slot, {}).get('label', slot)
         adata.uns['kosmic_import'] = {'source_file': src.name, 'counts_from': label}
+        # After the totals check, which compares the depositor's totals.
+        from kosmic.scrna.load.spike_ins import drop_spike_ins
+        adata = drop_spike_ins(adata, self.progress.emit)
 
         self.progress.emit(f"Writing {out.name}...")
         self.progress_pct.emit(75)
@@ -290,9 +293,10 @@ class RDSConvertWorker(BaseWorker):
         # The R export names the assay it took the counts from.
         assay_file = Path(intermediate_dir) / f"{rds_name}_assay.txt"
         assay = (assay_file.read_text().strip() if assay_file.exists() else "")
-        adata.uns['kosmic_import'] = {
+        # update, not replace: assembly records the spike-ins it removed.
+        adata.uns.setdefault('kosmic_import', {}).update({
             'source_file': Path(self.rds_path).name,
-            'counts_from': f"{assay} assay counts" if assay else "Seurat counts"}
+            'counts_from': f"{assay} assay counts" if assay else "Seurat counts"})
         _record_import(Path(h5ad_path), adata)   # the file is already written
 
         self.progress_pct.emit(100)
@@ -474,7 +478,7 @@ def _convert_tsv(path: str, *, progress_emit) -> "anndata.AnnData":
 
 def _convert_h5(path: str, *, progress_emit) -> "anndata.AnnData":
     from kosmic.scrna.load.converters import h5_to_h5ad
-    adata = h5_to_h5ad(path)
+    adata = h5_to_h5ad(path, progress=progress_emit)
     sample_name = (adata.obs['sample'].iloc[0]
                    if 'sample' in adata.obs.columns else Path(path).stem)
     progress_emit(
@@ -493,9 +497,10 @@ class TenXFolderConvertWorker(BaseWorker):
     """
     Worker to convert 10X folder data (MTX + features + barcodes) to h5ad.
 
-    A matrix that holds every whitelist barcode keeps only its cells, and
-    an aggregated matrix is split into samples by barcode suffix (see
-    kosmic.scrna.load.large_10x).
+    A matrix that holds every whitelist barcode keeps only its cells
+    (kosmic.scrna.load.large_10x), and a matrix holding several samples
+    is split by the tag in its cell names or by its barcode suffix
+    (kosmic.scrna.load.samples).
 
     Emits 'finished_ok' with '(adatas_list, message)'.
     """
@@ -506,18 +511,19 @@ class TenXFolderConvertWorker(BaseWorker):
 
     def _run(self):
         from kosmic.scrna.load.converters import load_10x_folder, find_10x_files, load_prefixed_10x
-        from kosmic.scrna.load.large_10x import split_by_barcode_suffix
+        from kosmic.scrna.load.samples import assign_samples
         import scanpy as sc
 
         total = len(self.folders)
         all_adatas = []
 
         def loaded(adata, name):
-            split_by_barcode_suffix(adata, name)
+            assign_samples(adata, name)
             n_samples = adata.obs['sample'].nunique()
+            source = adata.uns.get('kosmic_import', {}).get('samples_from', 'barcode suffix')
             self.progress.emit(
                 f"  Loaded: {adata.n_obs:,} cells x {adata.n_vars:,} genes"
-                + (f" ({n_samples} samples by barcode suffix)" if n_samples > 1 else ""))
+                + (f" ({n_samples} samples by {source})" if n_samples > 1 else ""))
             return adata
 
         for i, folder_str in enumerate(self.folders):

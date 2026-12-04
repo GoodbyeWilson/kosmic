@@ -6,16 +6,24 @@
 # - 10X folder (matrix.mtx + features.tsv + barcodes.tsv) → AnnData
 # - Assemble h5ad from R-exported intermediate files
 # - Format detection heuristics
+#
+# Barcodes and features files may be 10x TSV, plain lists or R write.csv
+# output (read_name_file). A MatrixMarket matrix is oriented by the lengths
+# of its name files (cells_by_genes); a shape that matches neither
+# orientation is an error rather than a matrix with placeholder names.
 
 import gzip
 import os
+import re
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 import numpy as np
 import pandas as pd
 from scipy import sparse
 from kosmic.scrna.load.h5ad_meta import save_h5ad
+from kosmic.scrna.load.samples import assign_samples
+from kosmic.scrna.load.spike_ins import drop_spike_ins
 
 
 # Format detection
@@ -109,7 +117,7 @@ def convert_matrix_to_h5ad(matrix_file, sample_name=None, condition=None,
     _status(f"Reading {Path(matrix_file).name}...")
 
     with opener(str(matrix_file), mode) as f:
-        header = f.readline().rstrip('\n\r').split('\t')
+        header = [h.strip('"') for h in f.readline().rstrip('\n\r').split('\t')]
         cell_barcodes = header[1:]
 
         _status(f"Found {len(cell_barcodes)} cells...")
@@ -118,7 +126,10 @@ def convert_matrix_to_h5ad(matrix_file, sample_name=None, condition=None,
         expr_data = []
 
         for line_num, line in enumerate(f):
-            parts = line.strip().split('\t')
+            parts = [p.strip('"') for p in line.rstrip('\n\r').split('\t')]
+            if line_num == 0 and len(parts) == len(cell_barcodes) + 2:
+                # Short header (R write.table): every header field is a cell.
+                cell_barcodes = header
             genes.append(parts[0])
             values = [float(x) if x else 0 for x in parts[1:]]
             expr_data.append(values)
@@ -138,9 +149,11 @@ def convert_matrix_to_h5ad(matrix_file, sample_name=None, condition=None,
     adata.obs_names_make_unique()
     adata.var_names_make_unique()
 
+    adata = drop_spike_ins(adata, progress_callback)
     if sample_name is None:
-        sample_name = _extract_sample_name(matrix_file)
-    adata.obs['sample'] = sample_name
+        assign_samples(adata, _extract_sample_name(matrix_file))
+    else:
+        adata.obs['sample'] = sample_name
 
     if condition:
         adata.obs['condition'] = condition
@@ -208,14 +221,9 @@ def csv_to_h5ad(csv_path, output_path=None):
     adata.obs_names = cell_names
     adata.var_names = gene_names
 
-    # Try to extract sample info from barcode patterns
-    if '_' in cell_names[0]:
-        samples = [c.rsplit('_', 1)[0] if '_' in c else 'unknown' for c in cell_names]
-        adata.obs['sample'] = samples
-    elif cell_names[0].count('-') >= 1:
-        suffixes = [c.split('-')[-1] if '-' in c else '1' for c in cell_names]
-        if len(set(suffixes)) > 1 and len(set(suffixes)) < 50:
-            adata.obs['sample'] = [f"sample_{s}" for s in suffixes]
+    adata = drop_spike_ins(adata)
+    name = csv_path.name.split('.')[0]
+    assign_samples(adata, name)
 
     if output_path is None:
         csv_name = csv_path.stem
@@ -231,6 +239,70 @@ def csv_to_h5ad(csv_path, output_path=None):
 
 
 # MTX → h5ad
+
+def read_name_file(path) -> tuple[list, list]:
+    """(names, ids) from a barcodes, features or genes file.
+
+    Three layouts occur in deposits:
+
+    - 10x: tab-separated, no header; features carry 'id, symbol, type'.
+      Names are the symbols (the id where a symbol is blank), ids the
+      first column.
+    - A plain list, one name per line (R 'writeLines').
+    - R 'write.csv' of a vector: a '"","x"' header, then '"1","name"'
+      rows (GSE198835). Read as a plain list, these give the header as
+      a name and every name wrapped in quotes and a row number.
+
+    For barcodes and plain lists, names and ids are the same list.
+    """
+    path = Path(path)
+    opener = gzip.open if path.name.lower().endswith('.gz') else open
+    with opener(path, 'rt') as f:
+        first = f.readline().rstrip('\r\n')
+
+    if '\t' in first:
+        df = pd.read_csv(path, sep='\t', header=None, dtype=str, keep_default_na=False)
+    elif ',' in first and first.startswith('"'):
+        header_fields = [s.strip().strip('"') for s in first.split(',')]
+        has_header = header_fields[0] == '' or header_fields == ['x']
+        df = pd.read_csv(path, sep=',', header=0 if has_header else None, dtype=str,
+                         keep_default_na=False)
+        # write.csv puts the row number first: '"1","Xkr4"'.
+        if (df.shape[1] >= 2
+                and df.iloc[:, 0].tolist() == [str(i) for i in range(1, len(df) + 1)]):
+            df = df.iloc[:, 1:]
+        df.columns = range(df.shape[1])
+    else:
+        df = pd.read_csv(path, sep='\t', header=None, dtype=str, keep_default_na=False,
+                         quoting=3)
+        df[0] = df[0].str.strip('"')
+
+    ids = df[0].tolist()
+    if df.shape[1] >= 2:
+        names = [n if n else i for n, i in zip(df[1], ids)]
+    else:
+        names = list(ids)
+    return names, ids
+
+
+def cells_by_genes(matrix, n_genes: int, n_cells: int, source: str = 'matrix'):
+    """Return 'matrix' as a cells x genes CSR matrix, oriented by the name counts.
+
+    MatrixMarket deposits are genes x cells (10x, Seurat 'writeMM'), but
+    the shape is checked rather than assumed. A matrix whose shape matches
+    neither orientation raises ValueError: naming its rows and columns by
+    position would label every gene and cell wrongly. A square matrix is
+    taken to be genes x cells.
+    """
+    r, c = matrix.shape
+    if (r, c) == (n_genes, n_cells):
+        return matrix.T.tocsr()
+    if (r, c) == (n_cells, n_genes):
+        return matrix.tocsr()
+    raise ValueError(
+        f"{source}: the matrix is {r:,} x {c:,}, but its name files list "
+        f"{n_genes:,} genes and {n_cells:,} barcodes.")
+
 
 def mtx_to_h5ad(mtx_path, output_path=None, genes_path=None, barcodes_path=None,
                 metadata_path=None, clusters_path=None):
@@ -276,36 +348,41 @@ def mtx_to_h5ad(mtx_path, output_path=None, genes_path=None, barcodes_path=None,
                 barcodes_path = matches[0]
                 break
 
-    # Load the matrix.
-    X = mmread(str(mtx_path))
-    X = X.T.tocsr().astype(np.float32)  # genes x cells -> cells x genes
-
-    # Load gene names.
-    genes = None
+    genes = gene_ids = barcodes = None
     if genes_path and Path(genes_path).exists():
-        genes_df = pd.read_csv(genes_path, sep='\t', header=None)
-        if genes_df.shape[1] >= 2:
-            genes = genes_df.iloc[:, 1].astype(str).tolist()
-        else:
-            genes = genes_df.iloc[:, 0].astype(str).tolist()
-
-    # Load barcodes.
-    barcodes = None
+        genes, gene_ids = read_name_file(genes_path)
     if barcodes_path and Path(barcodes_path).exists():
-        barcodes_df = pd.read_csv(barcodes_path, sep='\t', header=None)
-        barcodes = barcodes_df.iloc[:, 0].astype(str).tolist()
+        barcodes, _ = read_name_file(barcodes_path)
+
+    # Orient by the name files. Without one of them the shape cannot be
+    # checked, and the deposit convention (genes x cells) is assumed.
+    X = mmread(str(mtx_path))
+    if genes is not None and barcodes is not None:
+        X = cells_by_genes(X, len(genes), len(barcodes), mtx_path.name)
+    else:
+        X = X.T.tocsr()
+    X = X.astype(np.float32)
 
     adata = sc.AnnData(X=X)
-
-    if genes and len(genes) == adata.n_vars:
+    if genes is not None:
+        if len(genes) != adata.n_vars:
+            raise ValueError(
+                f"{Path(genes_path).name} lists {len(genes):,} genes; "
+                f"the matrix has {adata.n_vars:,}.")
         adata.var_names = genes
+        adata.var['gene_ids'] = gene_ids
     else:
         adata.var_names = [f"Gene_{i}" for i in range(adata.n_vars)]
-
-    if barcodes and len(barcodes) == adata.n_obs:
+    if barcodes is not None:
+        if len(barcodes) != adata.n_obs:
+            raise ValueError(
+                f"{Path(barcodes_path).name} lists {len(barcodes):,} barcodes; "
+                f"the matrix has {adata.n_obs:,}.")
         adata.obs_names = barcodes
     else:
         adata.obs_names = [f"Cell_{i}" for i in range(adata.n_obs)]
+    adata.obs_names_make_unique()
+    adata.var_names_make_unique()
 
     # Optional cell metadata.
     if metadata_path and Path(metadata_path).exists():
@@ -344,6 +421,9 @@ def mtx_to_h5ad(mtx_path, output_path=None, genes_path=None, barcodes_path=None,
                 if len(coord_vals) == adata.n_obs:
                     adata.obsm[embed_key] = coord_vals.astype(np.float32)
 
+    adata = drop_spike_ins(adata)
+    assign_samples(adata, _extract_sample_name(mtx_path))
+
     if output_path:
         output_path = Path(output_path)
         output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -353,6 +433,32 @@ def mtx_to_h5ad(mtx_path, output_path=None, genes_path=None, barcodes_path=None,
 
 
 # 10X folder → AnnData
+
+def find_matrix_folder(folder) -> Optional[Path]:
+    """The folder below 'folder' that holds a 10x matrix and its barcodes.
+
+    Pipelines write more than the matrix: DNBelab C4 output has
+    '01.data/', '02.count/', '04.report/' and both a 'raw_matrix' (every
+    barcode) and a 'filter_matrix' (the cells). When several folders
+    hold a matrix, the one whose path names it filtered ('filter',
+    'filtered') is used; when that does not single one out, ValueError
+    lists them, since picking the raw one silently would import empty
+    droplets. Returns None when no folder holds one.
+    """
+    folder = Path(folder)
+    found = sorted({m.parent for pattern in ("matrix.mtx.gz", "matrix.mtx")
+                    for m in folder.rglob(pattern)
+                    if any(m.parent.glob("barcodes.tsv*"))})
+    if len(found) <= 1:
+        return found[0] if found else None
+    filtered = [f for f in found
+                if any('filter' in part.lower() for part in f.relative_to(folder).parts)]
+    if len(filtered) == 1:
+        return filtered[0]
+    raise ValueError(
+        f"{folder.name} holds several matrices; keep one: "
+        + ", ".join(str(f.relative_to(folder)) for f in found))
+
 
 def load_10x_folder(folder, cells_only=False, progress=None):
     """Load 10X Genomics data from a Cell Ranger output folder.
@@ -377,6 +483,11 @@ def load_10x_folder(folder, cells_only=False, progress=None):
     -------
     anndata.AnnData
     """
+    return drop_spike_ins(_read_10x_folder(folder, cells_only, progress), progress)
+
+
+def _read_10x_folder(folder, cells_only, progress):
+    """The 10x folder as read, spike-ins included (see load_10x_folder)."""
     import scanpy as sc
     import anndata
     from scipy.io import mmread
@@ -386,11 +497,12 @@ def load_10x_folder(folder, cells_only=False, progress=None):
     has_gzipped = (folder / "matrix.mtx.gz").exists()
     has_uncompressed = (folder / "matrix.mtx").exists()
 
-    # Cell Ranger v2 nests files under a genome subfolder (e.g. mm10/, hg19/).
+    # The matrix may sit deeper: Cell Ranger v2 nests it under a genome
+    # folder (mm10/), DNBelab C4 under '<sample>/02.count/filter_matrix/'.
     if not has_gzipped and not has_uncompressed:
-        subdirs = [d for d in folder.iterdir() if d.is_dir() and not d.name.startswith('.')]
-        if len(subdirs) == 1:
-            folder = subdirs[0]
+        nested = find_matrix_folder(folder)
+        if nested is not None:
+            folder = nested
             has_gzipped = (folder / "matrix.mtx.gz").exists()
             has_uncompressed = (folder / "matrix.mtx").exists()
 
@@ -575,6 +687,7 @@ def assemble_h5ad_from_r_export(intermediate_dir, prefix, h5ad_path):
         except (OSError, KeyError, ValueError):
             pass
 
+    adata = drop_spike_ins(adata)
     h5ad_path.parent.mkdir(parents=True, exist_ok=True)
     adata.write(h5ad_path)
 
@@ -763,7 +876,52 @@ def find_10x_files(folder) -> List[dict]:
                     'barcodes': barcodes_file,
                 })
 
+    # Any other matrix with a name-file pair beside it, such as
+    # 'GSE198835_Brain_All_RNAcounts.mtx.gz' with 'GSE198835_Brain_barcodes.tsv.gz'.
+    found = {s['matrix'] for s in samples}
+    loose = [m for m in list(folder.glob("*.mtx.gz")) + list(folder.glob("*.mtx"))
+             if m not in found]
+    for mtx_file in sorted(loose):
+        barcodes_file = _sibling_name_file(mtx_file, ('barcodes',))
+        features_file = _sibling_name_file(mtx_file, ('features', 'genes'))
+        if barcodes_file and features_file:
+            prefix = barcodes_file.name[:barcodes_file.name.lower().index('barcodes')]
+            sample = prefix.rstrip('._-') or mtx_file.name.split('.')[0]
+            samples.append({
+                'folder': folder,
+                'prefix': sample,
+                'sample': sample,
+                'matrix': mtx_file,
+                'features': features_file,
+                'barcodes': barcodes_file,
+            })
+
     return samples
+
+
+_NAME_FILE_SUFFIXES = ('.tsv', '.tsv.gz', '.txt', '.txt.gz', '.csv', '.csv.gz')
+
+
+def _sibling_name_file(mtx_file: Path, words: tuple) -> Optional[Path]:
+    """The barcodes or features file that belongs with 'mtx_file'.
+
+    A candidate's name is '<prefix><word><rest>', where 'word' is one of
+    'words' and the matrix's name starts with '<prefix>'. The candidate
+    with the longest non-empty prefix wins, so 'GSE198835_Brain_barcodes'
+    pairs with 'GSE198835_Brain_All_RNAcounts.mtx.gz' and not with
+    'GSE198835_Adipose_Macrophages_RNAcounts.mtx.gz'.
+    """
+    best, best_len = None, 0
+    matrix_name = mtx_file.name.lower()
+    for path in mtx_file.parent.iterdir():
+        name = path.name.lower()
+        if not path.is_file() or not name.endswith(_NAME_FILE_SUFFIXES):
+            continue
+        for word in words:
+            i = name.find(word)
+            if i > best_len and matrix_name.startswith(name[:i]):
+                best, best_len = path, i
+    return best
 
 
 def load_prefixed_10x(sample_info: dict, cells_only=False, progress=None):
@@ -791,38 +949,17 @@ def load_prefixed_10x(sample_info: dict, cells_only=False, progress=None):
     if cells_only:
         from kosmic.scrna.load import large_10x
         if large_10x.is_large(matrix_path):
-            return large_10x.load_large_10x(
-                matrix_path, features_path, barcodes_path, progress=progress)
+            return drop_spike_ins(large_10x.load_large_10x(
+                matrix_path, features_path, barcodes_path, progress=progress), progress)
 
-    # Read matrix
     if str(matrix_path).endswith('.gz'):
         with gzip.open(matrix_path, 'rb') as f:
-            matrix = mmread(f).T.tocsr()
+            matrix = mmread(f)
     else:
-        matrix = mmread(matrix_path).T.tocsr()
-
-    # Read barcodes
-    if str(barcodes_path).endswith('.gz'):
-        with gzip.open(barcodes_path, 'rt') as f:
-            barcodes = [line.strip().split('\t')[0] for line in f]
-    else:
-        with open(barcodes_path, 'r') as f:
-            barcodes = [line.strip().split('\t')[0] for line in f]
-
-    # Read features/genes
-    if str(features_path).endswith('.gz'):
-        with gzip.open(features_path, 'rt') as f:
-            features = [line.strip().split('\t') for line in f]
-    else:
-        with open(features_path, 'r') as f:
-            features = [line.strip().split('\t') for line in f]
-
-    if len(features[0]) >= 2:
-        gene_names = [f[1] if len(f) > 1 and f[1] else f[0] for f in features]
-        gene_ids = [f[0] for f in features]
-    else:
-        gene_names = [f[0] for f in features]
-        gene_ids = gene_names
+        matrix = mmread(matrix_path)
+    barcodes, _ = read_name_file(barcodes_path)
+    gene_names, gene_ids = read_name_file(features_path)
+    matrix = cells_by_genes(matrix, len(gene_names), len(barcodes), matrix_path.name)
 
     adata = AnnData(X=matrix)
     adata.obs_names = barcodes
@@ -831,7 +968,7 @@ def load_prefixed_10x(sample_info: dict, cells_only=False, progress=None):
     adata.obs_names_make_unique()
     adata.var_names_make_unique()
 
-    return adata
+    return drop_spike_ins(adata, progress)
 
 
 def load_10x_multi_sample(
@@ -875,6 +1012,7 @@ def load_10x_multi_sample(
 
     adata_list = []
     sample_names = []
+    failures = []
 
     for sample_info in samples:
         sample_name = sample_info['sample']
@@ -891,11 +1029,13 @@ def load_10x_multi_sample(
             adata.obs['sample'] = sample_name
             adata_list.append(adata)
             sample_names.append(sample_name)
-        except (OSError, ValueError, KeyError):
-            continue
+        except (OSError, ValueError, KeyError) as exc:
+            failures.append(f"{sample_name}: {exc}")
+            if progress_callback:
+                progress_callback(f"  Could not load {sample_name}: {exc}")
 
     if not adata_list:
-        raise RuntimeError("Failed to load any samples.")
+        raise RuntimeError("Failed to load any samples:\n" + "\n".join(failures))
 
     if len(adata_list) > 1:
         adata_combined = sc.concat(adata_list, label='sample', keys=sample_names)
@@ -916,19 +1056,31 @@ def load_10x_multi_sample(
 
 # TSV/CSV expression matrix → AnnData (chunked + featureCounts support)
 
+#: Words in 10x file names that say what the file is, not which sample.
+_GENERIC_10X_WORDS = ['filtered', 'feature', 'features', 'bc', 'barcodes', 'h5']
+
+
 def _extract_sample_name(file_path):
     """Extract a meaningful sample name from a filename."""
     p = Path(file_path)
     file_name = p.stem
-    for ext in ['.tsv', '.csv', '.txt', '.gz']:
+    for ext in ['.tsv', '.csv', '.txt', '.gz', '.h5']:
         if file_name.endswith(ext):
             file_name = file_name[:-len(ext)]
 
     generic_names = ['matrix', 'gene', 'counts', 'count', 'data', 'expression', 'raw', 'csv', 'tsv']
 
     sample_name = file_name
+    parts = file_name.split('_')
+    if len(parts) > 1 and re.fullmatch(r'GSM\d+', parts[0]):
+        # A GEO sample file: everything after the GSM id except the generic
+        # words, so 'GSM6705227_MCAM-WT_1-WT_1_raw' and '..._MCAM-WT_2-WT_2_raw'
+        # stay two samples rather than both becoming 'MCAM-WT'.
+        rest = [q for q in parts[1:]
+                if q and q.lower() not in generic_names + _GENERIC_10X_WORDS]
+        if rest:
+            return '_'.join(rest)
     if '_' in file_name:
-        parts = file_name.split('_')
         # Skip GSM prefix, take first non-generic part.
         for part in parts:
             if part and not part.startswith('GSM') and part.lower() not in generic_names:
@@ -1003,6 +1155,9 @@ def tsv_to_h5ad(tsv_path, progress_callback=None):
             tsv_path, sep, skip_rows, compression, progress_callback
         )
     else:
+        short_header = header_is_short(tsv_path, sep, skip_rows)
+        # With a short header pandas takes the first column as the index
+        # itself; set_index would then move the first cell's counts there.
         df = pd.read_csv(tsv_path, sep=sep, skiprows=skip_rows, compression=compression)
         _status(f"Raw shape: {df.shape[0]} rows x {df.shape[1]} cols")
 
@@ -1013,7 +1168,8 @@ def tsv_to_h5ad(tsv_path, progress_callback=None):
             _status("Detected featureCounts format")
             X, gene_names, cell_names = _parse_featurecounts(df)
         else:
-            df = df.set_index(df.columns[0])
+            if not short_header:
+                df = df.set_index(df.columns[0])
             X, gene_names, cell_names = _orient_matrix(df, progress_callback)
 
     # Create AnnData
@@ -1023,13 +1179,39 @@ def tsv_to_h5ad(tsv_path, progress_callback=None):
     adata.obs_names_make_unique()
     adata.var_names_make_unique()
 
-    # Set sample name
-    sample_name = _extract_sample_name(tsv_path)
-    adata.obs['sample'] = sample_name
+    adata = drop_spike_ins(adata, progress_callback)
+    # One sample per file, unless the cell names say otherwise.
+    assign_samples(adata, _extract_sample_name(tsv_path))
     adata.obs['file'] = tsv_path.name
 
-    _status(f"Loaded: {adata.n_obs:,} cells x {adata.n_vars:,} genes (sample: {sample_name})")
+    n_samples = adata.obs['sample'].nunique()
+    _status(f"Loaded: {adata.n_obs:,} cells x {adata.n_vars:,} genes "
+            + (f"({n_samples} samples from the cell names)" if n_samples > 1
+               else f"(sample: {adata.obs['sample'].iloc[0]})"))
     return adata
+
+
+def header_is_short(path, sep: str, skip_rows: int = 0) -> bool:
+    """True when the header row has one field fewer than the first data row.
+
+    R's 'write.table' leaves out the name of the row-name column, so the
+    header lists only the cells and every data row starts with the gene
+    (GSE143758). Read as an ordinary table, the first cell's column would
+    become the gene names and that cell would be lost.
+    """
+    import csv
+    path = Path(path)
+    opener = gzip.open if path.name.lower().endswith('.gz') else open
+    with opener(path, 'rt', newline='') as f:
+        reader = csv.reader(f, delimiter=sep)
+        try:
+            for _ in range(skip_rows):
+                next(reader)
+            header = next(reader)
+            first_row = next(reader)
+        except StopIteration:
+            return False
+    return len(first_row) == len(header) + 1
 
 
 def _tsv_chunked_load(tsv_path, sep, skip_rows, compression, progress_callback=None):
@@ -1038,10 +1220,13 @@ def _tsv_chunked_load(tsv_path, sep, skip_rows, compression, progress_callback=N
         if progress_callback:
             progress_callback(msg)
 
-    # Read header
+    # Read header. With a short header (no name for the gene column) every
+    # header field is a cell; otherwise the first one names the gene column.
     header_df = pd.read_csv(tsv_path, sep=sep, skiprows=skip_rows,
                             compression=compression, nrows=0)
     columns = header_df.columns.tolist()
+    if header_is_short(tsv_path, sep, skip_rows):
+        columns = [''] + columns
 
     # Count rows
     _status("Counting rows...")
@@ -1181,7 +1366,7 @@ def _orient_matrix(df, progress_callback=None):
 
 # 10X HDF5 (.h5) → AnnData (with CellBender extras)
 
-def h5_to_h5ad(h5_path):
+def h5_to_h5ad(h5_path, progress=None):
     """
     Convert a 10X HDF5 (.h5) file to AnnData.
 
@@ -1193,6 +1378,8 @@ def h5_to_h5ad(h5_path):
     ----------
     h5_path : str or Path
         Path to the .h5 file.
+    progress : callable(str), optional
+        Receives the message when an unfiltered file is reduced to its cells.
 
     Returns
     -------
@@ -1205,11 +1392,13 @@ def h5_to_h5ad(h5_path):
     h5_path = Path(h5_path)
     adata = sc.read_10x_h5(str(h5_path))
 
-    # Extract sample name
-    sample_name = _extract_sample_name(h5_path)
-    adata.obs['sample'] = sample_name
-    adata.obs['source_file'] = h5_path.name
+    # An unfiltered file ('raw_feature_bc_matrix.h5') keeps only its cells.
+    from kosmic.scrna.load.large_10x import keep_cells
     adata.var_names_make_unique()
+    adata = drop_spike_ins(adata, progress)
+    adata = keep_cells(adata, h5_path.name, progress=progress)
+    assign_samples(adata, _extract_sample_name(h5_path))
+    adata.obs['source_file'] = h5_path.name
 
     # Try to extract CellBender extras
     try:

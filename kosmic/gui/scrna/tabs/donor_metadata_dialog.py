@@ -1,7 +1,9 @@
 # "Add donor metadata from table..." on the Inspect step.
 #
-# A paper's supplementary table joined onto obs by sample id. The dialog
-# shows how the table's key column lines up with the study's samples,
+# A paper's supplementary table joined onto obs by sample id, or a per-cell
+# table (a depositor's cell annotation) joined by cell name. The dialog
+# shows how the table's key column lines up with the study's samples or
+# cells (whichever it matches better; see donor_metadata.match_level),
 # lists the table's columns with their distinct values so the user can
 # choose which to bring in (sex- and age-like columns pre-selected,
 # nothing else), and applies the chosen ones. The analysis lives in
@@ -22,7 +24,7 @@ from kosmic.gui.shared.widgets import (
     SecondaryLabel, StatusLabel,
 )
 from kosmic.scrna.inspect.donor_metadata import (
-    column_summary, match_column, match_report, read_table, safe_obs_name,
+    column_summary, match_level, match_report, read_table, safe_obs_name,
     suggested_columns,
 )
 
@@ -31,7 +33,8 @@ class DonorMetadataDialog(QDialog):
     """Pick a table, match its key column to the sample column, choose
     columns, apply. ``result()`` is Accepted when something was applied;
     ``chosen`` then holds ``{table column: obs name}``, ``table`` the
-    DataFrame and ``key_column`` the matched column."""
+    DataFrame, ``key_column`` the matched column and ``level`` 'sample'
+    or 'cell', what that column was matched against."""
 
     def __init__(self, adata, sample_col: str, parent=None):
         super().__init__(parent)
@@ -40,18 +43,22 @@ class DonorMetadataDialog(QDialog):
         self._adata = adata
         self._sample_col = sample_col
         self._samples = [str(s) for s in adata.obs[sample_col].astype(str).unique()]
+        self._cells = [str(c) for c in adata.obs_names]
         self.table = None
         self.key_column = None
+        self.level = 'sample'
         self.chosen: dict = {}
 
         lay = QVBoxLayout(self)
         lay.setSpacing(8)
         lay.addWidget(CaptionLabel(
-            "A CSV, TSV or Excel table with one row per donor or sample, "
-            "such as a paper's supplementary table. One of its columns has "
-            f"to hold the same ids as the study's sample column "
-            f"('{sample_col}', {len(self._samples)} samples). Only the "
-            "columns you tick are added; each becomes one value per cell."))
+            "A CSV, TSV, Excel or R (.rds) table with one row per donor or "
+            "sample, such as a paper's supplementary table, or one row per "
+            "cell, such as a depositor's cell annotation. One of its columns "
+            f"has to hold the same ids as the study's sample column "
+            f"('{sample_col}', {len(self._samples)} samples) or the cell "
+            "names. Only the columns you tick are added; each becomes one "
+            "value per cell."))
 
         file_row = QHBoxLayout()
         self._path_edit = QLineEdit()
@@ -64,7 +71,7 @@ class DonorMetadataDialog(QDialog):
         lay.addLayout(file_row)
 
         key_row = QHBoxLayout()
-        key_row.addWidget(QLabel("Column holding the sample ids:"))
+        key_row.addWidget(QLabel("Column holding the sample ids or cell names:"))
         self._key_combo = NoScrollComboBox()
         self._key_combo.currentTextChanged.connect(self._on_key_changed)
         key_row.addWidget(self._key_combo, 1)
@@ -105,7 +112,7 @@ class DonorMetadataDialog(QDialog):
     def _browse(self):
         path, _ = QFileDialog.getOpenFileName(
             self, "Donor metadata table", "",
-            "Tables (*.csv *.tsv *.txt *.xlsx *.xls);;All files (*)")
+            "Tables (*.csv *.tsv *.txt *.xlsx *.xls *.rds);;All files (*)")
         if path:
             self.load_table(path)
 
@@ -118,7 +125,7 @@ class DonorMetadataDialog(QDialog):
             self._match_label.set_state('warning')
             return
         self._path_edit.setText(str(path))
-        guess = match_column(self.table, self._samples)
+        guess, _ = match_level(self.table, self._samples, self._cells)
         self._key_combo.blockSignals(True)
         self._key_combo.clear()
         self._key_combo.addItems([str(c) for c in self.table.columns])
@@ -131,17 +138,27 @@ class DonorMetadataDialog(QDialog):
         if self.table is None or not key:
             return
         self.key_column = key
-        rep = match_report(self.table, key, self._samples)
-        text = (f"{rep.n_matched} of {rep.n_samples} samples matched on "
+        by_sample = match_report(self.table, key, self._samples)
+        by_cell = match_report(self.table, key, self._cells)
+        frac = lambda r: r.n_matched / r.n_samples if r.n_samples else 0.0  # noqa: E731
+        self.level = 'cell' if frac(by_cell) > frac(by_sample) else 'sample'
+        rep = by_cell if self.level == 'cell' else by_sample
+        unit = 'cells' if self.level == 'cell' else 'samples'
+        text = (f"{rep.n_matched:,} of {rep.n_samples:,} {unit} matched on "
                 f"'{key}'.")
         state = 'success'
-        if rep.unmatched_samples:
+        if self.level == 'cell' and rep.unmatched_samples:
+            text += (f" {len(rep.unmatched_samples):,} cells are not in the table "
+                     "and will get blank values.")
+            state = 'warning'
+        elif rep.unmatched_samples:
             shown = ', '.join(rep.unmatched_samples[:6])
             more = f" (+{len(rep.unmatched_samples) - 6} more)" if len(rep.unmatched_samples) > 6 else ""
             text += f" Not in the table, will get blank values: {shown}{more}."
             state = 'warning'
         if rep.unmatched_rows:
-            text += f" {len(rep.unmatched_rows)} table row(s) match no sample and are ignored."
+            text += (f" {len(rep.unmatched_rows):,} table row(s) match no "
+                     f"{unit[:-1]} and are ignored.")
         if rep.duplicate_keys:
             text += (f" Duplicate ids in the table (first row used): "
                      f"{', '.join(rep.duplicate_keys[:4])}.")

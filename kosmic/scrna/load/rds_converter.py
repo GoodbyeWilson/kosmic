@@ -92,6 +92,22 @@ gc_full <- function() {
   for(i in 1:3) gc(verbose = FALSE, full = TRUE)
 }
 
+# A '.rds.gz' is an RDS file gzipped once more. Stream one gzip layer to a
+# temporary file in 64 MB pieces, then readRDS it: readRDS removes the RDS
+# file's own compression, if it has any. Reading the whole file into one
+# raw vector instead reserved ten times the file's size (29 GB for a
+# 2.9 GB deposit).
+gunzip_to_temp <- function(path) {
+  out <- tempfile(fileext = ".rds")
+  con_in <- gzfile(path, "rb")
+  con_out <- file(out, "wb")
+  on.exit({ close(con_in); close(con_out) })
+  while (length(chunk <- readBin(con_in, "raw", 64 * 1024^2)) > 0) {
+    writeBin(chunk, con_out)
+  }
+  out
+}
+
 message("PROGRESS:5:Loading R object file...")
 
 if (is_robj) {
@@ -134,21 +150,7 @@ if (is_robj) {
   is_gzipped <- endsWith(tolower(file_path), ".gz")
   if (is_gzipped) {
     message("Decompressing gzipped RDS file...")
-    con <- gzfile(file_path, "rb")
-    raw_data <- readBin(con, "raw", file.info(file_path)$size * 10)
-    close(con)
-    # Check for double-gzip
-    if (length(raw_data) >= 2 && raw_data[1] == as.raw(0x1f) && raw_data[2] == as.raw(0x8b)) {
-      message("Detected double-gzipped file, decompressing again...")
-      temp_file <- tempfile()
-      writeBin(raw_data, temp_file)
-      con <- gzfile(temp_file, "rb")
-      raw_data <- readBin(con, "raw", length(raw_data) * 10)
-      close(con)
-      unlink(temp_file)
-    }
-    temp_rds <- tempfile(fileext = ".rds")
-    writeBin(raw_data, temp_rds)
+    temp_rds <- gunzip_to_temp(file_path)
     message("Loading RDS data...")
     obj <- readRDS(temp_rds)
     unlink(temp_rds)
@@ -258,6 +260,18 @@ gc_full <- function() {
   for(i in 1:3) gc(verbose = FALSE, full = TRUE)
 }
 
+# See the same helper in the export script above.
+gunzip_to_temp <- function(path) {
+  out <- tempfile(fileext = ".rds")
+  con_in <- gzfile(path, "rb")
+  con_out <- file(out, "wb")
+  on.exit({ close(con_in); close(con_out) })
+  while (length(chunk <- readBin(con_in, "raw", 64 * 1024^2)) > 0) {
+    writeBin(chunk, con_out)
+  }
+  out
+}
+
 cat("Memory-efficient RDS loading...\n")
 
 is_gzipped <- grepl("\\.gz$", file_path, ignore.case = TRUE)
@@ -265,22 +279,11 @@ is_gzipped <- grepl("\\.gz$", file_path, ignore.case = TRUE)
 tryCatch({
   if (is_gzipped) {
     cat("Decompressing gzipped file...\n")
-    con <- gzfile(file_path, "rb")
-    raw_data <- readBin(con, "raw", file.info(file_path)$size * 10)
-    close(con)
-    if (length(raw_data) >= 2 && raw_data[1] == as.raw(0x1f) && raw_data[2] == as.raw(0x8b)) {
-      cat("Detected double-gzipped file, decompressing again...\n")
-      temp_file <- tempfile()
-      writeBin(raw_data, temp_file)
-      rm(raw_data); gc_full()
-      con <- gzfile(temp_file, "rb")
-      raw_data <- readBin(con, "raw", file.info(temp_file)$size * 10)
-      close(con)
-      unlink(temp_file)
-    }
+    temp_rds <- gunzip_to_temp(file_path)
     cat("Loading object from decompressed data...\n")
-    obj <- unserialize(raw_data)
-    rm(raw_data); gc_full()
+    obj <- readRDS(temp_rds)
+    unlink(temp_rds)
+    gc_full()
   } else {
     obj <- readRDS(file_path)
   }

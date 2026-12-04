@@ -1712,9 +1712,12 @@ class ConvertTab(SidebarTabbedPage):
             return
         written = apply_metadata(
             self.adata, sample_col, dlg.table, dlg.key_column,
-            list(dlg.chosen), rename=dlg.chosen)
-        rep = match_report(dlg.table, dlg.key_column,
-                           self.adata.obs[sample_col].astype(str).unique())
+            list(dlg.chosen), rename=dlg.chosen, by=dlg.level)
+        by_cell = dlg.level == 'cell'
+        ids = (self.adata.obs_names if by_cell
+               else self.adata.obs[sample_col].astype(str).unique())
+        rep = match_report(dlg.table, dlg.key_column, ids)
+        unit = 'cells' if by_cell else 'samples'
         # Re-read the summary so the new columns appear in the column
         # browser, the mapping combos and the Samples tab; a sex-like
         # column is offered for the Sex designation there.
@@ -1725,18 +1728,24 @@ class ConvertTab(SidebarTabbedPage):
         self._populate_samples_table()
         save_h5ad(self.adata, self.h5ad_path)
         if hasattr(self.main_window, 'record_provenance'):
-            self.main_window.record_provenance('donor_metadata', {
+            params = {
                 'table': Path(self._last_donor_table_path(dlg)).name,
                 'key_column': dlg.key_column,
+                'matched_on': dlg.level,
                 'columns': written,
-                'n_samples': rep.n_samples,
-                'n_matched': rep.n_matched,
-                'unmatched_samples': rep.unmatched_samples,
-            })
+            }
+            if by_cell:
+                # Cell names are too many to list; the count is recorded.
+                params.update({'n_cells': rep.n_samples, 'n_matched': rep.n_matched,
+                               'n_unmatched_cells': len(rep.unmatched_samples)})
+            else:
+                params.update({'n_samples': rep.n_samples, 'n_matched': rep.n_matched,
+                               'unmatched_samples': rep.unmatched_samples})
+            self.main_window.record_provenance('donor_metadata', params)
         self.main_window.set_adata(self.adata, str(self.h5ad_path))
         self._set_status_text(
             f"Added {', '.join(written)} from the table "
-            f"({rep.n_matched} of {rep.n_samples} samples matched). "
+            f"({rep.n_matched:,} of {rep.n_samples:,} {unit} matched). "
             "Designate a sex column under Dataset Mapping if you added one, "
             "then Save Setup.")
 

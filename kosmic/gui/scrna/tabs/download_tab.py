@@ -826,6 +826,13 @@ class DownloadTab(SimplePage):
                         "*expression*.csv.gz", "*expression*.csv", "GSM*.csv",
                         "*.csv.gz", "*.csv"]:
             tsv_files.extend(raw_dir.glob(pattern))
+        # Tab-separated count tables named '.txt' (GSE143758's
+        # '..._UMIcounts.txt.gz'). Ones named 'matrix' are dense
+        # matrix.txt files, found by _find_matrix_txt_files.
+        for f in list(raw_dir.glob("*.txt.gz")) + list(raw_dir.glob("*.txt")):
+            name = f.name.lower()
+            if 'matrix' not in name and any(w in name for w in ('count', 'umi', 'expression')):
+                tsv_files.append(f)
 
         # Filter out metadata files (not count matrices)
         tsv_files = [f for f in tsv_files if 'metadata' not in f.name.lower()
@@ -997,6 +1004,13 @@ class DownloadTab(SimplePage):
                         join='outer', fill_value=0
                     )
                     merged.obs_names_make_unique()
+                    # concat drops uns; keep each file's import record
+                    # (cell filter, samples rule) for the 'load' stage.
+                    records = {key: dict(a.uns['kosmic_import'])
+                               for (_, a), key in zip(adatas_list, sample_keys)
+                               if a.uns.get('kosmic_import')}
+                    if records:
+                        merged.uns['kosmic_import'] = {'per_file': records}
 
                     output_path = processed_dir / "merged_samples.h5ad"
                     save_h5ad(merged, output_path)

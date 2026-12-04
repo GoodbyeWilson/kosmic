@@ -74,7 +74,35 @@ the working dataset has been processed.
   file with the suffix number (`GSE234052_1` … `GSE234052_6`). The
   series' GEO page says which sample each number is; rename the samples
   and set their conditions in the next steps. The empty droplets are not
-  imported, so ambient RNA cannot be estimated from them in KOSMIC.
+  imported, so ambient RNA cannot be estimated from them in KOSMIC. An
+  unfiltered 10x `.h5` (`raw_feature_bc_matrix.h5`) gets the same test
+  and the same thresholds. When a sample is deposited both filtered and
+  raw (`..._filtered_feature_bc_matrix.tar.gz` and
+  `..._raw_feature_bc_matrix.tar.gz`), only the filtered archive is
+  imported.
+- **Several samples in one matrix.** A combined deposit often records a
+  cell's sample only in the cell's name: `453_GAAGGGTAGCGCTGAA-1` (mouse
+  453), `AD-1-19-Hip_TGGATCATCGCTTGCT-1`, or a plate and well such as
+  `P209_A1`. When every cell name has such a tag in front of (or after)
+  its barcode or well, and there are at least two different tags, each
+  tag becomes a sample. The rule is recorded in the methods; check the
+  samples on the Inspect step. Per-cell labels that are not in the names
+  (genotype, region) can be added from a table there.
+- **ERCC spike-ins.** Plate-based protocols add 92 synthetic ERCC RNAs
+  to every well, and deposits keep them as rows beside the genes
+  (`ERCC-00002` …). They are not expression of the sample, so every
+  import removes them before quality control; the log and the methods
+  state how many were removed.
+- **Pipeline output rather than a matrix folder.** An archive that holds
+  a whole pipeline run (DNBelab C4: `01.data/`, `02.count/`,
+  `04.report/`) is searched for its matrix, and of a raw and a filtered
+  matrix the filtered one is imported. A sample that cannot be read is
+  named in the log with the reason, rather than skipped.
+- **Name files written by R.** Barcode and feature lists written with R's
+  `write.csv` (a `"","x"` header, then `"1","Xkr4"`) are read as lists of
+  names. A matrix whose size does not match its barcode and feature
+  lists stops the import with both sizes, rather than importing genes
+  and cells under placeholder names.
 - **An h5ad in `raw_data/`.** Its matrix of raw counts is imported: `X`
   when it holds counts, otherwise `.raw` or a layer. When `raw_data/`
   holds more than one h5ad, you choose which to import. When the file
