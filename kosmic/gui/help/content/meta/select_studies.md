@@ -13,8 +13,7 @@ used (`original_counts/`, `decontX_counts/`) and, for a per-cell-type
 run, the cell type's folder inside it. A study's own result is named
 `{study}_DE_{method}.csv`; a per-cell-type run writes one file per cell
 type, `{study}_{cell type}_DE_{method}.csv`, and each of those appears
-here as its own row (for example `Koenig_Endothelial_Cell`). Results
-saved directly in `statistics/` by earlier versions are found too.
+here as its own row (for example `Koenig_Endothelial_Cell`).
 
 DE results of the combined atlas (`_master`) are not listed. The atlas
 contains the cells of every study, so pooling its result with the

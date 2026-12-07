@@ -78,7 +78,7 @@ def test_the_runs_are_listed_whole_study_first(ws):
     # The whole-study run is shown first, with its own rule.
     assert ws.run_label() == 'Whole study'
     assert len(ws.de_results) == 6 and len(ws.significant_genes) == 4
-    assert ws.significance == (0.05, 0.0, False)
+    assert ws.significance == (0.05, 0.0)
 
 
 def test_choosing_a_cell_type_changes_the_results_and_rule(ws, study):
@@ -86,7 +86,7 @@ def test_choosing_a_cell_type_changes_the_results_and_rule(ws, study):
     assert ws.run_label() == 'Fibroblast'
     expected = pd.read_csv(de_run_dir(study, 'raw', 'Fibroblast') / 'S1_Fibroblast_DE_deseq2.csv')
     pd.testing.assert_frame_equal(ws.de_results, expected)
-    assert ws.significance == (0.1, 0.0, False)
+    assert ws.significance == (0.1, 0.0)
     assert len(ws.significant_genes) == 2
     detail = ws.run_bar.detail.text()
     assert 'DESeq2' in detail and 'Original counts' in detail
@@ -94,7 +94,7 @@ def test_choosing_a_cell_type_changes_the_results_and_rule(ws, study):
     assert '2 significant (FDR < 0.1)' in detail
 
     ws.run_bar.combo.setCurrentIndex(1)                 # Endothelial Cell
-    assert ws.significance == (0.05, 0.5, False)
+    assert ws.significance == (0.05, 0.5)
     assert '|log2FC| > 0.5' in ws.run_bar.detail.text()
 
 

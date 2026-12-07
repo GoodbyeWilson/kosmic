@@ -127,7 +127,7 @@ class DEWorkspace(QWidget):
         # Results
         self.de_results = None
         self.significant_genes = None
-        # (fdr, lfc_threshold, assumed) of the run shown: the rule its counts
+        # (fdr, lfc_threshold) of the run shown: the rule its counts
         # and files use (ADR-015). None until a run is made or loaded.
         self.significance = None
         self.pathway_coverage = None
@@ -324,8 +324,7 @@ class DEWorkspace(QWidget):
                                  run.cell_type if run is not None else None)
 
     def run_saved_folder(self):
-        """The folder to read the chosen run's saved outputs from: its own,
-        or for a whole-study run the flat folder of earlier versions
+        """The folder to read the chosen run's saved outputs from
         (kosmic.de.saved.downstream_dir)."""
         from kosmic.de.saved import downstream_dir
         if not self.project_dir:

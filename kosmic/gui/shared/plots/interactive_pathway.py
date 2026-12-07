@@ -38,27 +38,16 @@ class InteractivePathwayPlot(InteractivePlot):
         self.scene().sigMouseMoved.connect(self.on_mouse_move)
 
     def set_data(self, stats_df):
-        """Set pathway data from stats DataFrame.
-
-        Accepts either column-name convention: (Pathway, Effect_Size)
-        or (names, logfoldchanges).
-        """
+        """Set pathway data from a pathway DE table ('names',
+        'logfoldchanges', and 'pvals_adj' / 'se' when present)."""
         self.clear_plot_items()
 
-        if stats_df is None or len(stats_df) == 0:
+        if (stats_df is None or len(stats_df) == 0
+                or not {'names', 'logfoldchanges'} <= set(stats_df.columns)):
             self.show_unavailable_message()
             return
-
-        if 'names' in stats_df.columns and 'Pathway' not in stats_df.columns:
-            stats_df = stats_df.rename(columns={'names': 'Pathway'})
-        if ('logfoldchanges' in stats_df.columns
-                and 'Effect_Size' not in stats_df.columns):
-            stats_df = stats_df.rename(columns={'logfoldchanges': 'Effect_Size'})
-
-        if ('Pathway' not in stats_df.columns
-                or 'Effect_Size' not in stats_df.columns):
-            self.show_unavailable_message()
-            return
+        stats_df = stats_df.rename(columns={'names': 'Pathway',
+                                            'logfoldchanges': 'Effect_Size'})
 
         # Real data: drop the empty-state overlay before rendering.
         self.hide_unavailable_message()

@@ -66,12 +66,13 @@ def study_weights(datasets) -> np.ndarray:
 
 
 def weighted_z(z_signed, p_valid, weights):
-    """Σ wᵢzᵢ / √(Σ wᵢ²) per gene over the studies in 'p_valid'; 0 where
-    no study tested the gene. 'weights' is one weight per study (column)."""
+    """Σ wᵢzᵢ / √(Σ wᵢ²) per gene over the studies in 'p_valid'; blank (NaN)
+    where no study tested the gene. 'weights' is one weight per study (column)."""
     w = np.where(p_valid, np.asarray(weights, dtype=float)[None, :], 0.0)
     norm = np.sqrt((w ** 2).sum(axis=1))
     with np.errstate(divide='ignore', invalid='ignore'):
-        return np.where(norm > 0, (w * z_signed).sum(axis=1) / norm, 0.0)
+        return np.where(norm > 0, (w * z_signed).sum(axis=1) / np.where(norm > 0, norm, 1.0),
+                        np.nan)
 
 
 def stouffer_fast(datasets, min_studies=MIN_STUDIES, progress_callback=None):

@@ -8,7 +8,7 @@ on the y axis.
 
 Genes with FDR < 0.05 are red (up in the disease group) or blue (down);
 all other genes are grey. **Min |log2FC|** also requires the log2 fold
-change to exceed a value. It starts from the value the DE run was made with, so the figure counts the same genes as the run's files; a run saved before KOSMIC recorded the value is shown with 0.25, the setting of the time, and the tooltip says the value is assumed. The dotted line marks the FDR
+change to exceed a value. It starts from the value the DE run was made with, so the figure counts the same genes as the run's files. The dotted line marks the FDR
 threshold.
 
 ## Labels

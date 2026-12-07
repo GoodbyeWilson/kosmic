@@ -77,7 +77,7 @@ def _build_rank_matrices(datasets):
                 study_info[gene] = []
             study_info[gene].append({
                 'logfc': float(lfc_arr[j]),
-                'se': float(se_arr[j]) if np.isfinite(se_arr[j]) else 0.0,
+                'se': float(se_arr[j]),
                 'dataset': ds_name,
                 'signed_rank': float((1.0 - 2.0 * r_up[j]) if r_up[j] < r_down[j]
                                      else -(1.0 - 2.0 * r_down[j])),

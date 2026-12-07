@@ -34,7 +34,6 @@ DEFAULT_FDR                  = _cfg["significance"]["fdr"]
 DEFAULT_LFC_THRESHOLD        = 0.0
 # What a run saved before the gate was recorded was made with: the
 # configuration value of that time.
-LEGACY_LFC_THRESHOLD         = 0.25
 
 # Meta-analysis
 MIN_STUDIES                  = _cfg["meta_analysis"]["min_studies"]

@@ -59,7 +59,7 @@ def test_bh_counts_a_p_of_zero():
     q = bh_fdr(p)
     expect = multipletests(p[:4], method='fdr_bh')[1]
     np.testing.assert_allclose(q[:4], expect)
-    assert q[0] == 0.0 and q[4] == 1.0
+    assert q[0] == 0.0 and np.isnan(q[4])     # no p-value: no FDR, not 1
 
 
 def test_gsea_size_defaults_are_gseas():

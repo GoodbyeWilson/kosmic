@@ -224,7 +224,7 @@ def _build_result_df(gene_names, pooled, se_pooled, I2, k_arr,
     pooled_idx = pooled[indices]
 
     # Wald test against the normal distribution.
-    z_stat = np.where(se_idx > 0, pooled_idx / se_idx, 0.0)
+    z_stat = np.where(se_idx > 0, pooled_idx / np.where(se_idx > 0, se_idx, 1.0), np.nan)
     pvals = np.clip(2 * scipy_stats.norm.sf(np.abs(z_stat)),
                     1e-300, 1.0)
     ci_lower = pooled_idx - 1.96 * se_idx

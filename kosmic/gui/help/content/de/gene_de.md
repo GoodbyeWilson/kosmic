@@ -25,7 +25,7 @@ change; then *Continue* is.
 |---|---|
 | **Gene sets** | Optional. **All genes** by default: every gene is tested. The button opens the [gene-set picker](gene_set.md) and then shows the sets chosen. With gene sets chosen, the DESeq2 fit stays genome-wide but the FDR is corrected over the sets' genes only, the results show those genes, the Pathway Genes and Top DE Genes tabs appear, and Pathway DE scores each pathway. **Clear**, under it, returns to every gene. Changing them flags the run for re-running. |
 | **Adjust for** | Sample-level columns to add to the DESeq2 design, before condition (sex, or study on a pooled dataset). Shown only when the study has a column the design could fit; 'study' is ticked by default when there are several. A pooled dataset not adjusted for study says so here. |
-| **Significant when** | The significance rule. A gene is significant when its FDR is below **FDR below** and, if **\|log2FC\| above** is set, its \|log2FC\| exceeds it. \|log2FC\| above is off by default, so significance rests on FDR alone. Both values are recorded with each run: the per-cell-type summary and the Methods text use them, and a saved run reopens with them. A new run starts from FDR < 0.05 with no minimum, not from the values of a saved run shown before it, unless you change them yourself; the output log says when it resets them. Changing them after a run does not run the test again: press **Apply filters** under the volcano to update the shown results and the run's files: its .json record and, for a run of one cell type, its row of the summary table. The DE Results tab states the rule its count uses. A run saved before KOSMIC recorded them reopens with \|log2FC\| > 0.25, the setting of the time, and the output log says the value is assumed. |
+| **Significant when** | The significance rule. A gene is significant when its FDR is below **FDR below** and, if **\|log2FC\| above** is set, its \|log2FC\| exceeds it. \|log2FC\| above is off by default, so significance rests on FDR alone. Both values are recorded with each run: the per-cell-type summary and the Methods text use them, and a saved run reopens with them. A new run starts from FDR < 0.05 with no minimum, not from the values of a saved run shown before it, unless you change them yourself; the output log says when it resets them. Changing them after a run does not run the test again: press **Apply filters** under the volcano to update the shown results and the run's files: its .json record and, for a run of one cell type, its row of the summary table. The DE Results tab states the rule its count uses. A run saved without them (by an earlier version of KOSMIC) is not shown: run its DE again. |
 | **Test** | Three rows: **Donors** (disease and control; on a pooled dataset, how many studies), **Method** (DESeq2, cells summed per donor) and **Counts** (original or DecontX-corrected; chosen under *Counts* on the Load Data page). Any advanced setting not at its standard value is named under them ("Changed from standard: MT genes excluded."). |
 
 ## Advanced settings
@@ -326,9 +326,6 @@ for having too few cells, and those with none of the cell type's cells
 the genes tested, significant, up and down; the FDR and minimum
 |log2FC| used; and when the run was saved. Each cell type's files are in
 the folder named after it beside the summary.
-
-Results saved directly in `statistics/` by earlier versions are still
-listed and opened.
 
 ## Exporting
 

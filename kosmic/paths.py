@@ -42,8 +42,7 @@ DE outputs are kept per counts and cell type (ADR-015): ``<counts>`` is
 ``original_counts`` for a study's original counts and the layer name for
 corrected counts, so runs on both are kept side by side.
 :func:`de_run_dir` builds a run's folder and :func:`de_output_dirs`
-lists every folder that may hold runs, including ``statistics/`` itself,
-where earlier versions wrote every file.
+lists every folder that holds runs.
 The analyses made on one gene DE run (enrichment, GSEA, pathway DE) are
 kept in the same way under ``pathway_scoring/`` (ADR-016);
 :func:`de_downstream_dir` builds the folder, and files written directly
@@ -145,14 +144,13 @@ def de_run_dir(study_dir: PathLike, counts_source: Optional[str] = None,
 
 
 def de_output_dirs(stats_root: PathLike) -> list:
-    """Every folder under a ``statistics/`` root that can hold DE outputs:
-    the root itself (the flat layout of earlier versions), each counts
-    folder and each cell-type folder within it (ADR-015). Existing folders
-    only, root first."""
+    """Every folder under a ``statistics/`` root that holds DE outputs:
+    each counts folder and each cell-type folder within it (ADR-015).
+    Existing folders only."""
     root = Path(stats_root)
     if not root.is_dir():
         return []
-    dirs = [root]
+    dirs = []
     for counts in sorted(p for p in root.iterdir() if p.is_dir()):
         dirs.append(counts)
         dirs.extend(sorted(p for p in counts.iterdir() if p.is_dir()))
@@ -161,8 +159,7 @@ def de_output_dirs(stats_root: PathLike) -> list:
 
 def counts_folder_of(path: PathLike) -> Optional[str]:
     """The counts folder a DE output file sits in (``'decontX_counts'``,
-    ``'original_counts'``), or None for a file directly in ``statistics/``
-    (the flat layout of earlier versions) or outside it."""
+    ``'original_counts'``), or None for a file outside a counts folder."""
     p = Path(path)
     for parent in p.parents:
         if parent.name == "statistics":
@@ -193,18 +190,6 @@ def de_downstream_dir(study_dir: PathLike, counts_source: Optional[str] = None,
     return base / slugify_cell_type(cell_type)
 
 
-def de_result_path(study_dir: PathLike, accession: str, method: str) -> Path:
-    """Path to one DE-method result CSV for a study, in the flat layout of
-    the versions before ADR-015; new runs are written to :func:`de_run_dir`.
-
-    Produces ``{study_dir}/results/de_analysis/statistics/{accession}_DE_{method}.csv``.
-    ``method`` must match the regex in
-    :data:`kosmic.meta_analysis.io._DE_RESULTS_PATTERN` for the
-    Meta workspace to discover it.
-    """
-    return de_stats_dir(study_dir) / f"{accession}_DE_{method}.csv"
-
-
 #: Columns of a pseudobulk donors file that describe the donor. Every other
 #: column is a covariate of the DE run (ADR-018).
 PSEUDOBULK_META_COLUMNS = ('sample', 'condition', 'n_cells', 'total_counts', 'role')
@@ -221,15 +206,6 @@ def pseudobulk_donors_path(pseudobulk_csv: PathLike) -> Path:
     stem = path.name[:-len('_pseudobulk.csv')] if path.name.endswith(
         '_pseudobulk.csv') else path.stem
     return path.with_name(stem + PSEUDOBULK_DONORS_SUFFIX)
-
-
-def pseudobulk_path(study_dir: PathLike, accession: str) -> Path:
-    """Path to the per-study pseudobulk counts CSV, in the flat layout of
-    the versions before ADR-015 (see :func:`de_result_path`).
-
-    Produces ``{study_dir}/results/de_analysis/statistics/{accession}_pseudobulk.csv``.
-    """
-    return de_stats_dir(study_dir) / f"{accession}_pseudobulk.csv"
 
 
 def de_figures_dir(study_dir: PathLike) -> Path:
@@ -300,19 +276,6 @@ def master_h5ad_path(project_dir: PathLike) -> Path:
 # ---------------------------------------------------------------------------
 # Helpers for the Meta workspace that crosses study boundaries
 # ---------------------------------------------------------------------------
-
-def meta_de_result_path(project_dir: PathLike, accession: str, method: str) -> Path:
-    """DE-result path for ``accession`` inside a meta project.
-
-    Equivalent to ``de_result_path(study_dir(project_dir, accession), accession, method)``.
-    """
-    return de_result_path(study_dir(project_dir, accession), accession, method)
-
-
-def meta_pseudobulk_path(project_dir: PathLike, accession: str) -> Path:
-    """Pseudobulk path for ``accession`` inside a meta project."""
-    return pseudobulk_path(study_dir(project_dir, accession), accession)
-
 
 # ---------------------------------------------------------------------------
 # Scaffolding -- create the canonical layout on disk
@@ -425,15 +388,11 @@ __all__ = [
     "counts_folder_of",
     "de_pathway_scoring_dir",
     "de_downstream_dir",
-    "de_result_path",
-    "pseudobulk_path",
     "de_figures_dir",
     "processed_h5ad_path",
     # meta-level
     "study_dir",
     "meta_output_dir",
-    "meta_de_result_path",
-    "meta_pseudobulk_path",
     # combine-level
     "MASTER_ACCESSION",
     "master_study_dir",

@@ -21,8 +21,7 @@
 # The outputs of the analyses made on one gene DE run (pathway DE, the
 # per-donor scores, fgsea, library GSEA) are kept in
 # a folder for that run's counts and cell type (ADR-016);
-# 'downstream_dir' finds it, falling back to the flat 'pathway_scoring/'
-# folder of earlier versions for a whole-study run.
+# 'downstream_dir' finds it.
 from __future__ import annotations
 
 import json
@@ -71,9 +70,8 @@ def list_gene_de_runs(study_dir, counts: Optional[str] = None) -> list[GeneDERun
     """The study's saved gene DE tables, whole-study runs first, then by
     cell type, method and counts.
 
-    Runs are found in both layouts: directly in ``statistics/`` (earlier
-    versions) and in its ``<counts>/`` and ``<counts>/<cell type>/``
-    folders (ADR-015). The cell type of a per-cell-type run is taken from
+    Runs are found in the ``<counts>/`` and ``<counts>/<cell type>/``
+    folders of ``statistics/`` (ADR-015). The cell type of a per-cell-type run is taken from
     its run record, else from a batch summary
     ('{accession}_by_cell_type_summary.csv'), else from the file name: the
     part after the study folder's name, compared without case (the Stroke
@@ -84,15 +82,10 @@ def list_gene_de_runs(study_dir, counts: Optional[str] = None) -> list[GeneDERun
 
 
 def run_counts(path) -> Optional[str]:
-    """The counts folder a saved DE run used: its folder in the ADR-015
-    layout, else the 'counts_source' in its run record, else None."""
-    from kosmic.paths import counts_folder_name, counts_folder_of
-
-    folder = counts_folder_of(path)
-    if folder:
-        return folder
-    record = read_run_record(path) or {}
-    return counts_folder_name(record['counts_source']) if record.get('counts_source') else None
+    """The counts folder a saved DE run used (its folder, ADR-015), or None
+    for a file outside one."""
+    from kosmic.paths import counts_folder_of
+    return counts_folder_of(path)
 
 
 def gene_de_runs_in(stats, study: str, counts: Optional[str] = None) -> list[GeneDERun]:
@@ -133,8 +126,7 @@ def find_de_result(study_dir, accession: str, method: str,
                    counts: Optional[str] = None) -> Optional[Path]:
     """A whole-study (or named) run's DE table: in its counts folder
     (ADR-015) when *counts* is given and the file is there, else in any
-    counts folder, else directly in ``statistics/`` (earlier versions).
-    None when there is none."""
+    counts folder. None when there is none."""
     from kosmic.paths import de_output_dirs, de_stats_dir
 
     name = f"{accession}_DE_{method}.csv"
@@ -143,11 +135,10 @@ def find_de_result(study_dir, accession: str, method: str,
         hit = stats / counts / name
         if hit.is_file():
             return hit
-    for folder in de_output_dirs(stats)[1:]:
+    for folder in de_output_dirs(stats):
         if (folder / name).is_file() and folder.parent == stats:
             return folder / name
-    flat = stats / name
-    return flat if flat.is_file() else None
+    return None
 
 
 def _summary_cell_types(dirs) -> dict:
@@ -251,19 +242,18 @@ def build_run_record(adata, *, method: str, sample_col: str, condition_col: str,
 
 
 def run_significance(record: Optional[dict]) -> tuple:
-    """(fdr, lfc_threshold, assumed) of a saved run (ADR-015).
+    """(fdr, lfc_threshold) a saved run was made with (ADR-015).
 
-    A run saved before the rule was recorded was made with the
-    configuration of its time: FDR from the configuration and
-    ``LEGACY_LFC_THRESHOLD`` (0.25), with *assumed* True so it can be
-    shown as such.
+    Every run records its rule. A record without one was saved by an
+    earlier version of KOSMIC: that stops with a message to run the DE
+    again, rather than guessing the rule its counts used.
     """
-    from kosmic import DEFAULT_FDR, LEGACY_LFC_THRESHOLD
-
     rec = record or {}
-    if 'lfc_threshold' in rec:
-        return float(rec.get('fdr', DEFAULT_FDR)), float(rec['lfc_threshold']), False
-    return float(rec.get('fdr', DEFAULT_FDR)), float(LEGACY_LFC_THRESHOLD), True
+    if 'fdr' not in rec or 'lfc_threshold' not in rec:
+        raise ValueError(
+            "This DE run has no significance rule recorded with it: it was "
+            "saved by an earlier version of KOSMIC. Run the DE again.")
+    return float(rec['fdr']), float(rec['lfc_threshold'])
 
 
 def run_facts(de_results) -> dict:
@@ -391,9 +381,7 @@ def downstream_dir(study_dir, counts: Optional[str] = None,
     Returns
     -------
     Path
-        The folder, which need not exist. For a whole-study run whose folder
-        holds no files, ``pathway_scoring/`` itself when earlier versions
-        wrote files there.
+        The folder, which need not exist.
     """
     from kosmic.de.batch import slugify_cell_type
     from kosmic.paths import counts_folder_name
@@ -412,8 +400,6 @@ def downstream_dir(study_dir, counts: Optional[str] = None,
         folder = next((d for d in found if _has_files(d)), None)
         if folder is None:
             folder = _in(root / counts_folder_name(None))
-    if sub is None and not _has_files(folder) and _has_files(root):
-        return root
     return folder
 
 

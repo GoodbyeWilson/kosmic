@@ -58,7 +58,3 @@ GSEA of the chosen pathways is on the [Enrichment](enrichment.md) page: choose *
 Pathway DE uses the DE run chosen under **Results for**. For the whole-study run it scores every cell of the loaded dataset. For a cell type's run it scores only that cell type's cells, taken from the cell-type column the run was made with, and keeps the donors that run kept (its minimum cells and transcripts per donor). The plots and the ambient RNA check use the same cells.
 
 The results are saved in that run's folder, `results/de_analysis/pathway_scoring/<counts>/` for the whole-study run and `.../<counts>/<cell type>/` for a cell type, so each cell type keeps its own pathway results. Choosing another run clears the results shown and shows that run's saved results, if it has any.
-
-## Earlier versions
-
-Earlier versions offered seven other scores (DESeq2 VST, z-scored VST, CPM, and four per-cell scores tested after normality and variance pre-tests). They are removed; the methods still name them for runs made with them.

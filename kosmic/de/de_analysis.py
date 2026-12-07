@@ -709,7 +709,7 @@ def run_pseudobulk_de(pseudobulk_matrix, sample_df, gene_names,
     if not results:
         return pd.DataFrame()
     de_results = pd.DataFrame(results)
-    # bh_fdr leaves a blank p-value out of the correction and gives it 1.
+    # bh_fdr leaves a blank p-value out of the correction; its FDR is blank.
     de_results['pvals_adj'] = bh_fdr(de_results['pvals'])
     return de_results
 
@@ -729,10 +729,8 @@ def annotate_de_results(de_results, pathway_coverage):
     tuple of (de_results, significant_genes)
         de_results: the table, with a 'pathways' column when gene sets
             were chosen (the sets each gene belongs to); otherwise as given.
-        significant_genes: rows with FDR<0.05 whose estimated
-            |logFC| also exceeds 0.25. The FDR applies to the first
-            condition only -- the fold-change cut is applied to the
-            point estimate and carries no error rate of its own.
+        significant_genes: the rows 'significant_subset' passes with the
+            default rule (FDR < 0.05, no fold-change minimum).
     """
     if de_results.empty:
         return de_results, pd.DataFrame()

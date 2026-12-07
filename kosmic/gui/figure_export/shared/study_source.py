@@ -497,7 +497,7 @@ class DEState:
         if name == 'counts_source':
             return rec.get('counts_source', 'raw')
         if name == 'significance':
-            # (fdr, lfc_threshold, assumed) the run was made with (ADR-015).
+            # (fdr, lfc_threshold) the run was made with (ADR-015).
             return saved.run_significance(rec) if self._run is not None else None
         if name == 'pathway_coverage':
             return self._coverage(rec.get('pathway_gene_sets') or {})

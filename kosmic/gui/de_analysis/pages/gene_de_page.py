@@ -1135,7 +1135,7 @@ class GeneDEPage(SidebarTabbedPage):
         if self.ws.de_results is not None:
             # Enrichment and Figures start from this (ADR-015).
             self.ws.significance = (self.pval_filter.value(),
-                                    self.fc_filter.value(), False)
+                                    self.fc_filter.value())
             self.ws.refresh_run_bar()
         # _on_pval_toggle re-rendered the scatter, so re-apply the highlight.
         if hasattr(self, '_volcano_gene_search'):
@@ -1595,23 +1595,17 @@ class GeneDEPage(SidebarTabbedPage):
 
     def _apply_run_significance(self, de_path):
         """Set the FDR and Min |log2FC| controls to the rule a saved run was
-        made with (ADR-015), so its counts here match its files. A run
-        saved before the rule was recorded is shown with the value of its
-        time, marked as assumed."""
+        made with (ADR-015), so its counts here match its files."""
         from kosmic.de.saved import read_run_record, run_significance
 
         self._shown_de_path = Path(de_path)
-        fdr, lfc, assumed = run_significance(read_run_record(de_path))
+        fdr, lfc = run_significance(read_run_record(de_path))
         for spin, value in ((self.pval_filter, fdr), (self.fc_filter, lfc)):
             spin.blockSignals(True)
             spin.setValue(value)
             spin.blockSignals(False)
-        self.ws.significance = (fdr, lfc, assumed)
+        self.ws.significance = (fdr, lfc)
         self._rule_from_run = True
-        if assumed:
-            self.ws.log_message.emit(
-                f"{Path(str(de_path)).name}: no significance rule recorded; shown "
-                f"with |log2FC| > {lfc:g}, the setting of the time (assumed).")
 
     def _start_from_default_rule(self):
         """Before a new run: a rule filled in by reopening a saved run is that
@@ -2599,7 +2593,11 @@ class GeneDEPage(SidebarTabbedPage):
         if run.de_results is self.ws.de_results:
             return  # already shown: a run just made here
         if run.de_path is not None:
-            self._apply_run_significance(run.de_path)
+            try:
+                self._apply_run_significance(run.de_path)
+            except ValueError as e:
+                self.ws.log_message.emit(f"{run.de_path.name}: {e}")
+                return
         if not run.cell_type:
             name = run.de_path.name if run.de_path is not None else "adata.uns"
             self._apply_loaded_results(run.de_results, name)
@@ -2652,7 +2650,7 @@ class GeneDEPage(SidebarTabbedPage):
         from kosmic.de.de_analysis import significant_subset
         self.ws.significant_genes = significant_subset(
             de_results, fdr=self.pval_filter.value(), lfc=self.fc_filter.value())
-        self.ws.significance = (self.pval_filter.value(), self.fc_filter.value(), False)
+        self.ws.significance = (self.pval_filter.value(), self.fc_filter.value())
         self._shown_de_path = None
         self.ws.pathway_coverage = pathway_coverage
         self.ws.sample_df = sample_df

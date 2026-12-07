@@ -11,10 +11,10 @@ from kosmic.gui.de_analysis.pages.gene_de_page import GeneDEPage
 
 
 def _write(path, n_sig):
+    path.parent.mkdir(parents=True, exist_ok=True)
     pd.DataFrame({
         'names': ['A', 'B', 'C'],
         'logfoldchanges': [1.0, -1.0, 0.0],
-        'abs_logfoldchange': [1.0, 1.0, 0.0],
         'pvals_adj': [0.01 if i < n_sig else 0.5 for i in range(3)],
         'disease_samples': [4, 4, 4],
         'control_samples': [5, 5, 5],
@@ -22,9 +22,10 @@ def _write(path, n_sig):
 
 
 def test_per_cell_type_files_are_loaded(tmp_path):
-    _write(tmp_path / 'GSE1_Fibroblast_DE_deseq2.csv', n_sig=2)
-    _write(tmp_path / 'GSE1_Ventricular_Cardiomyocyte_DE_deseq2.csv', n_sig=1)
-    _write(tmp_path / 'GSE1_Fibroblast_DE_welch_cpm.csv', n_sig=0)   # other method
+    counts = tmp_path / 'original_counts'          # statistics/<counts>/<cell type>/
+    _write(counts / 'Fibroblast' / 'GSE1_Fibroblast_DE_deseq2.csv', n_sig=2)
+    _write(counts / 'Ventricular_Cardiomyocyte'
+           / 'GSE1_Ventricular_Cardiomyocyte_DE_deseq2.csv', n_sig=1)
     page = SimpleNamespace(
         pval_filter=SimpleNamespace(value=lambda: 0.05),
         fc_filter=SimpleNamespace(value=lambda: 0.25),

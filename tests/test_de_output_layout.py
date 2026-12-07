@@ -1,6 +1,6 @@
-"""ADR-015 stage 1: DE outputs are found in both layouts -- flat in
-'statistics/' (earlier versions) and in 'statistics/<counts>/<cell type>/'
--- and each run knows the counts it used."""
+"""ADR-015: DE outputs are kept in 'statistics/<counts>/[<cell type>/]',
+each run knows the counts it used, and a file left directly in
+'statistics/' by an earlier version is not read."""
 from __future__ import annotations
 
 import json
@@ -28,13 +28,12 @@ def _record(path, **fields):
     path.with_suffix('.json').write_text(json.dumps(fields), encoding='utf-8')
 
 
-def _study(root, layout, counts_source='decontX_counts', record=True):
-    """A study 'S1' with a DE run per cell type, written in one layout."""
+def _study(root, counts_source='decontX_counts', record=True):
+    """A study 'S1' with a DE run per cell type."""
     study = root / 'S1'
     for ct in CELL_TYPES:
         slug = ct.replace(' ', '_')
-        folder = (de_run_dir(study, counts_source, ct) if layout == 'new'
-                  else de_stats_dir(study))
+        folder = de_run_dir(study, counts_source, ct)
         de = folder / f'S1_{slug}_DE_deseq2.csv'
         _table(de)
         _table(folder / f'S1_{slug}_pseudobulk.csv')
@@ -56,31 +55,27 @@ def test_run_folder_and_its_counts(tmp_path):
     assert de_run_dir(tmp_path / 'S1', 'decontX_counts').name == 'decontX_counts'
 
 
-def test_output_folders_cover_both_layouts(tmp_path):
-    study = _study(tmp_path, 'new')
-    _table(de_stats_dir(study) / 'S1_DE_deseq2.csv')          # an old flat file too
+def test_output_folders_are_the_counts_and_cell_type_folders(tmp_path):
+    study = _study(tmp_path)
+    _table(de_stats_dir(study) / 'S1_DE_deseq2.csv')          # an earlier version's file
     names = [d.name for d in de_output_dirs(de_stats_dir(study))]
-    assert names == ['statistics', 'decontX_counts', 'Fibroblast', 'Ventricular_Cardiomyocyte']
+    assert names == ['decontX_counts', 'Fibroblast', 'Ventricular_Cardiomyocyte']
 
 
-@pytest.mark.parametrize('layout', ['old', 'new'])
-def test_both_layouts_list_the_same_runs(tmp_path, layout):
-    runs = list_gene_de_runs(_study(tmp_path, layout))
+def test_runs_are_listed_with_their_counts(tmp_path):
+    study = _study(tmp_path)
+    _table(de_stats_dir(study) / 'S1_Old_DE_deseq2.csv')      # not read
+    runs = list_gene_de_runs(study)
     assert [(r.name, r.cell_type, r.method) for r in runs] == [
         ('S1_Fibroblast', 'Fibroblast', 'deseq2'),
         ('S1_Ventricular_Cardiomyocyte', 'Ventricular Cardiomyocyte', 'deseq2')]
-    assert {r.counts for r in runs} == {'decontX_counts'}     # folder, or record
-
-
-def test_counts_are_unknown_without_folder_or_record(tmp_path):
-    runs = list_gene_de_runs(_study(tmp_path, 'old', record=False))
-    assert {r.counts for r in runs} == {None}
-    assert all('counts' not in r.label for r in runs)
+    assert {r.counts for r in runs} == {'decontX_counts'}     # from the folder
+    assert {run_counts(r.path) for r in runs} == {'decontX_counts'}
 
 
 def test_two_count_sources_side_by_side(tmp_path):
-    study = _study(tmp_path, 'new', 'raw')
-    _study(tmp_path, 'new', 'decontX_counts')
+    study = _study(tmp_path, 'raw')
+    _study(tmp_path, 'decontX_counts')
     runs = list_gene_de_runs(study)
     assert len(runs) == 4
     assert sorted({r.counts for r in runs}) == ['decontX_counts', 'original_counts']
@@ -89,25 +84,19 @@ def test_two_count_sources_side_by_side(tmp_path):
     assert 'decontX counts' in only[0].label
 
 
-def test_counts_come_from_the_record_in_the_flat_layout(tmp_path):
-    study = _study(tmp_path, 'old', counts_source='raw')
-    de = next(de_stats_dir(study).glob('*_DE_deseq2.csv'))
-    assert run_counts(de) == 'original_counts'
-
-
-def test_whole_study_run_is_found_in_either_layout(tmp_path):
+def test_whole_study_run_is_found_in_its_counts_folder(tmp_path):
     study = tmp_path / 'S1'
-    _table(de_stats_dir(study) / 'S1_DE_deseq2.csv')
-    assert find_de_result(study, 'S1', 'deseq2') == de_stats_dir(study) / 'S1_DE_deseq2.csv'
+    _table(de_stats_dir(study) / 'S1_DE_deseq2.csv')          # an earlier version's file
+    assert find_de_result(study, 'S1', 'deseq2') is None
     new = de_run_dir(study, 'decontX_counts') / 'S1_DE_deseq2.csv'
     _table(new)
     assert find_de_result(study, 'S1', 'deseq2', counts='decontX_counts') == new
+    assert find_de_result(study, 'S1', 'deseq2') == new
     assert find_de_result(study, 'S2', 'deseq2') is None
 
 
-@pytest.mark.parametrize('layout', ['old', 'new'])
-def test_meta_discovery_finds_runs_and_their_counts(tmp_path, layout):
-    _study(tmp_path, layout)
+def test_meta_discovery_finds_runs_and_their_counts(tmp_path):
+    _study(tmp_path)
     found = [e for e in discover_de_results(tmp_path) if e['file_type'] == 'de_results']
     assert sorted(e['accession'] for e in found) == ['S1_Fibroblast',
                                                      'S1_Ventricular_Cardiomyocyte']
@@ -164,7 +153,7 @@ def test_batch_writes_each_cell_type_into_its_counts_and_cell_type_folder(tmp_pa
         assert record['genes_tested'] == len(table)
         assert sum(record['genes_by_status'].values()) == len(table)
         assert record['software']['pydeseq2'] and 'kosmic' in record['software']
-    # Nothing is left in the flat layout.
+    # Nothing is written directly in statistics/.
     assert not list(de_stats_dir(tmp_path / 'GSE1').glob('*.csv'))
 
 
@@ -244,11 +233,14 @@ def test_a_chosen_gate_is_recorded_and_used(tmp_path):
         assert json.loads(r.de_path.with_suffix('.json').read_text())['lfc_threshold'] == 0.5
 
 
-def test_a_run_without_a_recorded_rule_is_read_as_assumed():
+def test_a_run_without_a_recorded_rule_stops_with_a_message():
+    """Every run records its rule; a record without one is an earlier
+    version's, and its rule is not guessed."""
     from kosmic.de.saved import run_significance
-    assert run_significance({'counts_source': 'raw'}) == (0.05, 0.25, True)
-    assert run_significance(None) == (0.05, 0.25, True)
-    assert run_significance({'fdr': 0.1, 'lfc_threshold': 0.0}) == (0.1, 0.0, False)
+    assert run_significance({'fdr': 0.1, 'lfc_threshold': 0.0}) == (0.1, 0.0)
+    for record in ({'counts_source': 'raw'}, None):
+        with pytest.raises(ValueError, match='Run the DE again'):
+            run_significance(record)
 
 
 @pytest.fixture(scope='module')
@@ -278,10 +270,10 @@ def test_reopening_a_saved_run_sets_the_de_page_to_its_rule(app, tmp_path):
     page = SimpleNamespace(pval_filter=_spin(0.05), fc_filter=_spin(0.0),
                            ws=SimpleNamespace(log_message=SimpleNamespace(emit=print)))
     GeneDEPage._apply_run_significance(page, de)
-    assert page.fc_filter.value() == 0.5 and page.ws.significance == (0.05, 0.5, False)
-    _record(de, counts_source='raw')                      # an older run: no rule
-    GeneDEPage._apply_run_significance(page, de)
-    assert page.fc_filter.value() == 0.25 and page.ws.significance[2] is True
+    assert page.fc_filter.value() == 0.5 and page.ws.significance == (0.05, 0.5)
+    _record(de, counts_source='raw')                      # an earlier version's: no rule
+    with pytest.raises(ValueError, match='Run the DE again'):
+        GeneDEPage._apply_run_significance(page, de)
 
 
 def test_figure_gate_starts_from_the_runs_rule(app, tmp_path):
@@ -308,7 +300,7 @@ def test_pseudobulk_is_the_one_beside_each_run(tmp_path, monkeypatch):
     monkeypatch.setattr(pd_disc, '_load_persisted_cache', lambda: {})
     monkeypatch.setattr(pd_disc, '_save_persisted_cache', lambda cache: None)
     pd_disc.clear_memory_cache()
-    _study(tmp_path, 'new')
+    _study(tmp_path)
     found = [e for e in discover_de_results(tmp_path) if e['file_type'] == 'de_results']
     datasets = [{'path': str(e['path']), 'name': e['accession']} for e in found]
     paths = pd_disc.find_pseudobulk_paths(datasets, str(tmp_path))
@@ -394,17 +386,6 @@ def test_a_run_whose_table_is_not_saved_has_nothing_to_record(tmp_path):
     de = pd.DataFrame({'names': ['A'], 'logfoldchanges': [1.0], 'pvals_adj': [0.01]})
     assert record_significance_rule(de_path, de, 0.05, 0.0) is None
     assert not list(tmp_path.rglob('*.*'))
-
-
-def test_a_legacy_run_records_the_rule_it_is_recut_with(tmp_path):
-    from kosmic.de.saved import read_run_record, record_significance_rule, run_significance
-    stats = tmp_path / 'results' / 'de_analysis' / 'statistics'
-    stats.mkdir(parents=True)
-    de = pd.DataFrame({'names': ['A'], 'logfoldchanges': [1.0], 'pvals_adj': [0.01]})
-    de_path = stats / 'S1_Endothelial_Cell_DE_deseq2.csv'
-    de.to_csv(de_path, index=False)
-    record_significance_rule(de_path, de, 0.05, 0.0)
-    assert run_significance(read_run_record(de_path)) == (0.05, 0.0, False)
 
 
 def test_apply_on_a_shown_cell_type_run_writes_to_that_run(tmp_path):

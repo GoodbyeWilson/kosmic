@@ -6,10 +6,6 @@
 # Disease and control donors are then compared with Welch's t-test
 # (de_analysis.run_pseudobulk_de). The group difference of the score is the
 # average of the genes' log2 differences.
-#
-# Earlier versions offered seven other scores (VST, z-scored VST, CPM, and
-# four per-cell scores tested after Shapiro / Levene pre-tests). They are
-# removed; their labels stay so the methods can describe runs made with them.
 
 from pathlib import Path
 
@@ -88,17 +84,9 @@ SCORING_DESCRIPTION = (
     "log2(x + 1)). Disease and control donors are compared with Welch's "
     "t-test. The effect is the difference in mean score, in log2 units.")
 
-#: Labels of every method a run may have been made with, including those
-#: earlier versions offered, so the methods can describe older runs.
+#: The method's label, as the methods text names it.
 SCORING_METHODS = {
     "deseq2": "Mean DESeq2-normalised log2 expression per donor, Welch's t-test",
-    "deseq2_vst": "DESeq2 VST (per-donor, variance-stabilised)",
-    "deseq2_vst_zscore": "DESeq2 VST, gene-standardised (per-donor, equal weight)",
-    "pseudobulk_cpm": "Pseudobulk CPM-log2 (per-donor, full-genome normalised)",
-    "mean": "Mean expression (per-cell, log-normalised)",
-    "zscore": "Z-score normalised mean (per-cell)",
-    "singscore": "singscore (rank-based, Foroutan 2018)",
-    "score_genes": "Background-corrected mean (Tirosh et al. 2016)",
 }
 
 

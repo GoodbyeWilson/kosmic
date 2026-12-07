@@ -24,8 +24,7 @@ def create_bubble_plot(stats_df, disease_label, control_label,
     Parameters
     ----------
     stats_df : pandas.DataFrame
-        Must have columns: Pathway, Effect_Size, Log10_P_Corrected (or the
-        DE-format names, logfoldchanges, pvals_adj).
+        A pathway DE table: 'names', 'logfoldchanges', 'pvals_adj'.
     disease_label, control_label : str
         Condition labels for axis annotation.
     plot_title : str, optional
@@ -49,13 +48,8 @@ def create_bubble_plot(stats_df, disease_label, control_label,
 
     df = stats_df.copy()
 
-    # Accept standard DE format (names, logfoldchanges, pvals_adj)
-    if 'names' in df.columns and 'Pathway' not in df.columns:
-        df = df.rename(columns={'names': 'Pathway'})
-    if 'logfoldchanges' in df.columns and 'Effect_Size' not in df.columns:
-        df = df.rename(columns={'logfoldchanges': 'Effect_Size'})
-    if 'Log10_P_Corrected' not in df.columns and 'pvals_adj' in df.columns:
-        df['Log10_P_Corrected'] = neg_log10(df['pvals_adj'])
+    df = df.rename(columns={'names': 'Pathway', 'logfoldchanges': 'Effect_Size'})
+    df['Log10_P_Corrected'] = neg_log10(df['pvals_adj'])
 
     df = df.sort_values('Effect_Size', ascending=True)
     labels = df['Pathway'].str.replace('_', ' ').values

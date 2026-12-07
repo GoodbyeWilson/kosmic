@@ -111,24 +111,18 @@ def test_other_counts_are_not_read_for_a_run(tmp_path):
     assert _read_gsea(saved.downstream_dir(study, 'raw', 'Endothelial')) is None
 
 
-def test_the_flat_folder_is_read_for_a_whole_study_run_only(tmp_path):
-    study = write_de_outputs(make_study_folder(tmp_path, form='counts'))  # flat layout
-    flat = de_pathway_scoring_dir(study)
-    assert saved.downstream_dir(study) == flat
-    assert saved.downstream_dir(study, 'original_counts') == flat
-    assert list(_pathway_de(study, 'decontX_counts')['names']) == ['Glycolysis', 'OXPHOS']
-    # A cell type's outputs are never taken from the flat folder: which
-    # cell type they were made on was not recorded.
-    assert _pathway_de(study, cell_type='Endothelial') is None
-    assert _fgsea(study, 'original_counts', 'Endothelial') is None
-
-
-def test_a_whole_study_runs_own_folder_is_preferred_to_the_flat_one(tmp_path):
+def test_a_whole_study_run_reads_its_own_folder_only(tmp_path):
     study = write_de_outputs(make_study_folder(tmp_path, form='counts'))
     own = de_downstream_dir(study, 'original_counts')
-    _save_gsea(own, _gsea('own folder'))
     assert saved.downstream_dir(study, 'original_counts') == own
+    assert saved.downstream_dir(study) == own              # the counts with outputs
+    _save_gsea(own, _gsea('own folder'))
     assert list(_read_gsea(saved.downstream_dir(study))['names']) == ['own folder']
+    # Nothing is read from pathway_scoring/ itself.
+    _save_gsea(de_pathway_scoring_dir(study), _gsea('not read'))
+    assert list(_read_gsea(saved.downstream_dir(study))['names']) == ['own folder']
+    # A cell type's outputs come from its own folder: none saved here.
+    assert _pathway_de(study, cell_type='Endothelial') is None
 
 
 # -- Figure Export -----------------------------------------------------------------
