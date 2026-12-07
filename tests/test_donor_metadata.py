@@ -140,7 +140,7 @@ def test_r_row_names_become_a_column(tmp_path):
 
 
 def test_read_table_reads_an_rds_data_frame(tmp_path):
-    import pyreadr
+    pyreadr = pytest.importorskip('pyreadr')     # optional: RDS files only
     path = tmp_path / 'meta.rds'
     pyreadr.write_rds(str(path), _cell_table())
     t = read_table(path)
