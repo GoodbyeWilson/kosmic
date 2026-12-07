@@ -14,13 +14,13 @@ import pandas as pd
 from kosmic import MIN_STUDIES
 
 _REQUIRED_COLUMNS = ("names", "pct_disease", "pct_control")
-_FILTER_STATS = ("mean_max_pct", "min_studies_above_pct")
+_FILTER_STATS = ("mean_pct", "min_studies_above_pct")
 
 
 def apply_filter(
     datasets: list[dict],
     threshold: float,
-    stat: str = "mean_max_pct",
+    stat: str = "mean_pct",
     *,
     min_studies: int = MIN_STUDIES,
 ) -> set[str]:
@@ -39,11 +39,17 @@ def apply_filter(
     stat : str
         How to aggregate across studies:
 
-        * ``"mean_max_pct"`` -- mean (across studies in which the gene
-          appears) of ``max(pct_disease, pct_control)``. Default.
-        * ``"min_studies_above_pct"`` -- count of studies in which
-          ``max(pct_disease, pct_control) >= threshold``. Gene passes
-          if the count is at least ``min_studies``.
+        * ``"mean_pct"`` -- mean (across studies in which the gene
+          appears) of the study's detection rate, the mean of
+          ``pct_disease`` and ``pct_control``. Default.
+        * ``"min_studies_above_pct"`` -- count of studies in which that
+          detection rate is ``>= threshold``. Gene passes if the count is
+          at least ``min_studies``.
+
+        Both are label-free, as Bourgon's criterion requires: the two
+        groups count equally, whichever expresses the gene more. (The
+        larger of the two, used before, favoured genes expressed mainly
+        in one group: the genes most likely to differ.)
 
     min_studies : int
         Used by ``min_studies_above_pct``. Defaults to the package
@@ -62,7 +68,7 @@ def apply_filter(
     if threshold < 0:
         raise ValueError(f"threshold must be >= 0, got {threshold!r}.")
 
-    # Collect per-gene per-study max(pct_disease, pct_control).
+    # Collect per-gene per-study detection rate: the mean of the two groups'.
     per_gene_pcts: dict[str, list[float]] = {}
     for entry in datasets:
         df = entry.get("df")
@@ -74,16 +80,17 @@ def apply_filter(
             # filter from whatever data IS annotated.
             continue
         names = df["names"].astype(str).values
-        d = pd.to_numeric(df["pct_disease"], errors="coerce").fillna(0).values
-        c = pd.to_numeric(df["pct_control"], errors="coerce").fillna(0).values
-        max_pct = np.maximum(d, c)
-        for gene, value in zip(names, max_pct):
-            per_gene_pcts.setdefault(gene, []).append(float(value))
+        d = pd.to_numeric(df["pct_disease"], errors="coerce").values
+        c = pd.to_numeric(df["pct_control"], errors="coerce").values
+        rate = (d + c) / 2.0
+        for gene, value in zip(names, rate):
+            if np.isfinite(value):          # no detection rate: the study does not count
+                per_gene_pcts.setdefault(gene, []).append(float(value))
 
     if not per_gene_pcts:
         return set()
 
-    if stat == "mean_max_pct":
+    if stat == "mean_pct":
         return {
             gene for gene, vals in per_gene_pcts.items()
             if (sum(vals) / len(vals)) >= threshold

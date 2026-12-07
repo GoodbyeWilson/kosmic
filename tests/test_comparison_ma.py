@@ -41,7 +41,7 @@ def _save_run(project, keys, params, df=None):
 
 
 PARAMS = {'min_studies': 5, 'independent_filter': {'active': True, 'threshold': 0.05,
-                                                   'stat': 'mean_max_pct'}}
+                                                   'stat': 'mean_pct'}}
 
 
 @pytest.mark.parametrize('key', ['reml', 'sumrank', 'stouffer', 'vote_count'])

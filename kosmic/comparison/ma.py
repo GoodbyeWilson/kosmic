@@ -169,7 +169,7 @@ def pool(tables: list, key: str, settings: MASettings,
     genes, _record = build_gene_set(
         datasets, min_studies=settings.min_studies,
         filter_threshold=settings.filter_threshold if filtered else None,
-        filter_stat=settings.filter_stat or 'mean_max_pct',
+        filter_stat=settings.filter_stat or 'mean_pct',
         symbols=symbols,
         exclude=exclude if settings.drop_inconsistent_merges else None,
         exclude_reason='merged inconsistently across studies')

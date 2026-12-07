@@ -26,7 +26,7 @@ def _make_study(name: str, gene_pcts: dict[str, tuple[float, float]]) -> dict:
     return {"name": name, "df": pd.DataFrame(rows)}
 
 
-def test_mean_max_pct_drops_dropout_genes_and_keeps_expressed():
+def test_mean_pct_drops_dropout_genes_and_keeps_expressed():
     """Genes expressed in only one study fall below the mean threshold."""
     expressed_everywhere = {"name": "EXPR", "pcts": (0.3, 0.4)}
     dropout_one_study = {"name": "DROP", "pcts": (0.5, 0.5)}
@@ -46,14 +46,14 @@ def test_mean_max_pct_drops_dropout_genes_and_keeps_expressed():
         }),
     ]
 
-    # DROP averages max_pct = 0.5 / 3 = 0.167 across studies; EXPR
+    # DROP's detection rate averages 0.5 / 3 = 0.167 across studies; EXPR
     # averages ~0.42. A 0.20 threshold separates them cleanly:
-    kept = apply_filter(studies, threshold=0.20, stat="mean_max_pct")
+    kept = apply_filter(studies, threshold=0.20, stat="mean_pct")
     assert "EXPR" in kept
     assert "DROP" not in kept
 
     # And a permissive 0.10 threshold keeps both:
-    kept_loose = apply_filter(studies, threshold=0.10, stat="mean_max_pct")
+    kept_loose = apply_filter(studies, threshold=0.10, stat="mean_pct")
     assert "EXPR" in kept_loose
     assert "DROP" in kept_loose
 
@@ -82,7 +82,7 @@ def test_filter_handles_studies_missing_pct_columns():
     df_without = pd.DataFrame([{"names": "G", "logfoldchanges": 0.1}])
 
     studies = [{"name": "S1", "df": df_with}, {"name": "S2", "df": df_without}]
-    kept = apply_filter(studies, threshold=0.10, stat="mean_max_pct")
+    kept = apply_filter(studies, threshold=0.10, stat="mean_pct")
     assert kept == {"G"}
 
 
@@ -114,3 +114,16 @@ def test_filter_datasets_to_universe_none_passthrough():
     """gene_universe=None returns the input unchanged."""
     studies = [_make_study("S", {"G": (0.5, 0.5)})]
     assert filter_datasets_to_universe(studies, None) is studies
+
+
+def test_the_filter_does_not_use_which_group_expresses_the_gene():
+    """Label-free (Bourgon): a gene detected in 40% of disease cells and none
+    of the controls has a detection rate of 20%, the same as one detected in
+    20% of both. The larger of the two groups (40%) would favour exactly the
+    genes most likely to differ."""
+    one_group = [_make_study(f"S{i}", {"ONE": (0.4, 0.0), "BOTH": (0.2, 0.2)})
+                 for i in range(3)]
+    kept = apply_filter(one_group, threshold=0.3, stat="mean_pct")
+    assert "ONE" not in kept and "BOTH" not in kept
+    kept = apply_filter(one_group, threshold=0.2, stat="mean_pct")
+    assert {"ONE", "BOTH"} <= kept
