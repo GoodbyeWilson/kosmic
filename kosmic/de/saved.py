@@ -266,29 +266,48 @@ def run_significance(record: Optional[dict]) -> tuple:
     return float(rec.get('fdr', DEFAULT_FDR)), float(LEGACY_LFC_THRESHOLD), True
 
 
+def run_facts(de_results) -> dict:
+    """What a DE run's record states about its table: the genes tested and,
+    for DESeq2, how many were tested, set aside by its independent filter,
+    or left without a p-value as Cook's outliers; and the software that
+    made it."""
+    from importlib.metadata import PackageNotFoundError, version
+
+    def _v(pkg):
+        try:
+            return version(pkg)
+        except PackageNotFoundError:
+            return None
+
+    facts = {'genes_tested': int(len(de_results)),
+             'software': {'kosmic': _v('kosmic'), 'pydeseq2': _v('pydeseq2')}}
+    if 'filter_status' in de_results.columns:
+        facts['genes_by_status'] = {
+            str(k): int(v) for k, v in de_results['filter_status'].value_counts().items()}
+    return facts
+
+
 def save_run_record(de_path, record: dict) -> Path:
     path = run_record_path(de_path)
     path.write_text(json.dumps(record, indent=2), encoding='utf-8')
     return path
 
 
-def recut_saved_run(de_path, de_results, fdr: float, lfc: float) -> Path:
-    """Apply a changed significance rule to a gene DE run (ADR-015).
+def record_significance_rule(de_path, de_results, fdr: float,
+                             lfc: float) -> Optional[Path]:
+    """Record a changed significance rule for a saved gene DE run (ADR-015).
 
-    The DE test is not run again. The run's significant-genes file, beside
-    its table, is rewritten with the genes that pass the rule. When the
-    run's table is saved, its record stores the rule, and for a run of
-    one cell type its row of the batch summary in the counts folder
-    (``*_by_cell_type_summary.csv``, matched on cell type and method) gets
-    the new counts and rule, so every file of the run reports the same
-    selection.
+    The DE test is not run again. The run's record stores the rule, and for
+    a run of one cell type its row of the batch summary in the counts
+    folder (``*_by_cell_type_summary.csv``, matched on cell type and
+    method) gets the new counts and rule, so every file of the run reports
+    the same selection. The significant genes are not written to a file of
+    their own: the run's table holds every gene, and the rule picks them.
 
     Parameters
     ----------
     de_path : path
-        The run's table, ``{accession}_DE_{method}.csv``. It need not
-        exist yet (a run whose table is still being written); then only
-        the significant-genes file is written.
+        The run's table, ``{accession}_DE_{method}.csv``.
     de_results : DataFrame
         The run's results.
     fdr, lfc : float
@@ -296,19 +315,17 @@ def recut_saved_run(de_path, de_results, fdr: float, lfc: float) -> Path:
 
     Returns
     -------
-    Path
-        The significant-genes file.
+    Path or None
+        The run's record, or None when the run's table is not saved (there
+        is nothing to record against).
     """
     from kosmic.de.de_analysis import significant_subset
 
     de_path = Path(de_path)
-    stem, method = de_path.stem.rsplit('_DE_', 1)
-    sig = significant_subset(de_results, fdr=fdr, lfc=lfc)
-    sig_path = de_path.with_name(f"{stem}_significant_genes.csv")
-    sig_path.parent.mkdir(parents=True, exist_ok=True)
-    sig.to_csv(sig_path, index=False)
     if not de_path.is_file():
-        return sig_path
+        return None
+    method = de_path.stem.rsplit('_DE_', 1)[1]
+    sig = significant_subset(de_results, fdr=fdr, lfc=lfc)
 
     record = read_run_record(de_path) or {}
     record.update(fdr=float(fdr), lfc_threshold=float(lfc))
@@ -336,7 +353,7 @@ def recut_saved_run(de_path, de_results, fdr: float, lfc: float) -> Path:
                 len(sig), int((lfcs > 0).sum()), int((lfcs < 0).sum()),
                 float(fdr), float(lfc)]
             table.to_csv(summary, index=False)
-    return sig_path
+    return run_record_path(de_path)
 
 
 def read_run_record(de_path) -> Optional[dict]:

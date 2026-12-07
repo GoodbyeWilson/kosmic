@@ -159,16 +159,15 @@ def test_plan_reason_names_the_depth_floor():
 
 # --- CSV round trip ---------------------------------------------------------
 
-def test_pseudobulk_frame_places_total_counts_before_role():
+def test_the_donors_file_carries_total_counts_before_role():
     sample_df = pd.DataFrame({
         'sample': ['D1', 'C1'], 'condition': ['DCM', 'Donor'],
         'n_cells': [10, 12], 'total_counts': [50_000, 60_000],
         'role': ['disease', 'control'],
     })
-    df = B.pseudobulk_frame(np.array([[1.0, 2.0], [3.0, 4.0]]),
-                            sample_df, ['A', 'B'])
-    assert list(df.columns) == [
-        'condition', 'n_cells', 'total_counts', 'role', 'A', 'B']
+    _, donors = B.pseudobulk_tables(np.array([[1.0, 2.0], [3.0, 4.0]]),
+                                    sample_df, ['A', 'B'])
+    assert list(donors.columns) == ['condition', 'n_cells', 'total_counts', 'role']
 
 
 def test_load_pseudobulk_does_not_read_total_counts_as_a_gene(tmp_path):
@@ -177,19 +176,18 @@ def test_load_pseudobulk_does_not_read_total_counts_as_a_gene(tmp_path):
         'n_cells': [10, 12], 'total_counts': [50_000, 60_000],
         'role': ['disease', 'control'],
     })
-    path = tmp_path / 'X_pseudobulk.csv'
-    B.pseudobulk_frame(np.array([[1.0, 2.0], [3.0, 4.0]]),
-                       sample_df, ['A', 'B']).to_csv(path)
+    path = B.write_pseudobulk(tmp_path / 'X_pseudobulk.csv',
+                              np.array([[1.0, 2.0], [3.0, 4.0]]), sample_df, ['A', 'B'])
     expr, conds, genes, samples, n_cells, roles = load_pseudobulk(path)
     assert genes == ['A', 'B']
     assert expr.shape == (2, 2)
     assert n_cells.tolist() == [10, 12]
 
 
-def test_load_pseudobulk_still_reads_files_without_total_counts(tmp_path):
+def test_load_pseudobulk_reads_a_run_without_total_counts(tmp_path):
     sample_df = pd.DataFrame({
         'sample': ['D1'], 'condition': ['DCM'], 'n_cells': [10]})
-    path = tmp_path / 'X_pseudobulk.csv'
-    B.pseudobulk_frame(np.array([[1.0]]), sample_df, ['A']).to_csv(path)
+    path = B.write_pseudobulk(tmp_path / 'X_pseudobulk.csv', np.array([[1.0]]),
+                              sample_df, ['A'])
     expr, _, genes, _, _, _ = load_pseudobulk(path)
     assert genes == ['A'] and expr.shape == (1, 1)

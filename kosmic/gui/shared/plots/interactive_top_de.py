@@ -67,7 +67,8 @@ class InteractiveTopDEPlot(InteractivePlot):
         df = self.de_results
         fdr = getattr(self, 'fdr', DEFAULT_FDR)
         lfc = getattr(self, 'lfc', DEFAULT_LFC_THRESHOLD)
-        return df[(df['pvals_adj'] < fdr) & (df['abs_logfoldchange'] > lfc)].copy()
+        from kosmic.de.de_analysis import significant_subset
+        return significant_subset(df, fdr=fdr, lfc=lfc)
 
     def show_pathway_level(self):
         """Draw split horizontal bars showing sig up/down counts per pathway."""

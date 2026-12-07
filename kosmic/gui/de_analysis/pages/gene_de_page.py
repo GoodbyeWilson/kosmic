@@ -1125,13 +1125,13 @@ class GeneDEPage(SidebarTabbedPage):
     def _apply_filters(self):
         """Commit pending filter changes to the volcano + results table.
 
-        The significant-gene CSV is defined by the FDR / log2FC
-        thresholds, so it is rewritten here too -- a stale file on disk
-        claiming different thresholds is worse than none.
+        The run's record and summary store the FDR / log2FC thresholds,
+        so they are updated here too -- a record claiming different
+        thresholds from the app's is worse than none.
         """
         self._filter_results()
         self._on_pval_toggle()
-        self._auto_export_significant()
+        self._record_significance_rule()
         if self.ws.de_results is not None:
             # Enrichment and Figures start from this (ADR-015).
             self.ws.significance = (self.pval_filter.value(),
@@ -2676,7 +2676,7 @@ class GeneDEPage(SidebarTabbedPage):
         self.ws.set_runs([whole] + [r for r in self.ws.cell_type_runs if r.cell_type],
                          select=0)
 
-        self._auto_export_significant()
+        self._record_significance_rule()
 
         # Render through the shared toggle path so the initial volcano honours
         # the 'Pathway genes only' / 'Raw p-values' checkbox states.
@@ -2956,21 +2956,21 @@ class GeneDEPage(SidebarTabbedPage):
             (df[sig_pcol].astype(float) < pval_threshold)
             & (df['logfoldchanges'].astype(float).abs() > fc_threshold))
 
-        schema = [
-            Column('Gene',        'names',          's'),
-            Column('Pathway',     'pathways',       's'),
-            Column('log2FC',      'logfoldchanges', '.3f'),
-        ]
+        schema = [Column('Gene', 'names', 's')]
+        if 'pathways' in df.columns:            # only when gene sets were chosen
+            schema.append(Column('Pathway', 'pathways', 's'))
+        schema.append(Column('log2FC', 'logfoldchanges', '.3f'))
         # The 95% interval on the fold change, beside the fold change.
         # The FDR answers "did this change?"; it says nothing about how
         # big the change is, and a point estimate on its own invites the
         # reader to treat it as exact. 'log2FC 2.88 [1.42, 4.33]' makes
         # the uncertainty impossible to miss and needs no new statistics
-        # -- it is lfc +/- 1.96 x se, already on every row.
-        if 'ci_lower' in df.columns and 'ci_upper' in df.columns:
+        # -- it is lfc +/- 1.96 x se, from the two columns on every row.
+        if 'se' in df.columns:
             df = df.copy()
-            lo = df['ci_lower'].astype(float)
-            hi = df['ci_upper'].astype(float)
+            lfc_ = df['logfoldchanges'].astype(float)
+            se_ = df['se'].astype(float)
+            lo, hi = lfc_ - 1.96 * se_, lfc_ + 1.96 * se_
             df['_ci'] = [
                 '' if not (np.isfinite(a) and np.isfinite(b))
                 else f"[{a:.2f}, {b:.2f}]"
@@ -3374,17 +3374,17 @@ class GeneDEPage(SidebarTabbedPage):
             return de_analysis_dir(self.ws.project_dir)
         return Path.cwd() / "de_analysis_results"
 
-    def _auto_export_significant(self):
-        """Write the significant-gene table beside the shown run's table.
+    def _record_significance_rule(self):
+        """Record the rule set under Significance with the shown run.
 
-        Every run writes '{accession}_DE_{method}.csv'; this is the same
-        table cut to the rule set under Significance, which is what the
-        counts in the app report. For a saved run the run's record and,
-        for one cell type, its batch-summary row take the rule too
-        (:func:`kosmic.de.saved.recut_saved_run`), so all its files agree.
+        For a saved run, its record and, for one cell type, its
+        batch-summary row take the rule and the counts it gives
+        (:func:`kosmic.de.saved.record_significance_rule`), so every file
+        of the run reports what the app shows. A run whose table is not
+        saved has nothing to record against.
         """
         from kosmic.de.batch import method_label
-        from kosmic.de.saved import recut_saved_run
+        from kosmic.de.saved import record_significance_rule
 
         if self.ws.de_results is None or self.ws.de_results.empty:
             return
@@ -3407,15 +3407,13 @@ class GeneDEPage(SidebarTabbedPage):
                        / f"{gse_id}_DE_{label}.csv")
         try:
             fdr, lfc = self.pval_filter.value(), self.fc_filter.value()
-            out = recut_saved_run(de_path, self.ws.de_results, fdr, lfc)
-            from kosmic.de.de_analysis import significant_subset
-            n = len(significant_subset(self.ws.de_results, fdr=fdr, lfc=lfc))
-            self.ws.log_message.emit(
-                f"Exported {n:,} genes with FDR<{fdr:g} and estimated "
-                f"|log2FC|>{lfc:g}: {out.name}")
+            if record_significance_rule(de_path, self.ws.de_results, fdr, lfc):
+                self.ws.log_message.emit(
+                    f"Significance rule (FDR<{fdr:g}, estimated |log2FC|>{lfc:g}) "
+                    f"recorded with {Path(de_path).name}")
         except Exception as e:
             self.ws.log_message.emit(
-                f"Warning: could not export significant genes: {e}")
+                f"Warning: could not record the significance rule: {e}")
 
 
 

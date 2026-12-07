@@ -77,7 +77,7 @@ def de_table(genes, seed: int = 0) -> pd.DataFrame:
     lfc = rng.normal(size=len(genes))
     p = rng.random(len(genes)) ** 3
     return pd.DataFrame({
-        'names': list(genes), 'logfoldchanges': lfc, 'abs_logfoldchange': np.abs(lfc),
+        'names': list(genes), 'logfoldchanges': lfc,
         'pvals': p, 'pvals_adj': np.minimum(p * 4, 1.0), 'se': rng.random(len(genes)) + 0.1,
         'disease_samples': 3, 'control_samples': 3})
 
@@ -85,10 +85,12 @@ def de_table(genes, seed: int = 0) -> pd.DataFrame:
 def write_de_outputs(study: Path) -> Path:
     """Saved DE outputs named as on the real projects: per-cell-type runs
     (one with the study name in lower case, as GSE174574 has), a whole-study
-    run of another method, the significant and pseudobulk files beside
+    run of another method, the pseudobulk (counts and donors) beside
     them, a batch summary whose 'de_path' column points to another
     computer, and the pathway scoring outputs at both levels."""
+    from kosmic.de.batch import write_pseudobulk
     from kosmic.de.fgsea import FGSEA_RESULTS_FILE, GSEA_LIBRARY_RESULTS_FILE
+    from kosmic.de.pathway_scoring import save_per_donor_scores
     from kosmic.paths import de_pathway_scoring_dir, de_stats_dir
 
     name = Path(study).name
@@ -97,9 +99,11 @@ def write_de_outputs(study: Path) -> Path:
     for i, acc in enumerate([f'{name}_Endothelial', f'{name}_Fibroblast',
                              f'{name.lower()}_Myeloid_NN']):
         de_table(genes, seed=i).to_csv(stats / f'{acc}_DE_deseq2.csv', index=False)
-        de_table(genes[:5], seed=i).to_csv(stats / f'{acc}_significant_genes.csv',
-                                           index=False)
-        pd.DataFrame({'G0': [1, 2]}).to_csv(stats / f'{acc}_pseudobulk.csv')
+        write_pseudobulk(stats / f'{acc}_pseudobulk.csv', np.array([[1], [2]]),
+                         pd.DataFrame({'sample': ['s1', 's4'],
+                                       'condition': ['Control', 'Disease'],
+                                       'n_cells': [10, 10],
+                                       'role': ['control', 'disease']}), ['G0'])
     de_table(genes, seed=9).to_csv(stats / f'{name}_DE_welch_cpm_eb.csv', index=False)
     pd.DataFrame({
         'cell_type': ['Endothelial', 'Fibroblast'],
@@ -112,9 +116,11 @@ def write_de_outputs(study: Path) -> Path:
                        'se': [0.2, 0.25], 'Effect_Size': [0.8, -0.5]})
     pw.to_csv(scoring / 'pathway_de_results.csv', index=False)
     pw.iloc[:1].to_csv(scoring / 'parent_pathway_de_results.csv', index=False)
-    pd.DataFrame({'sample': ['s1', 's4'], 'condition': ['Control', 'Disease'],
-                  'Glycolysis': [0.1, 0.9], 'OXPHOS': [0.4, 0.2]}).to_csv(
-        scoring / 'pathway_scores_per_donor.csv', index=False)
+    save_per_donor_scores(
+        {'names': ['Glycolysis', 'OXPHOS'], 'matrix': np.array([[0.1, 0.4], [0.9, 0.2]]),
+         'sample_df': pd.DataFrame({'sample': ['s1', 's4'],
+                                    'condition': ['Control', 'Disease']})},
+        scoring / 'pathway_scores_per_donor.csv')
     gsea = pd.DataFrame({'names': ['HALLMARK_A', 'HALLMARK_B'], 'nes': [1.8, -1.2],
                          'es': [0.5, -0.3], 'pvals': [0.001, 0.04],
                          'pvals_adj': [0.01, 0.2], 'leading_edge': ['VWF;PECAM1', 'LYZ']})

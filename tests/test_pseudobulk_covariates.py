@@ -1,10 +1,10 @@
-"""Covariates in the pseudobulk CSV (ADR-018, stage 1).
+"""Covariates in the pseudobulk's donors file (ADR-018, stage 1).
 
 The exact case-control permutation has to fit the design the DE run used,
-so the run's sample-level covariates travel in the pseudobulk file as
-'cov:<name>' columns between 'role' and the genes. The tests cover the
-schema the writer produces, the loader that must not read a covariate as a
-gene, and the files written before the change.
+so the run's sample-level covariates travel in the donors file beside the
+counts, one column each under its own name. The tests cover the tables the
+writer produces, the loader, and a file in the old layout, which must stop
+with a message rather than be read the wrong way round.
 """
 from __future__ import annotations
 
@@ -18,7 +18,6 @@ from kosmic.de import batch as B  # noqa: E402
 from kosmic.meta_analysis.cc_permutation import (  # noqa: E402
     load_pseudobulk, load_pseudobulk_covariates)
 from kosmic.meta_analysis.io import load_pseudobulk_set  # noqa: E402
-from kosmic.paths import PSEUDOBULK_COVARIATE_PREFIX  # noqa: E402
 
 
 def _sample_df(with_sex=True):
@@ -35,23 +34,35 @@ def _sample_df(with_sex=True):
 
 
 def _write(tmp_path, with_sex=True, name='X_pseudobulk.csv'):
-    path = tmp_path / name
     matrix = np.arange(8, dtype=float).reshape(4, 2)
-    B.pseudobulk_frame(matrix, _sample_df(with_sex), ['GENE_A', 'GENE_B']).to_csv(path)
-    return path
+    return B.write_pseudobulk(tmp_path / name, matrix, _sample_df(with_sex),
+                              ['GENE_A', 'GENE_B'])
 
 
-def test_covariates_are_written_after_role_with_the_prefix():
-    df = B.pseudobulk_frame(np.zeros((4, 2)), _sample_df(), ['A', 'B'])
-    assert list(df.columns) == [
-        'condition', 'n_cells', 'total_counts', 'role',
-        f'{PSEUDOBULK_COVARIATE_PREFIX}sex_inferred', 'A', 'B']
-    assert df['cov:sex_inferred'].tolist() == ['male', 'female', 'male', 'female']
+def test_covariates_are_written_after_role_under_their_own_names():
+    _, donors = B.pseudobulk_tables(np.zeros((4, 2)), _sample_df(), ['A', 'B'])
+    assert list(donors.columns) == [
+        'condition', 'n_cells', 'total_counts', 'role', 'sex_inferred']
+    assert donors['sex_inferred'].tolist() == ['male', 'female', 'male', 'female']
 
 
-def test_the_prefix_cannot_be_a_gene_symbol_prefix():
-    # A colon never occurs in the symbols KOSMIC harmonises to (HGNC, MGI).
-    assert PSEUDOBULK_COVARIATE_PREFIX.endswith(':')
+def test_a_file_in_the_old_layout_stops_with_a_message(tmp_path):
+    """Before, one row per donor with the donor columns first. Read as the
+    current layout it would be the wrong way round: it must stop."""
+    old = tmp_path / 'X_pseudobulk.csv'
+    pd.DataFrame({'condition': ['DCM'], 'n_cells': [10], 'GENE_A': [1.0]},
+                 index=['D1']).to_csv(old)
+    with pytest.raises(ValueError, match='old pseudobulk layout'):
+        load_pseudobulk(old)
+    with pytest.raises(ValueError, match='old pseudobulk layout'):
+        load_pseudobulk_covariates(old)
+
+
+def test_counts_without_their_donors_file_stop_with_a_message(tmp_path):
+    path = _write(tmp_path)
+    (tmp_path / 'X_pseudobulk_donors.csv').unlink()
+    with pytest.raises(ValueError, match='no donors file'):
+        load_pseudobulk(path)
 
 
 def test_load_pseudobulk_does_not_read_a_covariate_as_a_gene(tmp_path):
@@ -73,7 +84,6 @@ def test_covariates_round_trip(tmp_path):
 def test_a_file_without_covariates_gives_none(tmp_path):
     path = _write(tmp_path, with_sex=False)
     assert load_pseudobulk_covariates(path) is None
-    # and still loads exactly as before
     assert load_pseudobulk(path)[2] == ['GENE_A', 'GENE_B']
 
 

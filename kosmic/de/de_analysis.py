@@ -646,10 +646,9 @@ def run_pseudobulk_de(pseudobulk_matrix, sample_df, gene_names,
     Returns
     -------
     pandas.DataFrame
-        Columns: names, logfoldchanges (difference of the arm means),
-        pvals, pvals_adj, disease_mean, control_mean, disease_var,
-        control_var, disease_samples, control_samples, se, ci_lower,
-        ci_upper, statistic. 'se' is the Welch standard
+        Columns: names, disease_mean, control_mean, logfoldchanges (the
+        difference of the arm means), se, statistic, pvals, pvals_adj,
+        disease_samples, control_samples. 'se' is the Welch standard
         error of the difference, sqrt(var_d / n_d + var_c / n_c); it is
         blank (NaN), with its p-value, where it is 0 or undefined (no
         variation in either arm), rather than replaced by a made-up value.
@@ -692,24 +691,19 @@ def run_pseudobulk_de(pseudobulk_matrix, sample_df, gene_names,
         if np.isfinite(se) and se > 0:
             statistic, pvalue = ttest_ind(disease_vals, control_vals, equal_var=False)
             statistic, pvalue = float(statistic), float(pvalue)
-            ci_lower, ci_upper = difference - 1.96 * se, difference + 1.96 * se
         else:
-            se = statistic = pvalue = ci_lower = ci_upper = np.nan
+            se = statistic = pvalue = np.nan
 
         results.append({
             'names': name,
-            'logfoldchanges': difference,
-            'pvals': pvalue,
             'disease_mean': disease_mean,
             'control_mean': control_mean,
-            'disease_var': disease_var,
-            'control_var': control_var,
+            'logfoldchanges': difference,
+            'se': se,
+            'statistic': statistic,
+            'pvals': pvalue,
             'disease_samples': nd,
             'control_samples': nc,
-            'se': se,
-            'ci_lower': ci_lower,
-            'ci_upper': ci_upper,
-            'statistic': statistic,
         })
 
     if not results:
@@ -733,7 +727,8 @@ def annotate_de_results(de_results, pathway_coverage):
     Returns
     -------
     tuple of (de_results, significant_genes)
-        de_results: annotated DataFrame with abs_logfoldchange, -log10_pval, pathways.
+        de_results: the table, with a 'pathways' column when gene sets
+            were chosen (the sets each gene belongs to); otherwise as given.
         significant_genes: rows with FDR<0.05 whose estimated
             |logFC| also exceeds 0.25. The FDR applies to the first
             condition only -- the fold-change cut is applied to the
@@ -742,26 +737,21 @@ def annotate_de_results(de_results, pathway_coverage):
     if de_results.empty:
         return de_results, pd.DataFrame()
 
-    from kosmic.numerical import neg_log10
     de_results = de_results.copy()
-    de_results['abs_logfoldchange'] = de_results['logfoldchanges'].abs()
-    de_results['-log10_pval'] = neg_log10(de_results['pvals_adj'])
 
-    # Map genes to pathways.
-    pathway_annotation = {}
-    for pathway_name, coverage in pathway_coverage.items():
-        for gene in coverage['genes']:
-            if gene in pathway_annotation:
-                pathway_annotation[gene] += f";{pathway_name}"
-            else:
-                pathway_annotation[gene] = pathway_name
+    # Which chosen gene sets each gene belongs to; only when sets were
+    # chosen, so an ordinary run has no empty column.
+    if pathway_coverage:
+        pathway_annotation = {}
+        for pathway_name, coverage in pathway_coverage.items():
+            for gene in coverage['genes']:
+                if gene in pathway_annotation:
+                    pathway_annotation[gene] += f";{pathway_name}"
+                else:
+                    pathway_annotation[gene] = pathway_name
+        de_results['pathways'] = de_results['names'].map(pathway_annotation).fillna('')
 
-    de_results['pathways'] = de_results['names'].map(pathway_annotation).fillna('')
-
-    significant_genes = de_results[
-        (de_results['pvals_adj'] < DEFAULT_FDR) &
-        (de_results['abs_logfoldchange'] > DEFAULT_LFC_THRESHOLD)
-    ].copy()
+    significant_genes = significant_subset(de_results)
 
     return de_results, significant_genes
 
@@ -770,21 +760,15 @@ def significant_subset(de_results, fdr=DEFAULT_FDR,
                        lfc=DEFAULT_LFC_THRESHOLD):
     """Rows of a DE-results frame passing both thresholds.
 
-    Used for the significant-genes CSV every run writes, so the in-app
-    count and the exported file are the same selection rather than two
-    reimplementations of it. Prefers the precomputed
-    'abs_logfoldchange' column, falling back to the absolute value of
-    'logfoldchanges' for frames that predate it. A missing p-value
+    The one definition of "significant", used by the in-app counts, the
+    run summaries and the plots, so they never disagree. A missing p-value
     (independent-filtered or a Cook's outlier) is not significant.
     """
     if de_results is None or de_results.empty:
         return de_results
     if 'pvals_adj' not in de_results.columns:
         return de_results.iloc[0:0]
-    if 'abs_logfoldchange' in de_results.columns:
-        magnitude = de_results['abs_logfoldchange']
-    else:
-        magnitude = de_results['logfoldchanges'].abs()
+    magnitude = pd.to_numeric(de_results['logfoldchanges'], errors='coerce').abs()
     keep = (de_results['pvals_adj'] < fdr) & (magnitude > lfc)
     return de_results[keep.fillna(False)].copy()
 
@@ -1697,7 +1681,7 @@ def fit_deseq2_wald(pseudobulk_matrix, sample_df, gene_names,
                     filter_min_count=DE_FILTER_MIN_COUNT,
                     filter_min_samples=DE_FILTER_MIN_SAMPLES,
                     covariates=None, study_col=None,
-                    n_cpus=None, quiet=False):
+                    n_cpus=None, quiet=True):
     """Fit the per-study DESeq2 model and run its Wald test.
 
     This is the one place the model is defined (ADR-018). The DE workspace
@@ -1820,7 +1804,8 @@ def _run_deseq2(pseudobulk_matrix, sample_df, gene_names,
     to 1.0, and tagged in a 'filter_status' column so the exclusion is visible.
 
     The model itself is fitted by 'fit_deseq2_wald'; this adds the shrunk
-    estimates and the descriptive columns.
+    estimates. The table holds DESeq2's results and nothing else (plus the
+    donor numbers per arm, which Stouffer's method weights studies by).
 
     Parameters
     ----------
@@ -1845,8 +1830,7 @@ def _run_deseq2(pseudobulk_matrix, sample_df, gene_names,
     if fit is None:
         return pd.DataFrame()
     ds = fit.ds
-    dds = fit.dds
-    counts_df, metadata_df = fit.counts_df, fit.metadata_df
+    metadata_df = fit.metadata_df
     design, used_covariates = fit.design, fit.used_covariates
 
     # Unshrunk estimates kept for meta-analysis (shrinkage distorts pooled SE).
@@ -1883,69 +1867,38 @@ def _run_deseq2(pseudobulk_matrix, sample_df, gene_names,
         _shrinkage_status = f"failed (coeff='{coeff_name}'): {exc}"
 
     results = ds.results_df.copy()
+    genes = results.index
 
-    disease_mask = metadata_df['condition'] == 'disease'
-    control_mask = metadata_df['condition'] == 'control'
+    # DESeq2's results as DESeq2 gives them. A value it could not estimate
+    # stays blank (NaN): never 0, which would read as "no change".
+    # Unshrunk fold change and SE: for meta-analysis pooling. Shrunk: for
+    # single-study plots and ranking.
+    pval = results['pvalue'].to_numpy(float)
+    padj = results['padj'].to_numpy(float)
+    # Why a p-value or FDR is blank: DESeq2's independent filter (FDR only)
+    # or a Cook's outlier (no p-value). Not the same as "not significant".
+    filter_status = np.where(np.isfinite(padj), 'tested',
+                             np.where(np.isfinite(pval), 'independent_filter',
+                                      'cooks_outlier'))
+    n_disease = int((metadata_df['condition'] == 'disease').sum())
+    n_control = int((metadata_df['condition'] == 'control').sum())
 
-    # The descriptive columns (group means and variances) are on
-    # DESeq2's normalised counts (counts / size factor). Raw pseudobulk
-    # counts scale with each sample's cell number and depth, which made a
-    # gene's spread between donors look many times larger than it is.
-    size_factors = np.asarray(dds.obs['size_factors'], dtype=float)
-    norm_df = counts_df.div(size_factors, axis=0)
-
-    de_list = []
-    for gene in results.index:
-        row = results.loc[gene]
-        d_vals = norm_df.loc[disease_mask.values, gene].values.astype(float)
-        c_vals = norm_df.loc[control_mask.values, gene].values.astype(float)
-
-        d_mean, c_mean = np.mean(d_vals), np.mean(c_vals)
-        d_var = np.var(d_vals, ddof=1) if len(d_vals) > 1 else 0.0
-        c_var = np.var(c_vals, ddof=1) if len(c_vals) > 1 else 0.0
-
-        nd, nc = len(d_vals), len(c_vals)
-
-        # Unshrunk: meta-analysis pooling. Shrunk: single-study visualisation.
-        lfc_raw = unshrunk_lfc[gene] if np.isfinite(unshrunk_lfc[gene]) else 0.0
-        se_raw = unshrunk_se[gene] if np.isfinite(unshrunk_se[gene]) else np.nan
-        lfc_shrunk = row['log2FoldChange'] if np.isfinite(row['log2FoldChange']) else 0.0
-        se_shrunk = row['lfcSE'] if np.isfinite(row['lfcSE']) else np.nan
-        # Keep DESeq2's NaN verdicts instead of collapsing to 1.0: an
-        # independent-filtered gene (padj NaN, pvalue finite) or a Cook's
-        # outlier (pvalue NaN) is not the same as a tested-but-non-significant
-        # gene. 'filter_status' records which so the exclusion is visible.
-        pval = row['pvalue']
-        padj = row['padj']
-        if np.isfinite(padj):
-            filter_status = 'tested'
-        elif np.isfinite(pval):
-            filter_status = 'independent_filter'
-        else:
-            filter_status = 'cooks_outlier'
-        stat = row['stat'] if np.isfinite(row['stat']) else 0.0
-
-        de_list.append({
-            'names': gene,
-            'logfoldchanges': lfc_raw,
-            'pvals': pval,
-            'pvals_adj': padj,
-            'disease_mean': d_mean,
-            'control_mean': c_mean,
-            'disease_var': d_var,
-            'control_var': c_var,
-            'disease_samples': nd,
-            'control_samples': nc,
-            'se': se_raw,
-            'ci_lower': lfc_raw - 1.96 * se_raw,
-            'ci_upper': lfc_raw + 1.96 * se_raw,
-            'statistic': stat,
-            'logfoldchanges_shrunk': lfc_shrunk,
-            'se_shrunk': se_shrunk,
-            'filter_status': filter_status,
-        })
-
-    result_df = pd.DataFrame(de_list)
+    result_df = pd.DataFrame({
+        'names': list(genes),
+        'baseMean': results['baseMean'].to_numpy(float),
+        'logfoldchanges': unshrunk_lfc.reindex(genes).to_numpy(float),
+        'se': unshrunk_se.reindex(genes).to_numpy(float),
+        'logfoldchanges_shrunk': results['log2FoldChange'].to_numpy(float),
+        'se_shrunk': results['lfcSE'].to_numpy(float),
+        'statistic': results['stat'].to_numpy(float),
+        'pvals': pval,
+        'pvals_adj': padj,
+        'filter_status': filter_status,
+        # The donors this comparison used, which Stouffer's method weights
+        # each study by (pooling.stouffer.study_weights).
+        'disease_samples': n_disease,
+        'control_samples': n_control,
+    })
     result_df.attrs['shrinkage_status'] = _shrinkage_status
     # What was actually fitted, not what was asked for -- a covariate can
     # be dropped as inestimable, and the methods should say which.

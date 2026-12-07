@@ -25,7 +25,7 @@ change; then *Continue* is.
 |---|---|
 | **Gene sets** | Optional. **All genes** by default: every gene is tested. The button opens the [gene-set picker](gene_set.md) and then shows the sets chosen. With gene sets chosen, the DESeq2 fit stays genome-wide but the FDR is corrected over the sets' genes only, the results show those genes, the Pathway Genes and Top DE Genes tabs appear, and Pathway DE scores each pathway. **Clear**, under it, returns to every gene. Changing them flags the run for re-running. |
 | **Adjust for** | Sample-level columns to add to the DESeq2 design, before condition (sex, or study on a pooled dataset). Shown only when the study has a column the design could fit; 'study' is ticked by default when there are several. A pooled dataset not adjusted for study says so here. |
-| **Significant when** | The significance rule. A gene is significant when its FDR is below **FDR below** and, if **\|log2FC\| above** is set, its \|log2FC\| exceeds it. \|log2FC\| above is off by default, so significance rests on FDR alone. Both values are recorded with each run: the significant-genes file, the per-cell-type summary and the Methods text use them, and a saved run reopens with them. A new run starts from FDR < 0.05 with no minimum, not from the values of a saved run shown before it, unless you change them yourself; the output log says when it resets them. Changing them after a run does not run the test again: press **Apply filters** under the volcano to update the shown results and the run's files: its significant-genes file, its .json record and, for a run of one cell type, its row of the summary table. The DE Results tab states the rule its count uses. A run saved before KOSMIC recorded them reopens with \|log2FC\| > 0.25, the setting of the time, and the output log says the value is assumed. |
+| **Significant when** | The significance rule. A gene is significant when its FDR is below **FDR below** and, if **\|log2FC\| above** is set, its \|log2FC\| exceeds it. \|log2FC\| above is off by default, so significance rests on FDR alone. Both values are recorded with each run: the per-cell-type summary and the Methods text use them, and a saved run reopens with them. A new run starts from FDR < 0.05 with no minimum, not from the values of a saved run shown before it, unless you change them yourself; the output log says when it resets them. Changing them after a run does not run the test again: press **Apply filters** under the volcano to update the shown results and the run's files: its .json record and, for a run of one cell type, its row of the summary table. The DE Results tab states the rule its count uses. A run saved before KOSMIC recorded them reopens with \|log2FC\| > 0.25, the setting of the time, and the output log says the value is assumed. |
 | **Test** | Three rows: **Donors** (disease and control; on a pooled dataset, how many studies), **Method** (DESeq2, cells summed per donor) and **Counts** (original or DecontX-corrected; chosen under *Counts* on the Load Data page). Any advanced setting not at its standard value is named under them ("Changed from standard: MT genes excluded."). |
 
 ## Advanced settings
@@ -111,8 +111,9 @@ filters count the same cells, so in a per-cell-type run both apply to
 the donor's cells of that type.
 
 Before setting a floor, look at where it would fall. Each donor's summed
-depth is written to the pseudobulk file (`{accession}_pseudobulk.csv`,
-column `total_counts`) beside the cell count, and donors dropped by
+depth is written to the pseudobulk's donors file
+(`{accession}_pseudobulk_donors.csv`, column `total_counts`) beside the
+cell count, and donors dropped by
 either filter are named in the output log when the analysis runs. In
 shallow datasets the floor mostly removes donors from rare cell types
 (mast cells, neurons, lymphatics); it rarely touches the abundant ones.
@@ -283,14 +284,39 @@ statistics/
             {study}_Endothelial_Cell_DE_deseq2.csv
             {study}_Endothelial_Cell_DE_deseq2.json
             {study}_Endothelial_Cell_pseudobulk.csv
-            {study}_Endothelial_Cell_significant_genes.csv
+            {study}_Endothelial_Cell_pseudobulk_donors.csv
     decontX_counts/
         ...
 ```
 
-The `.json` file records the run's settings, including the counts and
-the significance rule. The significant-genes file lists the genes that
-pass that rule.
+Each cell type's run is four files:
+
+- **`…_DE_deseq2.csv`**: the results, one row per gene DESeq2 tested.
+- **`…_pseudobulk.csv`**: the summed raw counts the test used, one row
+  per gene and one column per donor.
+- **`…_pseudobulk_donors.csv`**: one row per donor: disease or control,
+  the cells summed, the total counts, and the covariates of the design.
+- **`…_DE_deseq2.json`**: the run's record: the design, the filters, the
+  counts and the significance rule.
+
+The results table's columns, and the DESeq2 output each one is:
+
+| Column | What it is (DESeq2's name) |
+|---|---|
+| `names` | the gene |
+| `baseMean` | mean of the normalised counts over all donors (`baseMean`) |
+| `logfoldchanges`, `se` | log2 fold change, disease vs control, and its standard error (`log2FoldChange`, `lfcSE`), unshrunk: what the meta-analysis pools |
+| `logfoldchanges_shrunk`, `se_shrunk` | the same, shrunk (apeGLM): what the plots and gene ranking use |
+| `statistic` | Wald statistic (`stat`) |
+| `pvals`, `pvals_adj` | p-value and Benjamini-Hochberg FDR (`pvalue`, `padj`) |
+| `filter_status` | `tested`; `independent_filter` (FDR left blank by DESeq2's independent filtering); or `cooks_outlier` (p-value left blank because one donor is an extreme outlier) |
+| `disease_samples`, `control_samples` | the donors in each group (Stouffer's method weights studies by them) |
+| `pct_disease`, `pct_control` | the share of each group's cells in which the gene is detected (not a DESeq2 output) |
+| `pathways` | with gene sets chosen only: the sets the gene belongs to |
+
+A value DESeq2 could not estimate is left blank, never 0. Which genes
+are significant is not saved separately: it is the rule in the `.json`
+applied to the table.
 
 The summary table of a run of each cell type has one row per cell
 type: whether it ran and why not, the method, counts, design and
@@ -306,7 +332,7 @@ listed and opened.
 
 ## Exporting
 
-Use the export buttons to save the full table, the
-significant-only subset, and the analysis settings JSON. They are saved
+Use the export buttons to save the full table and the analysis
+settings JSON. They are saved
 in the folder for the counts loaded. The DE tables are the inputs the
 meta-analysis workspace looks for.

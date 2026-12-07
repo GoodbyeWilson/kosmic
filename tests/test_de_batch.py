@@ -152,27 +152,30 @@ def test_plan_rejects_missing_columns():
         B.plan_cell_types(adata, 'cell_type', 'nope')
 
 
-# --- pseudobulk frame ----------------------------------------------------
+# --- pseudobulk tables ---------------------------------------------------
 
-def test_pseudobulk_frame_carries_role():
+def test_pseudobulk_is_genes_by_donors_with_a_donors_table():
     sample_df = pd.DataFrame({
         'sample': ['D1', 'C1'],
         'condition': ['DCM', 'Donor'],
         'n_cells': [10, 12],
         'role': ['disease', 'control'],
     })
-    df = B.pseudobulk_frame(np.array([[1.0, 2.0], [3.0, 4.0]]),
-                            sample_df, ['A', 'B'])
-    assert list(df.columns) == ['condition', 'n_cells', 'role', 'A', 'B']
-    assert list(df.index) == ['D1', 'C1']
-    assert df['role'].tolist() == ['disease', 'control']
+    counts, donors = B.pseudobulk_tables(np.array([[1.0, 2.0], [3.0, 4.0]]),
+                                         sample_df, ['A', 'B'])
+    # One row per gene, one column per donor; whole counts stay whole.
+    assert list(counts.index) == ['A', 'B'] and list(counts.columns) == ['D1', 'C1']
+    assert counts.loc['A'].tolist() == [1, 3] and counts.dtypes.eq('int64').all()
+    assert list(donors.index) == ['D1', 'C1']
+    assert list(donors.columns) == ['condition', 'n_cells', 'role']
+    assert donors['role'].tolist() == ['disease', 'control']
 
 
-def test_pseudobulk_frame_without_role():
+def test_pseudobulk_without_role():
     sample_df = pd.DataFrame({
         'sample': ['D1'], 'condition': ['DCM'], 'n_cells': [10]})
-    df = B.pseudobulk_frame(np.array([[1.0]]), sample_df, ['A'])
-    assert list(df.columns) == ['condition', 'n_cells', 'A']
+    _, donors = B.pseudobulk_tables(np.array([[1.0]]), sample_df, ['A'])
+    assert list(donors.columns) == ['condition', 'n_cells']
 
 
 # --- the loop ------------------------------------------------------------
@@ -200,11 +203,11 @@ def test_run_written_pseudobulk_has_a_role_column(tmp_path):
         _adata(), 'cell_type', 'donor', 'condition', tmp_path / 'GSE1',
         'GSE1', cell_types=['Endothelial'], de_method='deseq2',
         min_cells=10, detection_min_pct=0.0)
-    pb = pd.read_csv(runs[0].pseudobulk_path, index_col=0)
-    assert 'role' in pb.columns
-    assert set(pb['role']) == {'disease', 'control'}
+    from kosmic.meta_analysis.cc_permutation import load_pseudobulk
+    _, _, _, samples, _, roles = load_pseudobulk(runs[0].pseudobulk_path)
+    assert set(roles) == {'disease', 'control'}
     # The excluded arm never reaches the pseudobulk.
-    assert len(pb) == 6
+    assert len(samples) == 6
 
 
 def test_run_exports_the_pseudobulk_of_the_counts_it_tested(tmp_path):
@@ -216,9 +219,9 @@ def test_run_exports_the_pseudobulk_of_the_counts_it_tested(tmp_path):
         a, 'cell_type', 'donor', 'condition', tmp_path / 'GSE1', 'GSE1',
         cell_types=['Endothelial'], de_method='deseq2', min_cells=10,
         detection_min_pct=0.0, counts_layer='decontX_counts')
-    pb = pd.read_csv(runs[0].pseudobulk_path, index_col=0)
+    pb = pd.read_csv(runs[0].pseudobulk_path, index_col=0)      # genes x donors
     d1 = ((a.obs['cell_type'] == 'Endothelial') & (a.obs['donor'] == 'D1')).to_numpy()
-    assert pb.loc['D1', 'GENE0'] == a.layers['decontX_counts'][d1, 0].sum()
+    assert pb.loc['GENE0', 'D1'] == a.layers['decontX_counts'][d1, 0].sum()
 
 
 def test_run_skips_ineligible_without_touching_disk(tmp_path):
@@ -311,7 +314,7 @@ def test_write_false_needs_no_output_dir():
         _adata(), 'cell_type', 'donor', 'condition', None, 'GSE1',
         de_method='deseq2', min_cells=10, detection_min_pct=0.0, write=False)
     assert [r.status for r in runs] == ['ok', 'ok']
-    assert all(r.de_path is None and r.significant_path is None for r in runs)
+    assert all(r.de_path is None and r.pseudobulk_path is None for r in runs)
     assert all(r.de_results is not None for r in runs)
 
 
@@ -353,7 +356,8 @@ def test_batch_without_gene_sets_is_genome_wide(tmp_path):
         de_method='deseq2', min_cells=10, detection_min_pct=0.0)
     de = runs[0].de_results
     assert len(de) > 5
-    assert (de['pathways'].astype(str) == '').all()
+    # No gene sets chosen: no 'pathways' column at all, not an empty one.
+    assert 'pathways' not in de.columns
 
 
 def test_batch_excludes_chosen_gene_groups(tmp_path):

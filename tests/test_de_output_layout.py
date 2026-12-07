@@ -151,12 +151,19 @@ def test_batch_writes_each_cell_type_into_its_counts_and_cell_type_folder(tmp_pa
     for r in runs:
         folder = de_run_dir(tmp_path / 'GSE1', 'raw', r.cell_type)
         written = [r.de_path, r.de_path.with_suffix('.json'), r.pseudobulk_path,
-                   r.significant_path]
+                   r.pseudobulk_path.with_name(f'GSE1_{r.slug}_pseudobulk_donors.csv')]
         assert all(p.parent == folder and p.is_file() for p in written)
-        assert [p.name for p in written[2:]] == [f'GSE1_{r.slug}_pseudobulk.csv',
-                                                 f'GSE1_{r.slug}_significant_genes.csv']
+        assert r.pseudobulk_path.name == f'GSE1_{r.slug}_pseudobulk.csv'
+        # Those four and nothing else: no separate significant-genes file.
+        assert sorted(p.name for p in folder.iterdir()) == sorted(p.name for p in written)
         record = json.loads(r.de_path.with_suffix('.json').read_text())
         assert record['counts_source'] == 'raw' and record['saved'] == r.saved
+        # The record states the genes tested, by DESeq2's verdict, and the
+        # software that made the run.
+        table = pd.read_csv(r.de_path)
+        assert record['genes_tested'] == len(table)
+        assert sum(record['genes_by_status'].values()) == len(table)
+        assert record['software']['pydeseq2'] and 'kosmic' in record['software']
     # Nothing is left in the flat layout.
     assert not list(de_stats_dir(tmp_path / 'GSE1').glob('*.csv'))
 
@@ -225,7 +232,6 @@ def test_a_run_with_the_gate_off_counts_on_fdr_alone(tmp_path):
     s = B.batch_summary(runs).set_index('cell_type')
     for r in runs:
         assert r.n_significant == _n_fdr(r)
-        assert len(pd.read_csv(r.significant_path)) == r.n_significant
         record = json.loads(r.de_path.with_suffix('.json').read_text())
         assert (record['fdr'], record['lfc_threshold']) == (0.05, 0.0)
         assert s.loc[r.cell_type, 'lfc_threshold'] == 0.0
@@ -235,7 +241,6 @@ def test_a_chosen_gate_is_recorded_and_used(tmp_path):
     runs = _batch(tmp_path, lfc=0.5)
     for r in runs:
         assert r.n_significant == _n_fdr(r, 0.5)
-        assert len(pd.read_csv(r.significant_path)) == r.n_significant
         assert json.loads(r.de_path.with_suffix('.json').read_text())['lfc_threshold'] == 0.5
 
 
@@ -369,14 +374,12 @@ def _cell_type_run(tmp_path):
     return de_path, de, summary
 
 
-def test_a_changed_rule_recuts_every_file_of_a_cell_type_run(tmp_path):
-    from kosmic.de.saved import read_run_record, recut_saved_run
+def test_a_changed_rule_is_recorded_in_every_file_of_a_cell_type_run(tmp_path):
+    from kosmic.de.saved import read_run_record, record_significance_rule
     de_path, de, summary = _cell_type_run(tmp_path)
-    out = recut_saved_run(de_path, de, 0.05, 0.5)
-    # Beside the run's own table, not the whole-study name in the counts folder.
-    assert out == de_path.parent / 'S1_Endothelial_Cell_significant_genes.csv'
-    assert not (de_path.parent.parent / 'S1_significant_genes.csv').exists()
-    assert list(pd.read_csv(out)['names']) == ['A', 'C']
+    out = record_significance_rule(de_path, de, 0.05, 0.5)
+    assert out == de_path.with_suffix('.json')
+    assert not list(tmp_path.rglob('*significant*'))
     rec = read_run_record(de_path)
     assert (rec['fdr'], rec['lfc_threshold'], rec['cell_type']) == (0.05, 0.5, 'Endothelial Cell')
     table = pd.read_csv(summary).set_index('cell_type')
@@ -385,29 +388,27 @@ def test_a_changed_rule_recuts_every_file_of_a_cell_type_run(tmp_path):
     assert table.loc['Fibroblast', 'n_significant'] == 3     # other rows untouched
 
 
-def test_a_run_whose_table_is_not_written_yet_gets_only_its_significant_file(tmp_path):
-    from kosmic.de.saved import recut_saved_run
+def test_a_run_whose_table_is_not_saved_has_nothing_to_record(tmp_path):
+    from kosmic.de.saved import record_significance_rule
     de_path = de_run_dir(tmp_path, 'raw') / 'S1_DE_deseq2.csv'
     de = pd.DataFrame({'names': ['A'], 'logfoldchanges': [1.0], 'pvals_adj': [0.01]})
-    out = recut_saved_run(de_path, de, 0.05, 0.0)
-    assert out == de_path.parent / 'S1_significant_genes.csv' and out.is_file()
-    assert not de_path.with_suffix('.json').exists()
+    assert record_significance_rule(de_path, de, 0.05, 0.0) is None
+    assert not list(tmp_path.rglob('*.*'))
 
 
 def test_a_legacy_run_records_the_rule_it_is_recut_with(tmp_path):
-    from kosmic.de.saved import read_run_record, recut_saved_run, run_significance
+    from kosmic.de.saved import read_run_record, record_significance_rule, run_significance
     stats = tmp_path / 'results' / 'de_analysis' / 'statistics'
     stats.mkdir(parents=True)
     de = pd.DataFrame({'names': ['A'], 'logfoldchanges': [1.0], 'pvals_adj': [0.01]})
     de_path = stats / 'S1_Endothelial_Cell_DE_deseq2.csv'
     de.to_csv(de_path, index=False)
-    recut_saved_run(de_path, de, 0.05, 0.0)
+    record_significance_rule(de_path, de, 0.05, 0.0)
     assert run_significance(read_run_record(de_path)) == (0.05, 0.0, False)
-    assert (stats / 'S1_Endothelial_Cell_significant_genes.csv').is_file()
 
 
 def test_apply_on_a_shown_cell_type_run_writes_to_that_run(tmp_path):
-    """The Gene DE page cuts the run it shows, not a whole-study file."""
+    """The Gene DE page records the rule with the run it shows."""
     from types import SimpleNamespace
     from kosmic.de.saved import read_run_record
     from kosmic.gui.de_analysis.pages.gene_de_page import GeneDEPage
@@ -422,16 +423,15 @@ def test_apply_on_a_shown_cell_type_run_writes_to_that_run(tmp_path):
         eb_checkbox=SimpleNamespace(isChecked=lambda: False),
         _count_source=lambda: 'decontX_counts',
         _shown_de_path=de_path)
-    GeneDEPage._auto_export_significant(page)
-    assert (de_path.parent / 'S1_Endothelial_Cell_significant_genes.csv').is_file()
-    assert not (de_path.parent.parent / 'S1_significant_genes.csv').exists()
+    GeneDEPage._record_significance_rule(page)
     assert read_run_record(de_path)['lfc_threshold'] == 0.5
-    assert 'Exported 2 genes' in logs[0]
+    assert 'recorded with S1_Endothelial_Cell_DE_deseq2.csv' in logs[0]
+    assert not list(tmp_path.rglob('*significant*'))
 
-    # A run made in this session goes to the whole-study file of its counts.
+    # A run made in this session and not saved: nothing to record against.
     page._shown_de_path = None
-    GeneDEPage._auto_export_significant(page)
-    assert (de_path.parent.parent / 'S1_significant_genes.csv').is_file()
+    GeneDEPage._record_significance_rule(page)
+    assert len(logs) == 1
 
 
 def _counts_file(folder, layers=()):
