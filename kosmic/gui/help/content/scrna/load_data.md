@@ -101,8 +101,12 @@ the working dataset has been processed.
 - **Pipeline output rather than a matrix folder.** An archive that holds
   a whole pipeline run (DNBelab C4: `01.data/`, `02.count/`,
   `04.report/`) is searched for its matrix, and of a raw and a filtered
-  matrix the filtered one is imported. A sample that cannot be read is
-  named in the log with the reason, rather than skipped.
+  matrix the filtered one is imported. Matrices of spliced and unspliced
+  reads for RNA velocity (`output/attachment/`) are not candidates, and
+  identical copies of the filtered matrix (`02.count/filter_matrix` and
+  `output/filter_matrix`) count as one; the copy with gene IDs is read.
+  A sample that cannot be read is named in the log with the reason,
+  rather than skipped.
 - **Name files written by R.** Barcode and feature lists written with R's
   `write.csv` (a `"","x"` header, then `"1","Xkr4"`) are read as lists of
   names. A matrix whose size does not match its barcode and feature

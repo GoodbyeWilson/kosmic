@@ -444,20 +444,63 @@ def find_matrix_folder(folder) -> Optional[Path]:
     'filtered') is used; when that does not single one out, ValueError
     lists them, since picking the raw one silently would import empty
     droplets. Returns None when no folder holds one.
+
+    Two kinds of extra matrix are not candidates. Matrices of spliced or
+    unspliced reads for RNA velocity ('output/attachment/splice_matrix'
+    in DNBelab C4 v2) count a subset of the reads. A copy of the filtered
+    matrix is the same data: DNBelab writes '02.count/filter_matrix' and
+    again 'output/filter_matrix', the same matrix file with gene ids added
+    to the features and '_1' to the barcodes (GSE324258). Byte-identical
+    filtered matrices count as one, and the copy whose features carry
+    gene ids is read.
     """
     folder = Path(folder)
     found = sorted({m.parent for pattern in ("matrix.mtx.gz", "matrix.mtx")
                     for m in folder.rglob(pattern)
                     if any(m.parent.glob("barcodes.tsv*"))})
+    found = [f for f in found if not _is_velocity_matrix(f.relative_to(folder))]
     if len(found) <= 1:
         return found[0] if found else None
     filtered = [f for f in found
                 if any('filter' in part.lower() for part in f.relative_to(folder).parts)]
+    if len(filtered) > 1 and len({_matrix_digest(f) for f in filtered}) == 1:
+        filtered = [max(filtered, key=_feature_columns)]
     if len(filtered) == 1:
         return filtered[0]
     raise ValueError(
         f"{folder.name} holds several matrices; keep one: "
         + ", ".join(str(f.relative_to(folder)) for f in found))
+
+
+def _is_velocity_matrix(rel: Path) -> bool:
+    """A matrix of spliced/unspliced reads kept for RNA velocity."""
+    parts = [p.lower() for p in rel.parts]
+    return ('attachment' in parts
+            or any(w in p for p in parts for w in ('splice', 'velocity')))
+
+
+def _matrix_digest(matrix_dir: Path) -> str:
+    """Content hash of the folder's matrix file (identical copies match)."""
+    import hashlib
+    path = next(p for name in ("matrix.mtx.gz", "matrix.mtx")
+                if (p := matrix_dir / name).exists())
+    h = hashlib.sha1()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _feature_columns(matrix_dir: Path) -> int:
+    """Columns in the folder's features/genes file (3 when it has gene ids)."""
+    import gzip
+    for name in ("features.tsv.gz", "features.tsv", "genes.tsv.gz", "genes.tsv"):
+        path = matrix_dir / name
+        if path.exists():
+            opener = gzip.open if name.endswith('.gz') else open
+            with opener(path, 'rt') as f:
+                return len(f.readline().rstrip('\n').split('\t'))
+    return 0
 
 
 def load_10x_folder(folder, cells_only=False, progress=None):

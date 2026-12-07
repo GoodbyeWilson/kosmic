@@ -139,6 +139,39 @@ def test_dnbelab_output_loads_the_filtered_matrix(tmp_path):
     assert adata.n_obs == 2 * N_BARCODES                 # the filtered one
 
 
+def _dnbelab_v2(sample):
+    """DNBelab C4 v2 as deposited in GSE324258: the filtered matrix in
+    '02.count/' (names-only features) and its copy in 'output/' (gene ids
+    added), raw matrices in both, and a splice matrix for RNA velocity."""
+    count, out = sample / '02.count', sample / 'output'
+    _write_10x(count / 'filter_matrix', empty_counts=False)
+    _write_10x(count / 'raw_matrix')
+    shutil.copytree(count / 'filter_matrix', out / 'filter_matrix')
+    shutil.copytree(count / 'raw_matrix', out / 'raw_matrix')
+    with gzip.open(count / 'filter_matrix' / 'features.tsv.gz', 'wt') as f:
+        f.writelines(f"Gene{i}\n" for i in range(N_GENES))
+    _write_10x(out / 'attachment' / 'splice_matrix')
+
+
+def test_dnbelab_v2_copies_of_the_filtered_matrix_count_as_one(tmp_path):
+    from kosmic.scrna.load.converters import find_matrix_folder
+    sample = tmp_path / 'Ctrl_1'
+    _dnbelab_v2(sample)
+    chosen = find_matrix_folder(sample)
+    assert chosen == sample / 'output' / 'filter_matrix'     # the copy with gene ids
+    adata = load_10x_folder(sample)
+    assert adata.n_obs == 2 * N_BARCODES and 'gene_ids' in adata.var
+
+
+def test_filtered_matrices_that_differ_are_still_an_error(tmp_path):
+    from kosmic.scrna.load.converters import find_matrix_folder
+    sample = tmp_path / 'Ctrl_1'
+    _dnbelab_v2(sample)
+    _write_10x(sample / 'output' / 'filter_matrix')          # no longer a copy
+    with pytest.raises(ValueError, match='several matrices'):
+        find_matrix_folder(sample)
+
+
 def test_several_unnamed_matrices_are_an_error(tmp_path):
     from kosmic.scrna.load.converters import find_matrix_folder
     _write_10x(tmp_path / 'run' / 'a')
