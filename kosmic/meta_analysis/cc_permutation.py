@@ -31,14 +31,44 @@
 
 from __future__ import annotations
 from kosmic import MIN_STUDIES, CC_N_PERMS
-from kosmic.paths import PSEUDOBULK_COVARIATE_PREFIX
 
 import numpy as np
 import pandas as pd
 
 
+OLD_LAYOUT_MESSAGE = (
+    "{name} is in KOSMIC's old pseudobulk layout (one row per donor). "
+    "Run this study's DE again to write it in the current layout: one row "
+    "per gene, with the donors in '{donors}' beside it.")
+
+
+def _read_donors(filepath):
+    """The donors file beside a pseudobulk CSV, after checking the layout.
+
+    Stops with a clear message for a file in the old layout (one row per
+    donor, the donor details in its first columns) rather than reading it
+    the wrong way round, and for a counts file without its donors file.
+    """
+    from pathlib import Path
+    from kosmic.paths import pseudobulk_donors_path
+    path = Path(filepath)
+    header = pd.read_csv(path, nrows=0)
+    donors_path = pseudobulk_donors_path(path)
+    if 'condition' in header.columns:
+        raise ValueError(OLD_LAYOUT_MESSAGE.format(
+            name=path.name, donors=donors_path.name))
+    if not donors_path.is_file():
+        raise ValueError(
+            f"{path.name} has no donors file beside it ({donors_path.name}). "
+            "Run this study's DE again to write both.")
+    # As text: a donor id such as '001' must stay as written to match the
+    # counts' column headers; numbers are converted where they are used.
+    donors = pd.read_csv(donors_path, dtype=str, keep_default_na=False)
+    return donors.set_index(donors.columns[0])
+
+
 def load_pseudobulk(filepath: str):
-    """Load a pseudobulk CSV saved by MetaExportWorker.
+    """Load a pseudobulk saved by the DE workspace ('write_pseudobulk').
 
     Returns
     -------
@@ -48,58 +78,49 @@ def load_pseudobulk(filepath: str):
     gene_names : list of str
     sample_names : list of str
     n_cells : ndarray of int (n_samples,) or None
-        Number of cells per sample, if the column is present.
+        Number of cells per sample, if the donors file records it.
     roles : ndarray of str (n_samples,) or None
         Per-sample role assignment ('disease' / 'control' / 'exclude').
-        'None' if the pseudobulk CSV has no 'role' column, in which case
+        'None' if the donors file has no 'role' column, in which case
         downstream pooling raises a clear error prompting the user to set
         roles on the Inspect tab and re-run DE.
     """
-    df = pd.read_csv(str(filepath), index_col=0)
-
-    conditions = df['condition'].values
-    n_cells = None
-    drop_cols = ['condition']
-    if 'n_cells' in df.columns:
-        n_cells = df['n_cells'].values.astype(int)
-        drop_cols.append('n_cells')
-    if 'total_counts' in df.columns:
-        # Per-donor depth written by 'pseudobulk_frame'; metadata, not a gene.
-        drop_cols.append('total_counts')
-    roles = None
-    if 'role' in df.columns:
-        roles = df['role'].astype(str).values
-        drop_cols.append('role')
-    # Covariates of the DE run (ADR-018) sit between 'role' and the genes;
-    # they are read by 'load_pseudobulk_covariates', never as genes.
-    drop_cols.extend(c for c in df.columns
-                     if str(c).startswith(PSEUDOBULK_COVARIATE_PREFIX))
-    expression = df.drop(columns=drop_cols).values.astype(float)
-    gene_names = [c for c in df.columns if c not in drop_cols]
-    sample_names = list(df.index)
+    donors = _read_donors(filepath)
+    counts = pd.read_csv(str(filepath), index_col=0)
+    counts.index = counts.index.astype(str)
+    sample_names = [str(s) for s in donors.index]
+    counts.columns = [str(c) for c in counts.columns]
+    missing = [s for s in sample_names if s not in counts.columns]
+    if missing:
+        raise ValueError(f"{filepath}: donors {missing[:5]} are in the donors "
+                         "file but not in the counts")
+    expression = counts[sample_names].to_numpy(float).T
+    conditions = donors['condition'].astype(str).values
+    n_cells = (donors['n_cells'].values.astype(int)
+               if 'n_cells' in donors.columns else None)
+    roles = donors['role'].astype(str).values if 'role' in donors.columns else None
+    gene_names = [str(g) for g in counts.index]
     return expression, conditions, gene_names, sample_names, n_cells, roles
 
 
 def load_pseudobulk_covariates(filepath: str):
-    """Read the sample-level covariates a pseudobulk CSV carries.
+    """The sample-level covariates of the DE run, from the donors file.
 
     Returns
     -------
     pandas.DataFrame or None
         One row per donor (index: the donor id, in the file's order), one
-        column per covariate, named without the 'cov:' prefix. 'None' for a
-        file with no covariate columns -- one written before ADR-018, or
-        for a run whose design had none.
+        column per covariate, as text. 'None' for a run whose design had
+        no covariates.
     """
-    header = pd.read_csv(str(filepath), nrows=0)
-    cov_cols = [c for c in header.columns
-                if str(c).startswith(PSEUDOBULK_COVARIATE_PREFIX)]
+    from kosmic.paths import PSEUDOBULK_META_COLUMNS
+    donors = _read_donors(filepath)
+    cov_cols = [c for c in donors.columns if c not in PSEUDOBULK_META_COLUMNS]
     if not cov_cols:
         return None
-    df = pd.read_csv(str(filepath), usecols=[header.columns[0], *cov_cols],
-                     index_col=0, dtype=str)
-    df.columns = [c[len(PSEUDOBULK_COVARIATE_PREFIX):] for c in df.columns]
-    return df
+    out = donors[cov_cols].astype(str)
+    out.index = [str(i) for i in out.index]
+    return out
 
 def _pool_reml_pvals(effects, var_matrix, valid_mask):
     """REML pooling, per-gene two-sided Wald p-values."""

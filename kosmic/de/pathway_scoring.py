@@ -20,42 +20,61 @@ import pandas as pd
 PER_DONOR_SCORES_FILE = 'pathway_scores_per_donor.csv'
 
 
+def per_donor_donors_path(path) -> Path:
+    """The donors file beside a per-donor scores file."""
+    path = Path(path)
+    return path.with_name(path.stem + '_donors.csv')
+
+
 def save_per_donor_scores(scores, path):
-    """Persist the per-donor pathway score matrix ('names', 'matrix', 'sample_df')
-    so figures can reload the exact values a scoring run produced instead of
-    recomputing them. One row per donor: sample, condition, then a column per
-    pathway. Returns the written path."""
-    names = list(scores['names'])
+    """Persist the per-donor pathway scores ('names', 'matrix', 'sample_df')
+    so figures reload the exact values a run produced instead of
+    recomputing them. Two files: the scores, one row per pathway (index
+    'names') and one column per donor; and beside them, one row per donor
+    (its sample-sheet columns: 'sample', 'condition', ...). Returns the
+    scores file's path."""
+    names = [str(n) for n in scores['names']]
     matrix = np.asarray(scores['matrix'], dtype=float)
-    sdf = scores['sample_df']
-    out = pd.DataFrame()
-    for col in ('sample', 'condition'):
-        if col in getattr(sdf, 'columns', []):
-            out[col] = np.asarray(sdf[col])
-    for j, pw in enumerate(names):
-        out[pw] = matrix[:, j]
+    sdf = pd.DataFrame(scores['sample_df']).reset_index(drop=True)
+    donors = (sdf['sample'].astype(str).tolist() if 'sample' in sdf.columns
+              else [f'donor_{i + 1}' for i in range(len(sdf))])
+    out = pd.DataFrame(matrix.T, index=names, columns=donors)
+    out.index.name = 'names'
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    out.to_csv(path, index=False)
+    out.to_csv(path)
+    donors_df = sdf.drop(columns=['sample'], errors='ignore')
+    donors_df.index = pd.Index(donors, name='sample')
+    donors_df.to_csv(per_donor_donors_path(path))
     return path
 
 
 def load_per_donor_scores(path):
-    """Reload per-donor pathway scores written by 'save_per_donor_scores' into the
-    {'names', 'matrix', 'sample_df'} shape the plot expects, or None if the file
-    is missing or lacks a condition column."""
+    """Reload per-donor pathway scores written by 'save_per_donor_scores' into
+    the {'names', 'matrix', 'sample_df'} shape the plot expects, or None if
+    the file is missing. A file in the old layout (one row per donor) stops
+    with a message to run the pathway DE again rather than being misread."""
     path = Path(path)
     if not path.exists():
         return None
-    df = pd.read_csv(path)
-    meta_cols = [c for c in ('sample', 'condition') if c in df.columns]
-    names = [c for c in df.columns if c not in meta_cols]
-    if not names or 'condition' not in df.columns:
+    donors_path = per_donor_donors_path(path)
+    header = pd.read_csv(path, nrows=0)
+    if 'condition' in header.columns or not donors_path.is_file():
+        raise ValueError(
+            f"{path.name} is in KOSMIC's old layout (one row per donor) or "
+            f"has no donors file ({donors_path.name}) beside it. Run the "
+            "pathway DE again to write both.")
+    scores = pd.read_csv(path, index_col=0)
+    scores.columns = [str(c) for c in scores.columns]
+    donors = pd.read_csv(donors_path, dtype=str, keep_default_na=False)
+    donors = donors.rename(columns={donors.columns[0]: 'sample'})
+    if 'condition' not in donors.columns:
         return None
+    order = donors['sample'].tolist()
     return {
-        'names': names,
-        'matrix': df[names].to_numpy(dtype=float),
-        'sample_df': df[meta_cols].copy(),
+        'names': [str(n) for n in scores.index],
+        'matrix': scores[order].to_numpy(dtype=float).T,
+        'sample_df': donors.reset_index(drop=True),
     }
 
 

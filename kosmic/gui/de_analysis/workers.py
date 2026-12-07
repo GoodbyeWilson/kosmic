@@ -369,7 +369,7 @@ class MetaExportWorker(BaseWorker):
         self.gse_id = gse_id
 
     def _run(self):
-        from kosmic.de.batch import method_label, pseudobulk_frame, run_counts_source
+        from kosmic.de.batch import method_label, run_counts_source, write_pseudobulk
         from kosmic.de.de_analysis import create_pseudobulk
 
         # A whole-study run's files go to its counts folder (ADR-015).
@@ -385,8 +385,10 @@ class MetaExportWorker(BaseWorker):
             out_path = run_dir / f"{self.gse_id}_DE_{label}.csv"
             self.primary_de_results.to_csv(out_path, index=False)
             if self.run_record is not None:
-                from kosmic.de.saved import save_run_record
-                save_run_record(out_path, {**self.run_record, 'method': label,
+                from kosmic.de.saved import run_facts, save_run_record
+                save_run_record(out_path, {**self.run_record,
+                                           **run_facts(self.primary_de_results),
+                                           'method': label,
                                            'counts_source': counts_source})
             self.progress.emit(f"[{label}] Exported DE results for meta-analysis")
 
@@ -424,9 +426,9 @@ class MetaExportWorker(BaseWorker):
                 # Shared with the per-cell-type batch runner so both write
                 # the same schema -- including the 'role' column the
                 # consensus case-control permutation reads back.
-                pb_df = pseudobulk_frame(pb_matrix, pb_sample_df, pb_genes)
-                pb_path = run_dir / f"{self.gse_id}_pseudobulk.csv"
-                pb_df.to_csv(pb_path)
+                pb_path = write_pseudobulk(
+                    run_dir / f"{self.gse_id}_pseudobulk.csv",
+                    pb_matrix, pb_sample_df, pb_genes)
                 self.progress.emit(
                     f"Saved pseudobulk: {pb_path.name} "
                     f"({pb_matrix.shape[0]} samples x {pb_matrix.shape[1]} genes)")

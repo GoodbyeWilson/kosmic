@@ -114,7 +114,7 @@ def create_gene_bar_chart(de_results, pathway_name, pathway_genes,
     Parameters
     ----------
     de_results : pandas.DataFrame
-        Must have 'names', 'logfoldchanges', 'pvals_adj', 'abs_logfoldchange'.
+        Must have 'names', 'logfoldchanges', 'pvals_adj'.
     pathway_name : str
         Pathway name for title.
     pathway_genes : list of str
@@ -146,8 +146,9 @@ def create_gene_bar_chart(de_results, pathway_name, pathway_genes,
     if len(pw_df) == 0:
         return None
 
-    pw_df = pw_df.sort_values('abs_logfoldchange', ascending=False).head(top_n)
-    pw_df = pw_df.sort_values('abs_logfoldchange', ascending=True)
+    pw_df['_abs_lfc'] = pw_df['logfoldchanges'].abs()
+    pw_df = pw_df.sort_values('_abs_lfc', ascending=False).head(top_n)
+    pw_df = pw_df.sort_values('_abs_lfc', ascending=True)
 
     n_genes = len(pw_df)
     fig_h = max(4, n_genes * 0.4 + 2)

@@ -35,8 +35,8 @@ from kosmic import (
     DEFAULT_FDR, DEFAULT_LFC_THRESHOLD, DE_MIN_CELLS, DE_MIN_COUNTS,
 )
 from kosmic.paths import (
-    PSEUDOBULK_COVARIATE_PREFIX, PSEUDOBULK_META_COLUMNS,
-    counts_folder_name, de_run_dir,
+    PSEUDOBULK_META_COLUMNS, counts_folder_name, de_run_dir,
+    pseudobulk_donors_path,
 )
 
 
@@ -119,7 +119,6 @@ class CellTypeRun:
     n_genes_tested: int = 0
     n_significant: int = 0
     de_path: Optional[Path] = None
-    significant_path: Optional[Path] = None
     pseudobulk_path: Optional[Path] = None
     design: str = ''
     de_results: Optional[pd.DataFrame] = field(default=None, repr=False)
@@ -238,43 +237,48 @@ def plan_cell_types(adata, cell_type_col: str, sample_col: str,
     return plans
 
 
-def pseudobulk_frame(matrix: np.ndarray, sample_df: pd.DataFrame,
-                     genes: Sequence[str]) -> pd.DataFrame:
-    """Shape a pseudobulk matrix into the CSV the meta-analysis reads back.
+def pseudobulk_tables(matrix: np.ndarray, sample_df: pd.DataFrame,
+                      genes: Sequence[str]):
+    """The pseudobulk as its two tables: (counts, donors).
 
-    Index is the donor id; the leading columns are 'condition', 'n_cells',
-    'total_counts' (the donor's summed transcripts over all genes, when
-    'create_pseudobulk' supplied it) and -- when the source h5ad had
-    roles set -- 'role'. 'role' is the
-    canonical disease/control assignment: the consensus case-control
-    permutation refuses to run without it rather than guess which raw
-    condition label is the disease arm.
-
-    Every further column of 'sample_df' is a sample-level covariate of the
-    DE run (ADR-018). It is written after 'role' as 'cov:<name>', a prefix
-    no gene symbol carries, so the exact case-control permutation can fit
-    the design the run used and a reader cannot mistake it for a gene.
+    'counts': the summed raw counts, one row per gene (index 'names') and
+    one column per donor -- the layout of a count matrix, which also opens
+    whole in a spreadsheet (one column per gene would pass Excel's 16,384).
+    'donors': one row per donor (index 'sample'): 'condition', 'n_cells',
+    'total_counts' (when 'create_pseudobulk' supplied it), 'role' (the
+    canonical disease/control assignment the case-control permutation
+    reads; it refuses to run without one rather than guess), then every
+    covariate of the DE run (ADR-018), under its own name.
     """
-    df = pd.DataFrame(
-        matrix, columns=[str(g) for g in genes],
-        index=[str(s) for s in sample_df['sample'].values])
-    df.insert(0, 'condition', [str(c) for c in sample_df['condition'].values])
-    df.insert(1, 'n_cells', sample_df['n_cells'].values.astype(int))
-    pos = 2
+    donors_ids = [str(s) for s in sample_df['sample'].values]
+    values = np.asarray(matrix, dtype=float).T
+    if np.isfinite(values).all() and np.array_equal(values, np.round(values)):
+        values = values.astype(np.int64)        # counts: written as 20, not 20.0
+    counts = pd.DataFrame(values, index=[str(g) for g in genes],
+                          columns=donors_ids)
+    counts.index.name = 'names'
+    donors = pd.DataFrame(index=pd.Index(donors_ids, name='sample'))
+    donors['condition'] = [str(c) for c in sample_df['condition'].values]
+    donors['n_cells'] = sample_df['n_cells'].values.astype(int)
     if 'total_counts' in sample_df.columns:
-        df.insert(pos, 'total_counts',
-                  sample_df['total_counts'].values.astype(int))
-        pos += 1
+        donors['total_counts'] = sample_df['total_counts'].values.astype(int)
     if 'role' in sample_df.columns:
-        df.insert(pos, 'role', [str(r) for r in sample_df['role'].values])
-        pos += 1
+        donors['role'] = [str(r) for r in sample_df['role'].values]
     for col in sample_df.columns:
-        if col in PSEUDOBULK_META_COLUMNS:
-            continue
-        df.insert(pos, f"{PSEUDOBULK_COVARIATE_PREFIX}{col}",
-                  [str(v) for v in sample_df[col].values])
-        pos += 1
-    return df
+        if col not in PSEUDOBULK_META_COLUMNS:
+            donors[col] = [str(v) for v in sample_df[col].values]
+    return counts, donors
+
+
+def write_pseudobulk(path, matrix: np.ndarray, sample_df: pd.DataFrame,
+                     genes: Sequence[str]) -> Path:
+    """Write '{accession}_pseudobulk.csv' (counts) and its donors file
+    beside it; returns the counts file's path."""
+    path = Path(path)
+    counts, donors = pseudobulk_tables(matrix, sample_df, genes)
+    counts.to_csv(path)
+    donors.to_csv(pseudobulk_donors_path(path))
+    return path
 
 
 def run_de_by_cell_type(adata, cell_type_col: str, sample_col: str,
@@ -442,18 +446,13 @@ def run_de_by_cell_type(adata, cell_type_col: str, sample_col: str,
             run.de_path = run_dir / f"{run_accession}_DE_{label}.csv"
             de_results.to_csv(run.de_path, index=False)
             if run_record is not None:
-                from kosmic.de.saved import save_run_record
+                from kosmic.de.saved import run_facts, save_run_record
                 save_run_record(run.de_path, {
-                    **run_record, 'method': label, 'cell_type': plan.cell_type,
+                    **run_record, **run_facts(de_results),
+                    'method': label, 'cell_type': plan.cell_type,
                     'cell_type_column': cell_type_col, 'design': run.design,
                     'counts_source': counts_source, 'saved': run.saved,
                     'fdr': float(fdr), 'lfc_threshold': float(lfc)})
-
-            # The significant subset alongside the full table -- the same
-            # selection the counts above report, so nobody has to re-derive
-            # it with slightly different thresholds.
-            run.significant_path = run_dir / f"{run_accession}_significant_genes.csv"
-            sig.to_csv(run.significant_path, index=False)
 
             # The same counts the DE read, or the exported pseudobulk and
             # the results it accompanies describe different matrices.
@@ -464,9 +463,9 @@ def run_de_by_cell_type(adata, cell_type_col: str, sample_col: str,
                 counts_layer=pipeline_kwargs.get('counts_layer'),
                 covariates=covariates)
             if pb_matrix.size:
-                run.pseudobulk_path = run_dir / f"{run_accession}_pseudobulk.csv"
-                pseudobulk_frame(pb_matrix, pb_sample_df, pb_genes).to_csv(
-                    run.pseudobulk_path)
+                run.pseudobulk_path = write_pseudobulk(
+                    run_dir / f"{run_accession}_pseudobulk.csv",
+                    pb_matrix, pb_sample_df, pb_genes)
 
         _progress(f"{head}: {n_sig:,} significant of {len(de_results):,} tested"
                   + (f" ({run.design})" if run.design else ''))

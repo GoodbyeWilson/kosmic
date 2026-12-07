@@ -1,9 +1,10 @@
-"""The significant-gene table is written automatically, not on a button.
+"""'significant_subset' is the one definition of "significant".
 
-'significant_subset' is the single definition of "significant" shared by
-the in-app counts, the auto-exported CSV and the batch runner, so these
+The in-app counts, the run summaries and the plots all use it, so these
 pin its edge cases -- particularly that a blank FDR (independent-filtered
-or a Cook's outlier) is not silently counted as a hit.
+or a Cook's outlier) is not silently counted as a hit. The significant
+genes are not saved to a file of their own: the run's table holds every
+gene, and the rule recorded with the run picks them.
 """
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ import pandas as pd
 import pytest
 
 from kosmic.de.de_analysis import significant_subset
-from kosmic.paths import de_run_dir, significant_path
+from kosmic.paths import de_run_dir
 
 
 def frame():
@@ -20,7 +21,6 @@ def frame():
         "names": ["HIT", "SMALL_FC", "NOT_SIG", "NAN_FDR", "NEG_HIT"],
         "pvals_adj": [0.001, 0.001, 0.9, np.nan, 0.01],
         "logfoldchanges": [1.5, 0.1, 2.0, 3.0, -1.5],
-        "abs_logfoldchange": [1.5, 0.1, 2.0, 3.0, 1.5],
     })
 
 
@@ -45,10 +45,11 @@ def test_thresholds_are_honoured():
     assert len(significant_subset(frame(), fdr=1.0, lfc=0.0)) == 4  # NaN still out
 
 
-def test_falls_back_to_logfoldchanges_when_abs_missing():
-    df = frame().drop(columns=["abs_logfoldchange"])
-    out = significant_subset(df, fdr=0.05, lfc=0.25)
-    assert set(out["names"]) == {"HIT", "NEG_HIT"}
+def test_a_blank_fold_change_is_not_significant():
+    df = frame()
+    df.loc[0, "logfoldchanges"] = np.nan          # DESeq2 could not estimate it
+    out = significant_subset(df, fdr=0.05, lfc=0.0)
+    assert "HIT" not in set(out["names"])
 
 
 def test_empty_and_none_are_passed_through():
@@ -69,9 +70,9 @@ def test_result_is_a_copy():
     assert "CHANGED" not in set(df["names"])
 
 
-# --- the batch runner writes one per cell type --------------------------
+# --- a batch run: counts from the table, no file of its own -----------------
 
-def test_batch_writes_a_significant_file_per_cell_type(tmp_path):
+def test_a_batch_run_counts_from_its_table_and_writes_no_significant_file(tmp_path):
     anndata = pytest.importorskip("anndata")
     from kosmic.de import batch as B
 
@@ -94,23 +95,8 @@ def test_batch_writes_a_significant_file_per_cell_type(tmp_path):
         de_method="deseq2", min_cells=10, detection_min_pct=0.0)
 
     for r in runs:
-        assert r.significant_path is not None
-        assert r.significant_path.exists()
-        sig = pd.read_csv(r.significant_path)
-        # The file must agree with the count the run reported.
-        assert len(sig) == r.n_significant
-
-    # In the run's counts and cell-type folder, beside its DE table (ADR-015).
+        table = pd.read_csv(r.de_path)
+        assert len(significant_subset(table)) == r.n_significant
     folder = de_run_dir(tmp_path / "GSE1", "raw", "Endothelial")
-    assert (folder / "GSE1_Endothelial_significant_genes.csv").exists()
-    assert (folder / "GSE1_Endothelial_DE_welch_cpm.csv").exists() or any(
-        folder.glob("GSE1_Endothelial_DE_*.csv"))
-
-
-def test_significant_filename_is_not_mistaken_for_a_de_input():
-    """Meta-analysis discovery keys on '_DE_<method>.csv'."""
-    from kosmic.meta_analysis.io import _DE_RESULTS_PATTERN
-
-    name = significant_path("/study", "GSE1_Endothelial").name
-    assert name == "GSE1_Endothelial_significant_genes.csv"
-    assert _DE_RESULTS_PATTERN.match(name) is None
+    assert any(folder.glob("GSE1_Endothelial_DE_*.csv"))
+    assert not list((tmp_path / "GSE1").rglob("*significant*"))

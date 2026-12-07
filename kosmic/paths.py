@@ -27,8 +27,8 @@ Layout
                             <cell type>/
                                 {accession_1}_{cell type}_DE_deseq2.csv
                                 {accession_1}_{cell type}_DE_deseq2.json
-                                {accession_1}_{cell type}_pseudobulk.csv
-                                {accession_1}_{cell type}_significant_genes.csv
+                                {accession_1}_{cell type}_pseudobulk.csv         <- genes x donors
+                                {accession_1}_{cell type}_pseudobulk_donors.csv  <- one row per donor
                     pathway_scoring/
                         <counts>/
                             pathway_de_results.csv, gsea_library_results.csv, ...
@@ -205,25 +205,22 @@ def de_result_path(study_dir: PathLike, accession: str, method: str) -> Path:
     return de_stats_dir(study_dir) / f"{accession}_DE_{method}.csv"
 
 
-def significant_path(study_dir, accession):
-    """``{study_dir}/results/de_analysis/statistics/{accession}_significant_genes.csv``.
-
-    Deliberately not named ``*_DE_*``: the meta-analysis discovers study
-    inputs by that pattern, and a significant-only table is a summary for
-    reading, not a pooling input.
-    """
-    return de_stats_dir(study_dir) / f"{accession}_significant_genes.csv"
-
-
-#: Columns of a pseudobulk CSV that describe the donor. Every other column
-#: before the genes is a covariate (written with the prefix below), and
-#: every column after them is a gene.
+#: Columns of a pseudobulk donors file that describe the donor. Every other
+#: column is a covariate of the DE run (ADR-018).
 PSEUDOBULK_META_COLUMNS = ('sample', 'condition', 'n_cells', 'total_counts', 'role')
 
-#: Prefix of a covariate column in a pseudobulk CSV (ADR-018). A gene
-#: symbol does not contain a colon, so a reader that treats unrecognised
-#: columns as genes can still exclude covariates by this prefix.
-PSEUDOBULK_COVARIATE_PREFIX = 'cov:'
+#: The pseudobulk is two files: '{accession}_pseudobulk.csv', the summed raw
+#: counts with one row per gene and one column per donor, and beside it
+#: '{accession}_pseudobulk_donors.csv', one row per donor.
+PSEUDOBULK_DONORS_SUFFIX = '_pseudobulk_donors.csv'
+
+
+def pseudobulk_donors_path(pseudobulk_csv: PathLike) -> Path:
+    """The donors file beside a ``{accession}_pseudobulk.csv``."""
+    path = Path(pseudobulk_csv)
+    stem = path.name[:-len('_pseudobulk.csv')] if path.name.endswith(
+        '_pseudobulk.csv') else path.stem
+    return path.with_name(stem + PSEUDOBULK_DONORS_SUFFIX)
 
 
 def pseudobulk_path(study_dir: PathLike, accession: str) -> Path:
@@ -241,16 +238,6 @@ def de_figures_dir(study_dir: PathLike) -> Path:
     Distinct from :func:`scrna_figures_dir` (``{study_dir}/figures``).
     """
     return results_dir(study_dir) / "figures"
-
-
-def metabolic_de_all_path(study_dir: PathLike) -> Path:
-    """``{study_dir}/results/metabolic_DE_results_all.csv`` -- default export path."""
-    return results_dir(study_dir) / "metabolic_DE_results_all.csv"
-
-
-def metabolic_de_significant_path(study_dir: PathLike) -> Path:
-    """``{study_dir}/results/metabolic_DE_results_significant.csv`` -- default export path."""
-    return results_dir(study_dir) / "metabolic_DE_results_significant.csv"
 
 
 def processed_h5ad_path(study_dir: PathLike, name: str) -> Path:
@@ -441,8 +428,6 @@ __all__ = [
     "de_result_path",
     "pseudobulk_path",
     "de_figures_dir",
-    "metabolic_de_all_path",
-    "metabolic_de_significant_path",
     "processed_h5ad_path",
     # meta-level
     "study_dir",
