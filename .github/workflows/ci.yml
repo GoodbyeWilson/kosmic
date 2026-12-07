@@ -52,12 +52,17 @@ jobs:
 
       # Four worker processes, each running whole test files (loadfile),
       # so no file shares a process with more of the suite than before.
-      # The two Meta-page GUI files still run in a process of their own:
-      # in the same process as the rest of the suite they have failed on
-      # Windows (a workspace test, and once a hard crash).
       - name: Test
         env:
           QT_QPA_PLATFORM: offscreen
-        run: |
-          pytest tests/ -q -n 4 --dist loadfile --ignore=tests/test_top_bar.py --ignore=tests/test_ma_gene_search.py --ignore=tests/test_meta_workflow_steps.py
-          pytest tests/test_ma_gene_search.py tests/test_meta_workflow_steps.py -q
+        run: pytest tests/ -q -n 4 --dist loadfile --ignore=tests/test_top_bar.py --ignore=tests/test_ma_gene_search.py --ignore=tests/test_meta_workflow_steps.py
+
+      # The two Meta-page GUI files in a process of their own: in the same
+      # process as the rest of the suite they have failed on Windows (a
+      # workspace test, and once a hard crash). A step of their own, as each
+      # pytest run must be: a step's result is its last command's, so a
+      # failure in an earlier command of the same step went unreported.
+      - name: Test (Meta-page GUI, own process)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: pytest tests/test_ma_gene_search.py tests/test_meta_workflow_steps.py -q
