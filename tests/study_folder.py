@@ -83,37 +83,50 @@ def de_table(genes, seed: int = 0) -> pd.DataFrame:
 
 
 def write_de_outputs(study: Path) -> Path:
-    """Saved DE outputs named as on the real projects: per-cell-type runs
-    (one with the study name in lower case, as GSE174574 has), a whole-study
-    run of another method, the pseudobulk (counts and donors) beside
-    them, a batch summary whose 'de_path' column points to another
-    computer, and the pathway scoring outputs at both levels."""
-    from kosmic.de.batch import write_pseudobulk
+    """Saved DE outputs as KOSMIC writes them (ADR-015/016): per-cell-type
+    runs in 'statistics/<counts>/<cell type>/' (one with the study name in
+    lower case, as GSE174574 has), each with its record and pseudobulk
+    (counts and donors); a whole-study run in 'statistics/<counts>/'; a
+    batch summary whose 'de_path' column points to another computer; and
+    the whole-study run's pathway scoring outputs in
+    'pathway_scoring/<counts>/'."""
+    from kosmic.de.batch import slugify_cell_type, write_pseudobulk
     from kosmic.de.fgsea import FGSEA_RESULTS_FILE, GSEA_LIBRARY_RESULTS_FILE
     from kosmic.de.pathway_scoring import save_per_donor_scores
-    from kosmic.paths import de_pathway_scoring_dir, de_stats_dir
+    from kosmic.de.saved import save_run_record
+    from kosmic.paths import de_downstream_dir, de_run_dir
 
     name = Path(study).name
-    stats, scoring = de_stats_dir(study), de_pathway_scoring_dir(study)
     genes = MARKER_GENES + [f'G{i}' for i in range(N_FILLER)]
-    for i, acc in enumerate([f'{name}_Endothelial', f'{name}_Fibroblast',
-                             f'{name.lower()}_Myeloid_NN']):
-        de_table(genes, seed=i).to_csv(stats / f'{acc}_DE_deseq2.csv', index=False)
-        write_pseudobulk(stats / f'{acc}_pseudobulk.csv', np.array([[1], [2]]),
+    rule = {'counts_source': 'raw', 'fdr': 0.05, 'lfc_threshold': 0.0}
+    for i, (cell_type, prefix) in enumerate([('Endothelial', name), ('Fibroblast', name),
+                                             ('Myeloid NN', name.lower())]):
+        folder = de_run_dir(study, 'raw', cell_type)
+        folder.mkdir(parents=True, exist_ok=True)
+        acc = f'{prefix}_{slugify_cell_type(cell_type)}'
+        de_path = folder / f'{acc}_DE_deseq2.csv'
+        de_table(genes, seed=i).to_csv(de_path, index=False)
+        save_run_record(de_path, {**rule, 'method': 'deseq2', 'cell_type': cell_type})
+        write_pseudobulk(folder / f'{acc}_pseudobulk.csv', np.array([[1], [2]]),
                          pd.DataFrame({'sample': ['s1', 's4'],
                                        'condition': ['Control', 'Disease'],
                                        'n_cells': [10, 10],
                                        'role': ['control', 'disease']}), ['G0'])
-    de_table(genes, seed=9).to_csv(stats / f'{name}_DE_welch_cpm_eb.csv', index=False)
+    counts_dir = de_run_dir(study, 'raw')
+    whole = counts_dir / f'{name}_DE_deseq2.csv'
+    de_table(genes, seed=9).to_csv(whole, index=False)
+    save_run_record(whole, {**rule, 'method': 'deseq2', 'cell_type': None})
     pd.DataFrame({
         'cell_type': ['Endothelial', 'Fibroblast'],
         'accession': [f'{name}_Endothelial', f'{name}_Fibroblast'],
         'status': ['ok', 'ok'],
         'de_path': [rf'C:\Users\someone\{name}\results\x_DE_deseq2.csv'] * 2,
-    }).to_csv(stats / f'{name}_by_cell_type_summary.csv', index=False)
+    }).to_csv(counts_dir / f'{name}_by_cell_type_summary.csv', index=False)
+    scoring = de_downstream_dir(study, 'raw', None)
+    scoring.mkdir(parents=True, exist_ok=True)
     pw = pd.DataFrame({'names': ['Glycolysis', 'OXPHOS'], 'logfoldchanges': [0.5, -0.4],
                        'pvals': [0.01, 0.2], 'pvals_adj': [0.02, 0.3],
-                       'se': [0.2, 0.25], 'Effect_Size': [0.8, -0.5]})
+                       'se': [0.2, 0.25]})
     pw.to_csv(scoring / 'pathway_de_results.csv', index=False)
     pw.iloc[:1].to_csv(scoring / 'parent_pathway_de_results.csv', index=False)
     save_per_donor_scores(
@@ -197,7 +210,8 @@ def complete_de_outputs(study, *, counts_source='raw', details=True):
         'method': run.method, 'cell_type': run.cell_type, 'counts_source': counts_source,
         'sample_column': 'sample', 'condition_column': 'condition',
         'disease_label': 'Disease', 'control_label': 'Control', 'min_cells': 3,
-        'pathway_gene_sets': GENE_SETS, 'geneset_label': '2 gene sets'})
+        'pathway_gene_sets': GENE_SETS, 'geneset_label': '2 gene sets',
+        'fdr': 0.05, 'lfc_threshold': 0.0})
     if details:
         from kosmic.de.fgsea import GSEA_LIBRARY_RESULTS_FILE
         saved.save_gsea_details(saved.downstream_dir(study) / GSEA_LIBRARY_RESULTS_FILE, {

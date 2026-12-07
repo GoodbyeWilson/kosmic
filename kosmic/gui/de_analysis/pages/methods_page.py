@@ -384,9 +384,7 @@ class MethodsPage(SimplePage):
         items = []
         for st in self._run_stages(self._load_provenance(), 'enrichment'):
             p = st.get('params') or {}
-            # 'go': KOSMIC's former local GO test, kept to describe older runs.
-            method = {'go': 'GO over-representation', 'ora': 'Over-representation',
-                      'gsea': 'Preranked GSEA'}.get(p.get('method'), str(p.get('method')))
+            method = {'gsea': 'Preranked GSEA'}.get(p.get('method'), str(p.get('method')))
             found = (f"{p.get('n_terms_sig', 0):,} of {p.get('n_terms', 0):,} terms at "
                      f"FDR < {p.get('fdr', 0):g}")
             if p.get('method') == 'gsea':
@@ -836,10 +834,8 @@ class MethodsPage(SimplePage):
                 universe = "across all tested genes (genome-wide)"
             items.append(("FDR universe:", f"Benjamini-Hochberg {universe}"))
             used_refs.add('bh')
-        assumed = bool((getattr(self.ws, 'significance', None) or (0, 0, False))[2])
         if fc_thresh > 0:
-            items.append(("|log2FC| threshold:", f"> {fc_thresh:g}"
-                          + (" (assumed: not recorded with this run)" if assumed else "")))
+            items.append(("|log2FC| threshold:", f"> {fc_thresh:g}"))
         else:
             items.append(("|log2FC| threshold:", "none (significance on FDR alone)"))
 

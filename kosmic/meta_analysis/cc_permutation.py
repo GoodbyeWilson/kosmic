@@ -128,7 +128,8 @@ def _pool_reml_pvals(effects, var_matrix, valid_mask):
     from kosmic.meta_analysis.pooling.reml import _vectorized_reml
     pooled, se_pooled, _, _, _ = _vectorized_reml(
         effects, var_matrix, valid_mask)
-    z = np.where(se_pooled > 0, pooled / se_pooled, 0.0)
+    # No pooled SE (no study to pool): no z and no p-value, never z = 0.
+    z = np.where(se_pooled > 0, pooled / np.where(se_pooled > 0, se_pooled, 1.0), np.nan)
     pvals = 2 * norm.sf(np.abs(z))
     return np.clip(pvals, 1e-300, 1.0)
 

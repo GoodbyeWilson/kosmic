@@ -24,6 +24,8 @@ def test_bh_fdr_excludes_invalid_from_denominator():
     assert mixed[0] == pytest.approx(valid_only[0])
     assert mixed[2] == pytest.approx(valid_only[1])
     assert mixed[3] == pytest.approx(valid_only[2])
+    # No p-value, no FDR: blank, as R's p.adjust gives NA, never 1.
+    assert np.isnan(mixed[1])
 
 
 def test_neg_log10_of_zero_is_finite():

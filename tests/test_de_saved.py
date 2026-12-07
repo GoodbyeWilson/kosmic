@@ -24,18 +24,20 @@ def study(tmp_path):
 def test_runs_are_listed_with_cell_types_and_methods(study):
     runs = saved.list_gene_de_runs(study)
     assert [(r.cell_type, r.method) for r in runs] == [
-        (None, 'welch_cpm_eb'),                   # the whole study first
-        ('Endothelial', 'deseq2'),                # from the batch summary
+        (None, 'deseq2'),                         # the whole study first
+        ('Endothelial', 'deseq2'),                # from the run records
         ('Fibroblast', 'deseq2'),
-        ('Myeloid NN', 'deseq2'),                 # lower-case file name, no summary row
+        ('Myeloid NN', 'deseq2'),                 # lower-case file name
     ]
-    assert runs[0].label == 'StudyA (welch_cpm_eb)'
-    # Tables only: the significant subsets and pseudobulk files are not runs.
+    assert runs[0].label == 'StudyA (deseq2, original counts)'
+    # Tables only: the pseudobulk files are not runs.
     assert all('_DE_' in r.path.name for r in runs)
-    # The summary's de_path points to another computer; paths are rebuilt
-    # from the study folder.
-    assert all(r.path.parent == study / 'results' / 'de_analysis' / 'statistics'
-               for r in runs)
+    # The summary's de_path points to another computer; paths are found in
+    # the study folder: the whole study in its counts folder, each cell
+    # type in its own folder within it.
+    counts = study / 'results' / 'de_analysis' / 'statistics' / 'original_counts'
+    assert runs[0].path.parent == counts
+    assert all(r.path.parent.parent == counts for r in runs[1:])
     assert all(r.path.is_file() for r in runs)
 
 
@@ -60,7 +62,7 @@ def test_a_run_record_round_trips_and_names_the_count_source(study):
     assert record['counts_source'] == 'decontX_counts'
     assert record['dataset_file'] == h5ad.name          # the name only
     run = saved.list_gene_de_runs(study)[1]
-    assert saved.read_run_record(run.path) is None      # saved before records
+    assert saved.read_run_record(run.path)['cell_type'] == 'Endothelial'
     saved.save_run_record(run.path, {**record, 'cell_type': 'Endothelial'})
     back = saved.read_run_record(run.path)
     assert back['pathway_gene_sets'] == {'Glycolysis': ['PKM', 'HK2']}
@@ -170,11 +172,13 @@ def _enrichment_page(study):
 def test_the_enrichment_page_saves_gsea_curves(app, study):
     from kosmic.de.fgsea import GSEA_LIBRARY_RESULTS_FILE
     page, ws = _enrichment_page(study)
+    ws.run_folder = lambda: saved.downstream_dir(study, 'raw')   # as the app names it
     ws.gsea_library_name = 'MSigDB Hallmark'
     ws.gsea_library_details = {'HALLMARK_A': {'RES': np.linspace(0, 1, 5), 'hits': [1],
                                               'es': 0.9, 'nes': 2.0}}
     page._show_gsea_results(pd.DataFrame({
         'names': ['HALLMARK_A'], 'nes': [2.0], 'es': [0.9], 'pvals': [0.001],
         'pvals_adj': [0.01], 'leading_edge': ['PKM']}))
-    details, library = saved.read_gsea_details(saved.downstream_dir(study) / GSEA_LIBRARY_RESULTS_FILE)
+    details, library = saved.read_gsea_details(
+        saved.downstream_dir(study, 'raw') / GSEA_LIBRARY_RESULTS_FILE)
     assert library == 'MSigDB Hallmark' and list(details) == ['HALLMARK_A']

@@ -10,13 +10,11 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from typing import Callable, Optional, Sequence
 
 from PyQt6.QtCore import QSettings
 
-from kosmic.paths import pseudobulk_path, study_dir
 
 _QSETTINGS_KEY = "consensus/pb_paths_cache_v2"
 
@@ -60,31 +58,6 @@ def _save_persisted_cache(cache: dict) -> None:
         pass
 
 
-def _try_project_folder_fallback(
-    project_folder: Optional[str], name: str,
-    log_cb: Optional[Callable[[str], None]],
-) -> Optional[str]:
-    """Try to find '<name>_pseudobulk.csv' under 'project_folder'."""
-    if not project_folder:
-        return None
-    candidates = [
-        # Standard layout: <project>/<dataset>/results/de_analysis/statistics/<dataset>_pseudobulk.csv
-        str(pseudobulk_path(study_dir(project_folder, name), name)),
-        # Maybe project_folder IS the data root one level up
-        str(pseudobulk_path(study_dir(Path(project_folder).parent, name), name)),
-        # Maybe it's directly inside project_folder
-        os.path.join(str(project_folder), f'{name}_pseudobulk.csv'),
-    ]
-    for candidate in candidates:
-        try:
-            if os.path.exists(candidate):
-                return candidate
-        except OSError:
-            continue
-    _emit(log_cb, f"    fallback tried: {candidates[0]}")
-    return None
-
-
 def find_pseudobulk_paths(
     datasets: Sequence,
     project_folder: Optional[str],
@@ -95,9 +68,9 @@ def find_pseudobulk_paths(
     Return one '*_pseudobulk.csv' path per entry in 'datasets'.
 
     Each dataset dict must have 'path' (DE-stats CSV) and 'name' (study
-    label). Falls back to 'project_folder' when the pseudobulk isn't
-    next to its DE-stats CSV. Returns '[]' if any study can't be
-    resolved -- the consensus pipeline needs a complete set.
+    label). The pseudobulk is the run's own, beside its DE table. Returns
+    '[]' if any study can't be resolved -- the consensus pipeline needs a
+    complete set.
     """
     cache_key = tuple(
         d.get('path', '') for d in datasets if isinstance(d, dict))
@@ -137,27 +110,8 @@ def find_pseudobulk_paths(
             pb_paths.append(str(own))
             continue
 
-        # Prefer project-folder layout; fall back to scanning the
-        # original DE output directory.
-        fallback = _try_project_folder_fallback(project_folder, name, log_cb)
-        if fallback:
-            pb_paths.append(fallback)
-            continue
-
-        stats_dir = str(Path(str(d['path'])).parent)
-        try:
-            files = os.listdir(stats_dir)
-        except OSError:
-            _emit(log_cb,
-                  f"  pseudobulk scan failed for {name}: "
-                  f"cannot list {stats_dir} and no fallback found")
-            continue
-
-        matches = [f for f in files if f.endswith('_pseudobulk.csv')]
-        if matches:
-            pb_paths.append(os.path.join(stats_dir, matches[0]))
-        else:
-            _emit(log_cb, f"  no pseudobulk file in {stats_dir}")
+        _emit(log_cb, f"  no pseudobulk beside {de_file.name} for {name}: "
+                      "run its DE again to write one")
 
     if len(pb_paths) != len(datasets):
         return []

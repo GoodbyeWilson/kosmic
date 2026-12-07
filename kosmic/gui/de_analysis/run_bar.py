@@ -54,7 +54,7 @@ _METHOD_TEXT = {'deseq2': 'DESeq2', 'welch_cpm': 'Welch t-test (CPM)',
 def detail_text(run, *, method: str, counts: Optional[str],
                 rule: Optional[tuple]) -> str:
     """The line under the box: method, counts, donors per arm and the
-    number of significant genes under the run's rule (fdr, lfc, assumed)."""
+    number of significant genes under the run's rule (fdr, lfc)."""
     from kosmic.meta_analysis.io import counts_text
     from kosmic.paths import ORIGINAL_COUNTS_FOLDER
 
@@ -69,9 +69,8 @@ def detail_text(run, *, method: str, counts: Optional[str],
         parts.append(f"{run.n_samples} donors")
     sig = f"{run.n_significant:,} significant"
     if rule:
-        fdr, lfc, assumed = rule
-        sig += f" (FDR < {fdr:g}" + (f", |log2FC| > {lfc:g}" if lfc else "")
-        sig += ", assumed)" if assumed else ")"
+        fdr, lfc = rule
+        sig += f" (FDR < {fdr:g}" + (f", |log2FC| > {lfc:g}" if lfc else "") + ")"
     parts.append(sig)
     return " · ".join(parts)
 

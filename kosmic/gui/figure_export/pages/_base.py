@@ -290,8 +290,7 @@ class FigurePage(SidebarPage):
         gate.blockSignals(True)
         gate.setValue(rule[1])
         gate.blockSignals(False)
-        note = ("\n\nStarted from the run's value"
-                + (", assumed: the run did not record one." if rule[2] else "."))
+        note = "\n\nStarted from the run's value."
         gate.setToolTip(self._gate_tooltip + note)
 
     def _render(self):

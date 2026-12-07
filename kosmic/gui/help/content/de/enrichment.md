@@ -63,8 +63,6 @@ Each run's results table is saved with the running-enrichment curves beside it, 
 
 Choosing another run under **Results for** clears the results shown and shows that run's saved GSEA, if it has one.
 
-Earlier versions of KOSMIC also offered over-representation analysis (ORA) of the significant genes. It has been removed, and ORA results saved by those versions are not read.
-
 ## Gene symbol matching
 
 Gene symbols are matched without regard to case, because the libraries use human upper-case symbols. Mouse genes therefore match their human counterparts when the two symbols are spelled the same (for example, Col4a1 and COL4A1). Mouse genes whose human ortholog has a different symbol are not matched. The leading-edge genes are listed as they are named in your data.

@@ -1,8 +1,7 @@
 # Pathway activity bubble plot page.
 #
-# Reads the study's pathway DE results (FigurePage._de; requires an
-# Effect_Size column, i.e. pathway-level scoring must have run -- not just
-# gene-level DE).
+# Reads the study's pathway DE results (FigurePage._de): pathway-level
+# scoring must have run, not just gene-level DE.
 
 from __future__ import annotations
 
@@ -45,8 +44,7 @@ class PathwayBubblePage(FigurePage):
     def _make_render_func(self):
         de = self._de()
         pdr = de.pathway_de_results if de is not None else None
-        # bubble_plot.create_bubble_plot accepts either column name.
-        if pdr is None or not {'Effect_Size', 'logfoldchanges'} & set(pdr.columns):
+        if pdr is None or 'logfoldchanges' not in pdr.columns:
             return None
         sd = pdr.copy()
         d = de.disease_label

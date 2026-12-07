@@ -526,10 +526,7 @@ class EnrichmentPage(SidebarTabbedPage):
         if not getattr(self.ws, 'project_dir', None):
             return None
         run_folder = getattr(self.ws, 'run_folder', None)
-        if run_folder is not None:
-            return run_folder()     # the chosen run's folder (ADR-016)
-        from kosmic.paths import de_pathway_scoring_dir
-        return de_pathway_scoring_dir(self.ws.project_dir)
+        return run_folder() if run_folder is not None else None
 
     def _gsea_results_path(self):
         """Where a GSEA run is saved, or None to not save it: the chosen

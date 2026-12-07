@@ -136,13 +136,9 @@ class MetabolicDEWorker(BaseWorker):
 
         self.progress_pct.emit(100)
         n_sig = len(significant_genes)
-        # Two criteria, and only the first carries an error rate: the FDR
-        # tests "this gene changed", not "it changed by more than 0.25".
-        # Saying "changed" rather than "significant" keeps the sentence
-        # to what the statistics support.
+        # 'Changed' rather than 'significant': what the FDR test supports.
         self.progress.emit(
-            f"Analysis complete: {n_sig} genes changed "
-            "(FDR<0.05), of which the estimated |log2FC| exceeds 0.25")
+            f"Analysis complete: {n_sig} genes changed (FDR < {DEFAULT_FDR:g})")
 
         return (de_results, significant_genes, pathway_coverage, sample_df,
                 "Analysis complete")

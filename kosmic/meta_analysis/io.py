@@ -72,9 +72,8 @@ def discover_de_results(project_folder: Path) -> list[dict]:
         if not child.is_dir() or child.name == MASTER_ACCESSION:
             continue
 
-        # Gene-stats + per-method DE tables in statistics/, in the flat
-        # layout of earlier versions and in its <counts>/<cell type>/
-        # folders (ADR-015).
+        # Gene-stats + per-method DE tables in statistics/<counts>/ and
+        # statistics/<counts>/<cell type>/ (ADR-015).
         from kosmic.de.saved import run_counts
         from kosmic.paths import de_output_dirs
         csv_files = [f for d in de_output_dirs(de_stats_dir(child))

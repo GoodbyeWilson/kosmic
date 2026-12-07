@@ -9,11 +9,10 @@ from kosmic.paths import (
     de_pathway_scoring_dir,
     de_stats_dir,
     de_figures_dir,
-    de_result_path,
+    de_run_dir,
     list_studies,
     meta_output_dir,
     processed_data_dir,
-    pseudobulk_path,
     raw_data_dir,
     scaffold_project,
     scaffold_study,
@@ -106,7 +105,9 @@ def test_study_status_pseudobulk_handles_celltype_suffixed_accession(tmp_path):
     """
     study = tmp_path / "GSE12345"
     scaffold_study(study)
-    pseudobulk_path(study, "GSE12345_DCMEC").write_text("gene\n")
+    folder = de_run_dir(study, "raw", "DCMEC")       # statistics/<counts>/<cell type>/
+    folder.mkdir(parents=True)
+    (folder / "GSE12345_DCMEC_pseudobulk.csv").write_text("names\n")
 
     status = study_status(study)
     assert status["pseudobulk"] is True
@@ -127,8 +128,10 @@ def test_study_status_reflects_actual_files(tmp_path):
 
     (raw_data_dir(study) / "GSE12345_RAW.tar").write_bytes(b"x")
     (study / "processed_data" / "clustered.h5ad").write_bytes(b"x")
-    de_result_path(study, "GSE12345", "deseq2").write_text("gene\n")
-    pseudobulk_path(study, "GSE12345").write_text("gene\n")
+    counts = de_run_dir(study, "raw")                # statistics/<counts>/
+    counts.mkdir(parents=True)
+    (counts / "GSE12345_DE_deseq2.csv").write_text("names\n")
+    (counts / "GSE12345_pseudobulk.csv").write_text("names\n")
 
     assert study_status(study) == {
         "raw_data": True,
