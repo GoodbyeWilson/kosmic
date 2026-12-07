@@ -1020,7 +1020,7 @@ class QCTab(SidebarPage):
         grid.addWidget(self.log_transform_check, 1, 0, 1, 2)
         left_layout.addLayout(grid)
 
-        self.normalize_btn = QPushButton("Normalize & Save")
+        self.normalize_btn = QPushButton("Normalize && Save")  # && shows one &
         self.normalize_btn.setToolTip("Normalize counts to target sum per cell,\nthen apply log1p transform. Saves to h5ad file.")
         self.normalize_btn.clicked.connect(self._normalize_data)
         self.normalize_btn.setEnabled(False)

@@ -42,11 +42,14 @@ class DownloadWorker(BaseWorker):
     Worker thread for downloading files.
 
     Emits 'finished_ok' with a status message. Additionally declares
-    'bytes_progress(int, int)' -- (downloaded_bytes, total_bytes) -- for
-    byte-accurate progress bars alongside the inherited text 'progress'.
+    'bytes_progress(qint64, qint64)' -- (downloaded_bytes, total_bytes) --
+    for byte-accurate progress bars alongside the inherited text 'progress'.
+    The counts are 64-bit: a signal declared 'int' is a 32-bit C++ int, and
+    a 20.2 GB file (GSE213020_RAW.tar) arrived as a negative size, which
+    the page took for an unknown size.
     """
 
-    bytes_progress = pyqtSignal(int, int)
+    bytes_progress = pyqtSignal('qint64', 'qint64')
 
     def __init__(self, url: str, output_path: str, expected_size: int = 0):
         super().__init__()
