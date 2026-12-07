@@ -145,8 +145,8 @@ def _recorded_enrichment(folder, selection):
 
 def test_gsea_record_counts_significant_terms(app, meta_df, tmp_path):
     p = MetaEnrichmentPage()
-    p.set_project_folder(tmp_path, selection="Cardiomyocyte")
-    p.set_meta_results(meta_df)
+    p.set_project_folder(tmp_path, selection="original_counts/Cardiomyocyte")
+    p.set_meta_results(meta_df, run_stem="consensus_reml_analytical")
     p._p_thresh.setValue(0.05)
     # What _run_gsea sets before starting the worker.
     p._gsea_library_id = "KEGG_2026"
@@ -160,13 +160,14 @@ def test_gsea_record_counts_significant_terms(app, meta_df, tmp_path):
         "leading_edge": ["G1;G2", "G3", "G4", ""],
     })
     p._on_gsea_finished((res, {}, "done"))
-    rec = _recorded_enrichment(tmp_path, "Cardiomyocyte")
+    rec = _recorded_enrichment(tmp_path, "original_counts/Cardiomyocyte")
     assert rec["method"] == "gsea"
     assert rec["library"] == "Enrichr: KEGG 2026"
     assert rec["n_terms"] == 4
     assert rec["n_terms_sig"] == 1
     assert rec["results_file"] == (
-        "meta_analysis/Cardiomyocyte/gsea_library_results_KEGG_2026.csv")
+        "meta_analysis/original_counts/Cardiomyocyte/"
+        "consensus_reml_analytical_gsea_KEGG_2026.csv")
 
 
 def test_a_zero_gsea_p_and_fdr_show_as_the_permutation_bound(app, meta_df, tmp_path):
@@ -193,17 +194,17 @@ def test_meta_gsea_saves_one_file_per_library(app, meta_df, tmp_path):
     """A later library's run must not replace an earlier one's file, and
     nothing is written into a study-shaped folder at the project root."""
     p = MetaEnrichmentPage()
-    p.set_project_folder(tmp_path, selection="Cardiomyocyte")
-    p.set_meta_results(meta_df)
+    p.set_project_folder(tmp_path, selection="original_counts/Cardiomyocyte")
+    p.set_meta_results(meta_df, run_stem="consensus_reml_analytical")
     res = pd.DataFrame({"names": ["a"], "nes": [1.5], "es": [0.4],
                         "pvals": [0.01], "pvals_adj": [0.03],
                         "leading_edge": ["G1"]})
     for lib in ("KEGG_2026", "Reactome_Pathways_2024"):
         p._gsea_library_id = lib
         p._on_gsea_finished((res, {}, "done"))
-    out = tmp_path / "meta_analysis" / "Cardiomyocyte"
-    assert (out / "gsea_library_results_KEGG_2026.csv").is_file()
-    assert (out / "gsea_library_results_Reactome_Pathways_2024.csv").is_file()
+    out = tmp_path / "meta_analysis" / "original_counts" / "Cardiomyocyte"
+    assert (out / "consensus_reml_analytical_gsea_KEGG_2026.csv").is_file()
+    assert (out / "consensus_reml_analytical_gsea_Reactome_Pathways_2024.csv").is_file()
     assert not (tmp_path / "results").exists()
 
 
@@ -267,13 +268,16 @@ def test_the_meta_page_ranks_in_a_row_of_the_panel(enrich):
 
 
 def test_meta_gsea_saves_into_the_selection_folder(enrich, tmp_path):
-    """GSEA results are persisted once a project folder is set."""
+    """GSEA results are saved once a project folder is set, under the run
+    they ranked; without a known run they are not saved."""
     assert enrich._gsea_results_path() is None
-    enrich.set_project_folder(tmp_path, selection="all_cells")
+    enrich.set_project_folder(tmp_path, selection="original_counts/all_cells")
     enrich._gsea_library_id = "MSigDB_Hallmark_2020"
+    assert enrich._gsea_results_path() is None             # run not known
+    enrich._run_stem = "consensus_reml_analytical"
     assert enrich._gsea_results_path() == (
-        tmp_path / "meta_analysis" / "all_cells"
-        / "gsea_library_results_MSigDB_Hallmark_2020.csv")
+        tmp_path / "meta_analysis" / "original_counts" / "all_cells"
+        / "consensus_reml_analytical_gsea_MSigDB_Hallmark_2020.csv")
 
 
 # -- nothing may exceed the card's width ------------------------------

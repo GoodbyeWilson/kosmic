@@ -188,18 +188,16 @@ def _save_meta_run(project, selection, names, counts=...):
         json.dumps({"parameters": params}), encoding="utf-8")
 
 
-def test_saved_runs_are_listed_in_both_layouts(two_counts_project):
+def test_saved_runs_are_listed_by_counts_and_selection(two_counts_project):
     from kosmic.meta_analysis.saved import list_meta_runs
     names = [f"{s}_{CELL}" for s in ("Chaffin", "Guo", "Koenig")]
     _save_meta_run(two_counts_project, f"original_counts/{CELL}", names, "original_counts")
     _save_meta_run(two_counts_project, f"decontX_counts/{CELL}", names, "decontX_counts")
-    _save_meta_run(two_counts_project, "Endothelial_Cell", names)       # before ADR-015
+    _save_meta_run(two_counts_project, "Endothelial_Cell", names)       # an earlier version's
     runs = {r.selection: r for r in list_meta_runs(two_counts_project)}
-    assert set(runs) == {f"original_counts/{CELL}", f"decontX_counts/{CELL}",
-                         "Endothelial_Cell"}
+    assert set(runs) == {f"original_counts/{CELL}", f"decontX_counts/{CELL}"}
     assert runs[f"decontX_counts/{CELL}"].label.startswith(
         "Ventricular Cardiomyocyte, decontX counts: reml")
-    assert runs["Endothelial_Cell"].label.startswith("Endothelial Cell: reml")
 
 
 def test_a_saved_run_draws_the_study_tables_on_its_counts(two_counts_project):

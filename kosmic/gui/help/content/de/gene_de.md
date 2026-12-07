@@ -261,7 +261,7 @@ extreme donor has its p-value left blank.
 limma-voom, the standard method for testing pseudobulk log-CPM, is
 planned. KOSMIC's earlier log-CPM option, a Welch t-test, has been
 removed: it could not adjust for covariates and did not weight for the
-noise of low counts. Runs made with it still open.
+noise of low counts.
 
 ## Multiple testing
 

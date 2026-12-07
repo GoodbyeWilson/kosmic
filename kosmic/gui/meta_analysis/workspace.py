@@ -373,8 +373,7 @@ class MetaAnalysisWorkspace(QWidget):
         for entry in selected:
             filepath = str(entry["path"])
             try:
-                # For Welch EB files, the moderated SE where available.
-                df = load_study_de(filepath, entry.get('de_method'))
+                df = load_study_de(filepath)
                 name = entry["accession"]
                 self._all_gene_datasets.append({
                     'path': filepath, 'name': name, 'df': df,

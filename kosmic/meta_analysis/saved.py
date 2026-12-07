@@ -35,7 +35,6 @@ import pandas as pd
 from kosmic.paths import meta_output_dir
 
 _GENE_RUN = re.compile(r'^consensus_(.+)_(analytical|ccexact|ccvec|cc)\.csv$')
-_GSEA_LIBRARY = re.compile(r'^gsea_library_results_(.+)\.csv$')
 
 
 def _own_gsea(run_stem: str, name: str) -> bool:
@@ -78,14 +77,13 @@ def list_meta_runs(project_folder) -> list[MetaRun]:
     """The project's saved meta-analysis runs, by selection and then newest
     first.
 
-    Selections are read in both layouts: ``meta_analysis/<counts>/<selection>/``
-    (ADR-015) and ``meta_analysis/<selection>/`` from earlier versions."""
+    Selections are the folders ``meta_analysis/<counts>/<selection>/``
+    (ADR-015)."""
     root = meta_output_dir(project_folder)
     if not root.is_dir():
         return []
     folders = []
     for child in sorted(p for p in root.iterdir() if p.is_dir()):
-        folders.append((child, child.name))
         folders.extend((sub, f"{child.name}/{sub.name}")
                        for sub in sorted(p for p in child.iterdir() if p.is_dir()))
     runs = []
@@ -163,7 +161,7 @@ def _study_loaders(project_folder, names, de_method, counts=_ANY_COUNTS):
         discovered, [de_method or 'deseq2'], allowed=names)
     for entry in chosen:
         found[entry['accession']] = (
-            lambda e=entry: load_study_de(e['path'], e.get('de_method')))
+            lambda e=entry: load_study_de(e['path']))
     return found, [n for n in names if n not in found]
 
 
@@ -270,18 +268,12 @@ class MetaFigureInputs(Mapping):
 
     def _gsea_path(self) -> Optional[Path]:
         """The run's own library GSEA ('<run>_gsea_<library>.csv'), newest
-        library first; for a run without one, a GSEA saved under the name of
-        earlier versions ('gsea_library_results_<library>.csv'), which does
-        not say which run it ranked."""
+        library first; None when the run has none."""
         folder = self.run.folder
-        if not folder.is_dir():
+        if not folder.is_dir() or self.run.gene_path is None:
             return None
-        if self.run.gene_path is not None:
-            own = _newest(p for p in folder.iterdir()
-                          if _own_gsea(self.run.gene_path.stem, p.name))
-            if own is not None:
-                return own
-        return _newest(p for p in folder.iterdir() if _GSEA_LIBRARY.match(p.name))
+        return _newest(p for p in folder.iterdir()
+                       if _own_gsea(self.run.gene_path.stem, p.name))
 
     def _gsea_details(self):
         path = self._gsea_path()
@@ -289,8 +281,7 @@ class MetaFigureInputs(Mapping):
             return None, None
         from kosmic.de.saved import read_gsea_details
         details, library = read_gsea_details(path)
-        m = _GSEA_LIBRARY.match(path.name)
-        return details, library or (m.group(1) if m else path.stem.split('_gsea_', 1)[-1])
+        return details, library or path.stem.split('_gsea_', 1)[-1]
 
 
 def figure_inputs(run: MetaRun) -> MetaFigureInputs:

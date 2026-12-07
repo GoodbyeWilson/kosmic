@@ -20,14 +20,14 @@ matplotlib.use('Agg')
 
 from kosmic.de import saved as de_saved  # noqa: E402
 from kosmic.meta_analysis import saved  # noqa: E402
-from kosmic.meta_analysis.io import discover_de_results, load_study_de  # noqa: E402
+from kosmic.meta_analysis.io import discover_de_results  # noqa: E402
 from kosmic.paths import meta_output_dir  # noqa: E402
 from tests.study_folder import (  # noqa: E402
     complete_de_outputs, make_study_folder, write_de_outputs,
 )
 
 STUDIES = ('StudyA', 'StudyB', 'StudyC')
-SELECTION = 'Endothelial'
+SELECTION = 'original_counts/Endothelial'   # <counts>/<cell type> (ADR-015)
 
 
 @pytest.fixture(scope='module')
@@ -68,7 +68,7 @@ def make_project(root, *, gsea_details=True):
     gene_names = [f'{s}_Endothelial' for s in STUDIES]
     genes = list(pd.read_csv(found[0]['path'])['names'])
     sel = meta_output_dir(project, SELECTION)
-    _write_run(meta_output_dir(project, 'mixed'), 'consensus_reml_analytical',
+    _write_run(meta_output_dir(project, 'original_counts/mixed'), 'consensus_reml_analytical',
                _pooled(genes, seed=5), {'de_method': 'deseq2', 'study_names': gene_names})
     time.sleep(0.02)
     _write_run(sel, 'consensus_reml_cc', _pooled(genes, seed=2),
@@ -76,7 +76,8 @@ def make_project(root, *, gsea_details=True):
     time.sleep(0.02)
     _write_run(sel, 'consensus_reml_stouffer_vote_count_analytical', _pooled(genes),
                {'de_method': 'deseq2', 'study_names': gene_names})
-    gsea = sel / 'gsea_library_results_Hallmark.csv'
+    # The Enrichment step's GSEA of the newest run, named after the run it ranked.
+    gsea = sel / 'consensus_reml_stouffer_vote_count_analytical_gsea_Hallmark.csv'
     pd.DataFrame({'names': ['HALLMARK_A', 'HALLMARK_B'], 'nes': [1.8, -1.2], 'es': [0.5, -0.3],
                   'pvals': [0.001, 0.04], 'pvals_adj': [0.01, 0.2],
                   'leading_edge': ['VWF;PECAM1', 'LYZ']}).to_csv(gsea, index=False)
@@ -99,9 +100,9 @@ def test_runs_are_listed_by_selection_newest_first(project):
     assert [(r.selection, r.gene_path.name) for r in runs] == [
         (SELECTION, 'consensus_reml_stouffer_vote_count_analytical.csv'),
         (SELECTION, 'consensus_reml_cc.csv'),
-        ('mixed', 'consensus_reml_analytical.csv')]
-    assert runs[0].label == 'Endothelial: reml + stouffer + vote count (analytical)'
-    assert runs[1].label == 'Endothelial: reml (calibrated)'
+        ('original_counts/mixed', 'consensus_reml_analytical.csv')]
+    assert runs[0].label == 'Endothelial, original counts: reml + stouffer + vote count (analytical)'
+    assert runs[1].label == 'Endothelial, original counts: reml (calibrated)'
 
 
 def test_a_saved_run_gives_the_figure_inputs_keys(project, app):
@@ -144,16 +145,6 @@ def test_study_tables_are_the_meta_workspaces(project, app):
     assert missing == []
     for name, df in tables:
         pd.testing.assert_frame_equal(df, held[name])
-
-
-def test_the_moved_loader_uses_the_moderated_se(tmp_path):
-    df = pd.DataFrame({'names': ['A', 'B', 'C'], 'logfoldchanges': [1.0, -1.0, 0.5],
-                       'pvals': 0.01, 'pvals_adj': 0.02, 'se': [0.5, 0.5, 0.5],
-                       'se_moderated': [0.2, np.nan, 0.0]})
-    path = tmp_path / 'S_DE_welch_cpm_eb.csv'
-    df.to_csv(path, index=False)
-    assert list(load_study_de(path, 'welch_cpm_eb')['se']) == [0.2, 0.5, 0.5]
-    assert list(load_study_de(path, 'deseq2')['se']) == [0.5, 0.5, 0.5]
 
 
 def test_a_study_without_a_table_is_reported(project):
@@ -216,7 +207,7 @@ def test_the_run_picker_chooses_the_meta_run(app, project):
     combo.setCurrentIndex(2)
     assert ws.data_version() > before
     pd.testing.assert_frame_equal(page._results(), pd.read_csv(runs[2].gene_path))
-    assert page._default_export_dir() == meta_output_dir(project, 'mixed')
+    assert page._default_export_dir() == meta_output_dir(project, 'original_counts/mixed')
 
 
 def test_the_meta_workspaces_run_comes_first(app, project):
