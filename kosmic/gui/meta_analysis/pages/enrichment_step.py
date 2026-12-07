@@ -83,7 +83,8 @@ def rankable(key: str) -> bool:
 class MetaEnrichmentPage(EnrichmentPage):
     """The DE enrichment page, fed by the pooled meta-analysis table."""
 
-    help_id = "meta/enrichment"
+    # The DE page's help covers both hosts, and says what differs here.
+    help_id = "de/enrichment"
 
     # Rank preranked GSEA by a pooling method's z-statistic rather than
     # the pooled log2FC: REML's z divides the effect by its pooled SE, so
@@ -93,6 +94,7 @@ class MetaEnrichmentPage(EnrichmentPage):
     rank_column = 'z_stat'
     rank_description = ("the z-statistic of the pooling method chosen under "
                         "'Rank genes by'")
+    nothing_to_rank = "No combined result yet: run Gene Meta-Analysis first."
 
     def __init__(self, parent: Optional[QWidget] = None):
         self._ctx = _MetaEnrichmentContext()
@@ -103,28 +105,26 @@ class MetaEnrichmentPage(EnrichmentPage):
         self._run_keys = None        # the run's methods, when known
         super().__init__(self._ctx)
         self._add_rank_choice()
+        self._refresh_ranking_note()
 
     def _add_rank_choice(self):
-        """'Rank genes by', under the page's description: one entry per
+        """'Rank genes by', a row of the panel under Library: one entry per
         method of the run that gives a ranking."""
-        from PyQt6.QtWidgets import QLabel
+        from kosmic.gui.de_analysis.panel import section
         from kosmic.gui.shared.theme import NoScrollComboBox
-        lay = self.sidebar_layout
-        at = lay.indexOf(self._about) + 1
-        self._rank_label = QLabel("Rank genes by:")
         self._rank_combo = NoScrollComboBox()
         self._rank_combo.setToolTip(
             "Which pooling method's z-statistic orders the genes. Each gives "
             "its own GSEA; the results file is named after it.")
-        lay.insertWidget(at, self._rank_label)
-        lay.insertWidget(at + 1, self._rank_combo)
+        self._rank_row = section(None, [("Rank genes by", self._rank_combo)])
+        self._extra_rows.addWidget(self._rank_row)
         self._rank_combo.currentIndexChanged.connect(self._on_rank_changed)
         self._show_rank_choice()
 
     def _show_rank_choice(self):
         """The choice is shown only when there is more than one method."""
         many = self._rank_combo.count() > 1
-        self._rank_label.setVisible(many)
+        self._rank_row.setVisible(many)
         self._rank_combo.setVisible(many)
 
     def rank_method(self) -> Optional[str]:
@@ -210,6 +210,8 @@ class MetaEnrichmentPage(EnrichmentPage):
                 "Vote counting gives each gene a whole-number vote count, not a "
                 "ranking, so GSEA cannot run on it. Run the pooling with REML, "
                 "Stouffer or SumRank ticked.")
+            self._run_btn.setEnabled(False)
+            self._run_btn.setToolTip(self._ranking_label.text())
             return
         super()._refresh_ranking_note()
         key = self.rank_method()

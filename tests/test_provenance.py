@@ -199,7 +199,7 @@ def test_every_recorded_stage_has_a_readable_title():
         'load', 'qc', 'normalize', 'cluster', 'decontx', 'subset',
         'embedding', 'filter_dataset', 'gene_names', 'setup', 'roles',
         'sample_conditions', 'gene_de', 'pathway_de',
-        'meta_gene', 'meta_pathway',
+        'meta_gene', 'meta_enrichment', 'methods_comparison',
     }
     missing = sorted(recorded_by_gui - set(_STAGE_TITLES))
     assert not missing, f"stages with no readable title: {missing}"

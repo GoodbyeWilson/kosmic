@@ -68,9 +68,13 @@ def test_chosen_gene_sets_set_the_fdr_scope_and_the_views(ws):
 
 def test_pathway_de_asks_for_gene_sets_when_none_are_chosen(ws):
     ws.switch_tab(ws.STEP_PATHWAY_DE)
-    assert 'Choose gene sets on the Gene DE page' in ws.pathway_de_page.status_label.text()
+    page = ws.pathway_de_page
+    assert page.status_label.text() == 'Choose gene sets to score their pathways.'
+    # Chosen here or on Gene DE: one choice. Run greys out and says why.
+    assert page._sets_btn.text() == 'Choose...'
+    assert not page.run_pathway_btn.isEnabled()
     text, _state = ws.compute_sidebar_status()
-    assert text == 'Choose gene sets on the Gene DE page'
+    assert text == 'Choose gene sets to score'
 
 
 def test_the_dialog_applies_the_sets_only_when_used(ws):
@@ -89,4 +93,32 @@ def test_pathway_de_is_ready_once_gene_sets_are_chosen(ws):
     ws.switch_tab(ws.STEP_PATHWAY_DE)
     ws.set_gene_sets(SETS, 'Metabolic')
     ws.switch_tab(ws.STEP_PATHWAY_DE)
-    assert ws.pathway_de_page.status_label.text() == 'Ready to score 2 pathways. Click Run.'
+    page = ws.pathway_de_page
+    assert page._sets_btn.text().startswith('Metabolic')
+    assert page._sets_note.text() == '2 pathways to score.'
+    # No results yet: the results rows and the checks wait for a run.
+    assert page._results_section.isHidden()
+    assert not page.export_btn.isEnabled()
+    assert not page.spill_btn.isEnabled()
+
+
+def test_ambient_check_offers_only_contamination_measures(ws):
+    """QC's pct_counts_mt and pct_counts_in_top_50_genes are not
+    contamination: only the contamination panels and DecontX's estimate
+    are offered, by name."""
+    import numpy as np
+    import pandas as pd
+    from anndata import AnnData
+    obs = pd.DataFrame({'pct_counts_mt': [1.0, 2.0],
+                        'pct_counts_in_top_50_genes': [30.0, 40.0],
+                        'pct_counts_cardiomyocyte': [0.5, 0.7],
+                        'decontX_contamination': [0.1, 0.2]},
+                       index=['c0', 'c1'])
+    ws.current_adata = AnnData(np.ones((2, 3)), obs=obs)
+    page = ws.pathway_de_page
+    assert page._spill_metric_columns() == [
+        'pct_counts_cardiomyocyte', 'decontX_contamination']
+    page._populate_spill_metrics()
+    names = [page.spill_metric_combo.itemText(i)
+             for i in range(page.spill_metric_combo.count())]
+    assert names == ["Cardiomyocyte (cardiac snRNA)", "DecontX estimate"]

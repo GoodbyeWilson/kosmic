@@ -20,7 +20,8 @@ def _study_table(seed, n=40):
     return pd.DataFrame({'names': [f'G{i}' for i in range(n)], 'logfoldchanges': lfc,
                          'se': np.full(n, 0.2), 'pvals': p,
                          'pvals_adj': np.minimum(p * n / np.arange(1, n + 1), 1),
-                         'pct_disease': 0.5, 'pct_control': 0.5})
+                         'pct_disease': 0.5, 'pct_control': 0.5,
+                         'disease_samples': 6, 'control_samples': 4})
 
 
 @pytest.fixture

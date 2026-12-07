@@ -67,8 +67,15 @@ different assumptions and fail in different ways:
   can sum every study's rank or only each gene's best share of them (see
   [Gene Meta-Analysis](gene_ma.md#sumrank-best-n-of-studies)).
 - **Stouffer's method** combines each study's signed z-score and pools
-  evidence without an effect size. It is the textbook method: each
-  study's p-value is used as it is, with no floor, and a study with
+  evidence without an effect size. Each study is weighted by the square
+  root of its effective number of donors, N_eff = 4 / (1/n_disease +
+  1/n_control), the donors its DE compared: Z = Σ wᵢzᵢ / √(Σ wᵢ²), with
+  wᵢ = √N_effᵢ (Liptak 1958; Whitlock 2005; the sample-size scheme of
+  METAL, Willer et al. 2010). A larger study then counts for more, as it
+  should when the studies differ in size; with equal weights a small study
+  would count as much as a large one. Weights of 1/SE are not used: they
+  would make the method the fixed-effect inverse-variance meta-analysis.
+  Each study's p-value is used as it is, with no floor, and a study with
   p = 1 counts (it adds z = 0 to the sum). The
   only limit is numerical: a p-value that underflowed to 0 is taken as
   10⁻³⁰⁰. With p-values as small as single-cell studies give, the pooled
@@ -78,13 +85,12 @@ different assumptions and fail in different ways:
   significant in the same direction. See
   [Vote counting](#vote-counting).
 
-The Discovery Meta-Analysis step can run any combination and show the
+The Gene Meta-Analysis step can run any combination and show the
 overlap. Genes found by every method ticked are the **consensus
 set**: a gene that survives effect-size pooling, rank aggregation and
 p-value combination is not depending on the assumptions of any one of
 them. It is a consensus of statistical methods on the same data, not an
-independent validation; the Validation step's proteomics (Olink) and
-GWAS comparisons are the external evidence.
+independent validation.
 
 With two studies, τ² rests on a single difference between them and is
 very uncertain, and the rank method has almost no resolution. Two studies is the minimum that runs; five or

@@ -8,9 +8,14 @@
 # the page clears what it shows and shows that run's saved results. The
 # Meta-Analysis workspace hosts the same page on the pooled gene list,
 # ranked by the pooled z-statistic, and has no run bar.
+#
+# One screen, as Gene DE and Pathway DE: the bar plot (and the table) on
+# the left, the settings on the right as label-and-value rows, with Run at
+# the foot. In the DE workspace the library list starts with the gene sets
+# chosen on Gene DE, when there are some.
 
 from PyQt6.QtWidgets import (
-    QLabel, QPushButton, QWidget, QVBoxLayout, QTableWidget, QFileDialog,
+    QHBoxLayout, QLabel, QPushButton, QWidget, QVBoxLayout, QTableWidget, QFileDialog,
 )
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QCursor, QColor, QBrush
@@ -18,9 +23,13 @@ from PyQt6.QtGui import QCursor, QColor, QBrush
 from kosmic.gui.shared.theme import (
     get_color, NoScrollComboBox, NoScrollDoubleSpinBox, NoScrollSpinBox,
 )
+from kosmic.gui.de_analysis.panel import form_rows, section, with_unit
+from kosmic.gui.shared import tokens as T
 from kosmic.gui.shared.widgets import (
-    Column, ResultsTable, SidebarTabbedPage, SecondaryLabel, HintLabel,
-    SectionHeader, PrimaryButton, StageAccordion, StageSummaryCard,
+    Column, ResultsTable, SidebarTabbedPage, SecondaryLabel, PrimaryButton,
+)
+from kosmic.gui.shared.widgets.step_bar import (
+    STAGE_PAGE_MARGINS, emphasise, settings_panel, stage_screen,
 )
 from kosmic.gui.shared.plots.interactive_enrichment_bar import InteractiveEnrichmentBar
 from kosmic.gui.shared import run_worker
@@ -47,6 +56,16 @@ _ENRICHR_LIBRARIES = [
 #: The method this page runs, as recorded with each run.
 METHOD = 'gsea'
 
+#: The library entry for the gene sets chosen on Gene DE.
+CHOSEN = '__chosen_gene_sets__'
+
+
+def _same_library(listed: str, saved: str) -> bool:
+    """Whether a library in the list is the one a saved run names. Runs
+    saved before the list named the source ('MSigDB: ', 'Enrichr: ') name
+    the library alone."""
+    return bool(saved) and (listed == saved or listed.split(": ", 1)[-1] == saved)
+
 
 class EnrichmentPage(SidebarTabbedPage):
     """Preranked GSEA of the DE result shown, against a chosen library."""
@@ -59,6 +78,7 @@ class EnrichmentPage(SidebarTabbedPage):
     # ends of the ranking. The meta-analysis host ranks by the pooled z.
     rank_column = 'statistic'
     rank_description = "the DESeq2 Wald statistic (log2 fold change / its SE)"
+    nothing_to_rank = "No DE result yet: run Gene DE first."
 
     enrichment_complete = pyqtSignal()
 
@@ -74,84 +94,106 @@ class EnrichmentPage(SidebarTabbedPage):
             run_changed.connect(self._on_run_changed)
 
     def _setup_ui(self):
-        left_layout = self.sidebar_layout
-        left_layout.addWidget(SectionHeader("PRERANKED GSEA"))
+        # No side panel of the page's own: the settings go in an outlined
+        # panel to the right of the results, as on Gene DE.
+        self.splitter.widget(0).hide()
+        self.content_layout.setContentsMargins(*STAGE_PAGE_MARGINS)
+        self.content_layout.removeWidget(self.tabs)
+        self._panel = QWidget()
+        panel_lay = QVBoxLayout(self._panel)
+        panel_lay.setContentsMargins(T.SPACE_SM, 0, T.SPACE_SM, 0)
+        panel_lay.setSpacing(0)
+        self._panel_layout = panel_lay
 
-        self._about = HintLabel(
+        # What the test does, on hover over the Test rows.
+        self._about = SecondaryLabel(
             "Every tested gene is ranked by " + self.rank_description + ". "
             "For each gene set, GSEA asks whether its genes gather towards the "
             "top (up in disease) or the bottom (down) of the ranking. No "
             "significance cut-off is needed.")
-        self._about.setWordWrap(True)
-        left_layout.addWidget(self._about)
 
-        self._accordion = StageAccordion(left_layout)
-        self._card_pages = {}
-        for key in ('library', 'sets'):
-            page = QWidget()
-            page_lay = QVBoxLayout(page)
-            page_lay.setContentsMargins(0, 4, 0, 0)
-            page_lay.setSpacing(4)
-            self._card_pages[key] = (page, page_lay)
-
-        # -- Library ---------------------------------------------------
-        lib_lay = self._card_pages['library'][1]
-        lib_lay.addWidget(QLabel("Library:"))
+        # -- Library ---------------------------------------------------------
         self._library_combo = NoScrollComboBox()
-        lib_lay.addWidget(self._library_combo)
+        # Its width comes from the panel, not from the longest name.
+        self._library_combo.setSizeAdjustPolicy(
+            NoScrollComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._library_combo.setMinimumContentsLength(12)
+        self._library_combo.setToolTip(
+            "The gene sets to test: your own (chosen on Gene DE), MSigDB's\n"
+            "Hallmark sets bundled with KOSMIC, or a library downloaded from\n"
+            "Enrichr.")
+        self._results_by_choice = {}
+        self._shown_choice = None
         self._populate_libraries()
-        lib_lay.addStretch()
+        panel_lay.addWidget(section(None, [("Library", self._library_combo)]))
+        # Rows a host adds (the meta-analysis's 'Rank genes by').
+        self._extra_rows = QVBoxLayout()
+        self._extra_rows.setContentsMargins(0, 0, 0, 0)
+        panel_lay.addLayout(self._extra_rows)
 
-        # -- Gene sets: which are tested, and how strictly they are called
+        # -- Gene sets tested ---------------------------------------------------
         from kosmic.de.fgsea import GSEA_MIN_SIZE, GSEA_MAX_SIZE
-        sets_lay = self._card_pages['sets'][1]
         size_tip = (
             "A gene set is tested only when this many of its genes are in the\n"
             f"ranking. {GSEA_MIN_SIZE} and {GSEA_MAX_SIZE} are the defaults of the "
             "Broad Institute's GSEA\nand of GSEApy: smaller sets give unstable "
             "scores, larger ones are\ntoo broad to interpret.")
-        sets_lay.addWidget(QLabel("Min genes per set (in the ranking):"))
         self._gsea_min_size = NoScrollSpinBox()
         self._gsea_min_size.setRange(1, 10000)
         self._gsea_min_size.setValue(GSEA_MIN_SIZE)
         self._gsea_min_size.setToolTip(size_tip)
-        sets_lay.addWidget(self._gsea_min_size)
-        sets_lay.addWidget(QLabel("Max genes per set (in the ranking):"))
         self._gsea_max_size = NoScrollSpinBox()
         self._gsea_max_size.setRange(1, 100000)
         self._gsea_max_size.setValue(GSEA_MAX_SIZE)
         self._gsea_max_size.setToolTip(size_tip)
-        sets_lay.addWidget(self._gsea_max_size)
+        for spin in (self._gsea_min_size, self._gsea_max_size):
+            spin.setFixedWidth(84)
+        panel_lay.addWidget(section(
+            "Gene sets tested",
+            [("At least", with_unit(self._gsea_min_size, "genes")),
+             ("At most", with_unit(self._gsea_max_size, "genes"))],
+            [SecondaryLabel("Counting the set's genes in the ranking.")]))
 
-        sets_lay.addWidget(QLabel("FDR threshold:"))
+        # -- Significant when ------------------------------------------------
         self._p_thresh = NoScrollDoubleSpinBox()
-        self._p_thresh.setRange(0.0001, 1.0)
+        self._p_thresh.setRange(0.001, 1.0)
+        self._p_thresh.setDecimals(3)
         self._p_thresh.setValue(DEFAULT_FDR)
         self._p_thresh.setSingleStep(0.01)
-        self._p_thresh.setDecimals(4)
         self._p_thresh.setToolTip("FDR below which a gene set is called significant.")
-        sets_lay.addWidget(self._p_thresh)
-        sets_lay.addStretch()
+        panel_lay.addWidget(section("Significant when", [("FDR below", self._p_thresh)]))
 
-        for key, title, icon in (('library', "Library", "dataset"),
-                                 ('sets', "Gene sets", "filter-funnel")):
-            page, _ = self._card_pages[key]
-            card = StageSummaryCard(title, icon=icon)
-            card.set_settings_widget(page)
-            left_layout.addWidget(card)
-            self._accordion.add_card(key, card)
-            setattr(self, f"_{key}_card", card)
+        # -- Test --------------------------------------------------------------
+        method = QLabel("Preranked GSEA")
+        method.setToolTip(self._about.text())
+        self._ranking_label = SecondaryLabel("")
+        self._ranking_label.setWordWrap(True)
+        self._ranking_label.setToolTip(self._about.text())
+        panel_lay.addWidget(section("Test", [("Method", method)], [self._ranking_label]))
 
-        left_layout.addStretch()
-        self._accordion.finalize()
+        # -- Results: shown once there are some --------------------------------
+        self._tested_value = QLabel("")
+        self._sig_value = QLabel("")
+        self._sig_caption = QLabel("")
+        self._results_section = QWidget()
+        rs = QVBoxLayout(self._results_section)
+        rs.setContentsMargins(0, 0, 0, T.SPACE_LG)
+        rs.setSpacing(T.SPACE_SM)
+        from kosmic.gui.de_analysis.panel import group_title
+        rs.addWidget(group_title("Results"))
+        grid = form_rows([("Tested", self._tested_value), ("", self._sig_value)])
+        # The second row's label follows the FDR threshold.
+        grid.itemAtPosition(1, 0).widget().deleteLater()
+        grid.addWidget(self._sig_caption, 1, 0)
+        rs.addLayout(grid)
+        self._results_section.hide()
+        panel_lay.addWidget(self._results_section)
+        panel_lay.addStretch()
 
-        # Actions below the accordion, so collapsing a card never hides Run.
+        # -- The panel's foot ----------------------------------------------------
         self._run_btn = PrimaryButton("Run GSEA")
-        self._run_btn.setMinimumHeight(32)
         self._run_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self._run_btn.clicked.connect(self._run_enrichment)
-        left_layout.addWidget(self._run_btn)
-
         self._export_btn = QPushButton("Export CSV...")
         self._export_btn.setEnabled(False)
         self._export_btn.setToolTip(
@@ -159,55 +201,144 @@ class EnrichmentPage(SidebarTabbedPage):
             "already written into the project for Figure Export; this is for "
             "taking a copy elsewhere.")
         self._export_btn.clicked.connect(self._export_csv)
-        left_layout.addWidget(self._export_btn)
-
-        self._ranking_label = SecondaryLabel("")
-        self._ranking_label.setWordWrap(True)
-        left_layout.addWidget(self._ranking_label)
-
+        # The last message, kept for the tests but not shown: progress is in
+        # the progress bar and the Output log, so nothing appears or changes
+        # under Run while it runs.
         self._status_label = SecondaryLabel("")
-        self._status_label.setWordWrap(True)
-        left_layout.addWidget(self._status_label)
 
-        for _sig in (self._library_combo.currentIndexChanged,
-                     self._p_thresh.valueChanged,
-                     self._gsea_min_size.valueChanged,
-                     self._gsea_max_size.valueChanged):
-            _sig.connect(self._refresh_card_summaries)
-        self._refresh_card_summaries()
+        self._library_combo.currentIndexChanged.connect(self._on_library_changed)
+        self._p_thresh.valueChanged.connect(self._refresh_results_rows)
 
-        # -- Right content area: tabs (provided by SidebarTabbedPage) --
+        # -- The results: the bar plot first, the table second ------------------
         self._tabs = self.tabs
+        corner = QWidget()
+        self.run_bar_slot = QHBoxLayout(corner)
+        self.run_bar_slot.setContentsMargins(T.SPACE_MD, 0, 0, T.SPACE_XS)
+        self._tabs.setCornerWidget(corner, Qt.Corner.TopRightCorner)
+        self._plot_widget = InteractiveEnrichmentBar()
+        self._tabs.addTab(self._plot_widget, "Bar plot")
         self._table = ResultsTable()
         self._table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self._table.setSortingEnabled(True)
-        self._tabs.addTab(self._table, "Results Table")
+        self._tabs.addTab(self._table, "Table")
 
-        self._plot_widget = InteractiveEnrichmentBar()
-        self._tabs.addTab(self._plot_widget, "Bar Plot")
+        panel = settings_panel(self._panel, width=340)
+        panel.actions.add(self._export_btn, primary=False)
+        panel.actions.add(self._run_btn, primary=True)
+        self.content_layout.addWidget(stage_screen(self._tabs, panel), 1)
+        changed = getattr(self.ws, 'gene_sets_changed', None)
+        if changed is not None:
+            changed.connect(self._populate_libraries)
 
     def _populate_libraries(self):
+        """The bundled and Enrichr libraries; first, in the DE workspace, the
+        gene sets chosen on Gene DE. Keeps the choice when it is still there."""
+        current = self._library_combo.currentData()
         self._library_combo.blockSignals(True)
         self._library_combo.clear()
+        chosen = getattr(self.ws, 'pathway_gene_sets', None) or {}
+        if chosen:
+            label = getattr(self.ws, 'geneset_label', '') or f"{len(chosen)} pathways"
+            self._library_combo.addItem(f"Your gene sets: {label}", CHOSEN)
         for display, lib_id in _BUNDLED_LIBRARIES:
             self._library_combo.addItem(f"MSigDB: {display}", lib_id)
         for display, lib_id in _ENRICHR_LIBRARIES:
             self._library_combo.addItem(f"Enrichr: {display}", lib_id)
+        at = self._library_combo.findData(current) if current else -1
+        # A library chosen before stays chosen; otherwise the bundled
+        # Hallmark sets, the usual first look.
+        if at < 0:
+            at = self._library_combo.findData(_BUNDLED_LIBRARIES[0][1])
+        self._library_combo.setCurrentIndex(max(at, 0))
         self._library_combo.blockSignals(False)
+        if hasattr(self, '_results_section') and self._library_combo.currentData() != current:
+            self._on_library_changed()
+
+    def _on_library_changed(self, *_):
+        """Show the results of the library chosen, when it has been run
+        (this session, or saved with the run); otherwise nothing, rather
+        than another library's results under this one's name."""
+        choice = self._library_combo.currentData()
+        if choice == self._shown_choice:
+            return
+        res = self._results_by_choice.get(choice)
+        if res is None:
+            res = self._saved_results(choice)
+        if res is not None:
+            self._show_gsea_results(res, save=False)
+        else:
+            self._clear_results()
+
+    def _saved_results(self, choice):
+        """The chosen run's saved GSEA of 'choice', or None (DE workspace)."""
+        saved_folder = getattr(self.ws, 'run_saved_folder', None)
+        folder = saved_folder() if saved_folder is not None else None
+        if folder is None or not choice:
+            return None
+        from kosmic.de import saved
+        from kosmic.de.fgsea import (
+            FGSEA_RESULTS_FILE, GSEA_LIBRARY_RESULTS_FILE, load_fgsea_results)
+        if choice == CHOSEN:
+            return load_fgsea_results(folder / FGSEA_RESULTS_FILE)
+        path = folder / GSEA_LIBRARY_RESULTS_FILE
+        res = load_fgsea_results(path)
+        if res is None:
+            return None
+        details, library = saved.read_gsea_details(path)
+        if library and not _same_library(self._library_combo.currentText(), library):
+            return None             # saved, but of another library
+        self.ws.gsea_library_details = details or {}
+        return res
+
+    def _choose_saved_library(self):
+        """Choose the library the run's saved GSEA is of, so it is shown;
+        unless the chosen gene sets are chosen and were run."""
+        saved_folder = getattr(self.ws, 'run_saved_folder', None)
+        folder = saved_folder() if saved_folder is not None else None
+        if folder is None:
+            return
+        from kosmic.de import saved
+        from kosmic.de.fgsea import FGSEA_RESULTS_FILE, GSEA_LIBRARY_RESULTS_FILE
+        if (self._library_combo.currentData() == CHOSEN
+                and (folder / FGSEA_RESULTS_FILE).exists()):
+            return
+        path = folder / GSEA_LIBRARY_RESULTS_FILE
+        if not path.exists():
+            return
+        _details, library = saved.read_gsea_details(path)
+        at = next((i for i in range(self._library_combo.count())
+                   if _same_library(self._library_combo.itemText(i), library)), -1)
+        if at >= 0:
+            self._library_combo.blockSignals(True)
+            self._library_combo.setCurrentIndex(at)
+            self._library_combo.blockSignals(False)
+
+    def _clear_results(self):
+        self._results_df = None
+        self._shown_choice = None
+        self._table.setRowCount(0)
+        self._export_btn.setEnabled(False)
+        self._plot_widget.clear_plot_items()
+        self._plot_widget.show_unavailable_message()
+        self._refresh_results_rows()
+
+    def _refresh_results_rows(self, *_):
+        """The panel's Results rows, and which button is blue."""
+        df = self._results_df
+        has = df is not None and not df.empty
+        self._results_section.setVisible(has)
+        if has:
+            alpha = self._p_thresh.value()
+            n_sig = int((df['pvals_adj'] < alpha).sum()) if 'pvals_adj' in df.columns else 0
+            self._tested_value.setText(f"{len(df):,} gene sets")
+            self._sig_caption.setText(f"FDR < {alpha:g}")
+            self._sig_value.setText(f"{n_sig:,} gene set{'s' if n_sig != 1 else ''}")
+        # One blue button: Run until there are results, then Continue.
+        emphasise(self._run_btn, not has)
 
     def _rank_by(self) -> str:
         """The DE table column the genes are ranked by."""
         return self.rank_column
-
-    def _refresh_card_summaries(self, *_):
-        """Two short lines per collapsed card."""
-        if not hasattr(self, '_sets_card'):
-            return  # still building the sidebar
-        library = self._library_combo.currentText() or "no library"
-        self._library_card.set_summary([library.split(": ")[-1], ""])
-        self._sets_card.set_summary([
-            f"{self._gsea_min_size.value()}-{self._gsea_max_size.value()} genes",
-            f"FDR<{self._p_thresh.value():g}"])
 
     # ------------------------------------------------------------------
     # The ranking
@@ -228,7 +359,7 @@ class EnrichmentPage(SidebarTabbedPage):
         """'n genes will be ranked', or why nothing can be."""
         gene_de = self._ranking_table()
         if gene_de is None:
-            text = "No DE result yet: run Gene DE first."
+            text = self.nothing_to_rank
         elif self.rank_column not in gene_de.columns:
             text = (f"This DE result has no '{self.rank_column}' column to rank by "
                     "(it was saved by an earlier version). Run the DE again.")
@@ -236,10 +367,16 @@ class EnrichmentPage(SidebarTabbedPage):
             n = int(gene_de[self.rank_column].notna().sum())
             text = f"{n:,} genes will be ranked."
         self._ranking_label.setText(text)
+        # Run greys out, with the reason, when there is nothing to rank.
+        self._run_btn.setEnabled(gene_de is not None)
+        self._run_btn.setToolTip("" if gene_de is not None else text)
 
     def on_activated(self):
         """Called when page becomes visible."""
+        self._populate_libraries()
         self._refresh_ranking_note()
+        if self._results_df is None:
+            self._on_library_changed()
 
     # ------------------------------------------------------------------
     # Run
@@ -270,10 +407,18 @@ class EnrichmentPage(SidebarTabbedPage):
                 f"The minimum set size ({lo}) is above the maximum ({hi}).")
             return
 
+        gene_sets = None
+        if lib_id == CHOSEN:
+            gene_sets = dict(getattr(self.ws, 'pathway_gene_sets', None) or {})
+            if not gene_sets:
+                return
         self._gsea_library_id = lib_id
+        self._running_choice = lib_id
         self.ws.gsea_library_name = self._library_combo.currentText()
         self._run_btn.setEnabled(False)
-        self._status_label.setText(f"Running preranked GSEA ({lib_id})...")
+        self._status_label.setText(
+            f"Running preranked GSEA ({self._library_combo.currentText()})...")
+        self.ws.log_message.emit(self._status_label.text())
 
         # The worker ranks by the column it is given under the name
         # 'logfoldchanges'.
@@ -282,7 +427,9 @@ class EnrichmentPage(SidebarTabbedPage):
         self._n_ranked = int(rank_df['logfoldchanges'].notna().sum())
 
         from kosmic.gui.de_analysis.workers import LibraryGseaWorker
-        self._worker = LibraryGseaWorker(rank_df, lib_id, min_size=lo, max_size=hi)
+        name = self._library_combo.currentText() if gene_sets is not None else lib_id
+        self._worker = LibraryGseaWorker(rank_df, name, min_size=lo, max_size=hi,
+                                         gene_sets=gene_sets)
         if self.ws.progress_bar:
             self.ws.progress_bar.setRange(0, 0)  # indeterminate
         run_worker(
@@ -392,34 +539,26 @@ class EnrichmentPage(SidebarTabbedPage):
         folder = self._results_folder()
         if folder is None:
             return None
-        from kosmic.de.fgsea import GSEA_LIBRARY_RESULTS_FILE
+        from kosmic.de.fgsea import FGSEA_RESULTS_FILE, GSEA_LIBRARY_RESULTS_FILE
+        # The chosen gene sets keep their own file (Figure Export's GSEA of
+        # the chosen pathways), so a library run does not replace them.
+        if self._gsea_library_id == CHOSEN:
+            return folder / FGSEA_RESULTS_FILE
         return folder / GSEA_LIBRARY_RESULTS_FILE
 
     def _on_run_changed(self):
         """Another gene DE run was chosen (ADR-016): clear what the page
-        shows, then show that run's saved GSEA, if it has one."""
-        self._results_df = None
-        self._table.setRowCount(0)
-        self._export_btn.setEnabled(False)
-        self._plot_widget.clear_plot_items()
-        self._plot_widget.show_unavailable_message()
+        shows, then show that run's saved GSEA of the library chosen, if it
+        has one."""
+        self._results_by_choice = {}
+        self._clear_results()
         self._refresh_ranking_note()
         name = self.ws.run_label() or "this run"
-        folder = self.ws.run_saved_folder()
-        if folder is None:
-            self._status_label.setText("")
-            return
-        from kosmic.de import saved
-        from kosmic.de.fgsea import GSEA_LIBRARY_RESULTS_FILE, load_fgsea_results
-        res = load_fgsea_results(folder / GSEA_LIBRARY_RESULTS_FILE)
-        if res is not None:
-            details, library = saved.read_gsea_details(folder / GSEA_LIBRARY_RESULTS_FILE)
-            self.ws.gsea_library_details = details or {}
-            self.ws.gsea_library_name = library or None
-            self._show_gsea_results(res, save=False)
-            self._status_label.setText(f"Saved GSEA of {name} shown.")
-            return
-        self._status_label.setText(f"No saved GSEA for {name}.")
+        self._choose_saved_library()
+        self._on_library_changed()
+        self._status_label.setText(
+            f"Saved GSEA of {name} shown." if self._results_df is not None
+            else f"No saved GSEA for {name}.")
 
     # ------------------------------------------------------------------
     # Display
@@ -430,13 +569,22 @@ class EnrichmentPage(SidebarTabbedPage):
         'save', also save them for Figure Export."""
         import pandas as pd
 
+        choice = (getattr(self, '_running_choice', None) if save
+                  else self._library_combo.currentData())
+        self._running_choice = None
         if res is None or res.empty:
             self._status_label.setText("GSEA returned no results.")
             self._results_df = pd.DataFrame()
+            self._refresh_results_rows()
             return
 
         self._results_df = res
-        self.ws.gsea_library_results = res
+        self._shown_choice = choice
+        self._results_by_choice[choice] = res
+        if choice == CHOSEN:
+            self.ws.fgsea_results = res     # Figure Export's GSEA of the chosen sets
+        else:
+            self.ws.gsea_library_results = res
 
         # Persist so Figure Export reloads the exact run instead of recomputing.
         path = self._gsea_results_path() if save else None
@@ -453,10 +601,8 @@ class EnrichmentPage(SidebarTabbedPage):
         up = QBrush(QColor(get_color('plot_upregulated')))
 
         display = res.copy()
-        display['_le'] = display['leading_edge'].astype(str)
-        display['_le_n'] = display['_le'].str.split(';').apply(
-            lambda gs: len([g for g in gs if g.strip()]))
-        display['_le_disp'] = display['_le'].str.slice(0, 200)
+        display['_le'] = (display['leading_edge'].astype(str)
+                          if 'leading_edge' in display.columns else "")
         from kosmic.reference.pathways.libraries import term_label
         display['_label'] = display['names'].map(term_label)
 
@@ -464,14 +610,16 @@ class EnrichmentPage(SidebarTabbedPage):
         floor = (f"Estimated from {PERMUTATIONS:,} gene-set permutations; 0 means "
                  f"none reached the observed score, so the value is below "
                  f"{1 / PERMUTATIONS:g} and is shown as < {1 / PERMUTATIONS:g}.")
+        # The leading-edge genes are in the exported table and on hover,
+        # not in columns of their own.
         cols = [
-            Column('Gene set',           '_label',    's'),
-            Column('NES',                'nes',       '.2f'),
-            Column('ES',                 'es',        '.2f'),
-            Column('P-value',            'pvals',     '.2e', tooltip=floor),
-            Column('FDR',                'pvals_adj', '.2e', tooltip=floor),
-            Column('Leading edge',       '_le_n',     'd'),
-            Column('Leading-edge genes', '_le_disp',  's'),
+            Column('Gene set', '_label',    's'),
+            Column('NES',      'nes',       '.2f',
+                   tooltip="Normalised enrichment score: above 0, the set's genes "
+                           "gather at the up-in-disease end of the ranking; below "
+                           "0, at the down end."),
+            Column('P-value',  'pvals',     '.2e', tooltip=floor),
+            Column('FDR',      'pvals_adj', '.2e', tooltip=floor),
         ]
 
         def _decorate(item, row, col_i):
@@ -485,14 +633,18 @@ class EnrichmentPage(SidebarTabbedPage):
                 item.setFont(f)
             elif key == 'nes' and pd.notna(row['nes']):
                 item.setForeground(down if row['nes'] < 0 else up)
-            elif key == '_le_disp':
-                item.setToolTip(row['_le'])
             elif key == '_label':
-                item.setToolTip(str(row['names']))      # the library's own name
+                genes = [g for g in str(row['_le']).split(';') if g.strip()]
+                tip = str(row['names'])                 # the library's own name
+                if genes:
+                    tip += (f"\nLeading edge ({len(genes)} genes): "
+                            + ", ".join(genes[:30]) + (" ..." if len(genes) > 30 else ""))
+                item.setToolTip(tip)
 
         self._table.set_schema(cols)
         self._table.set_data(display, decorate=_decorate)
         self._export_btn.setEnabled(True)
+        self._refresh_results_rows()
         self.enrichment_complete.emit()
         try:
             self._plot_widget.set_gsea(res, alpha)

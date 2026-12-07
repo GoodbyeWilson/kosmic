@@ -233,9 +233,15 @@ def _pool_sumrank_pvals(pval_matrix, effects_matrix, valid_mask, proportion_top=
 
 
 def _pool_stouffer_pvals(effects, var_matrix, valid_mask, pval_matrix=None,
-                         **kw):
-    """Stouffer's Z combined for CC permutation."""
+                         study_weights=None, **kw):
+    """Stouffer's Z for CC permutation, weighted as the observed run is
+    (pooling.stouffer: √N_eff per study). The shuffle keeps each study's
+    numbers of disease and control donors, so the weights are the same on
+    every permutation."""
     from scipy.stats import norm
+    from kosmic.meta_analysis.pooling.stouffer import weighted_z
+    if study_weights is None:
+        raise ValueError("Stouffer's permutation needs each study's weight.")
     if pval_matrix is None:
         with np.errstate(divide='ignore', invalid='ignore'):
             z = np.where(var_matrix > 0,
@@ -249,13 +255,20 @@ def _pool_stouffer_pvals(effects, var_matrix, valid_mask, pval_matrix=None,
     signs = np.where(effects > 0, 1.0,
                      np.where(effects < 0, -1.0, 0.0))
     z_signed = np.where(p_valid, z_mag * signs, 0.0)
-    pooled_z = np.where(
-        k_arr > 0,
-        z_signed.sum(axis=1)
-        / np.sqrt(np.maximum(k_arr, 1).astype(float)),
-        0.0)
+    pooled_z = weighted_z(z_signed, p_valid, study_weights)
     pvals = np.where(k_arr > 0, 2.0 * norm.sf(np.abs(pooled_z)), 1.0)
     return np.clip(pvals, 1e-300, 1.0)
+
+
+def state_weights(states) -> np.ndarray:
+    """√N_eff per study from the donors each study's model compares (the
+    roles the permutation shuffles), as pooling.stouffer.study_weights
+    takes them from the DE tables."""
+    from kosmic.meta_analysis.pooling.stouffer import effective_n
+    return np.array([
+        float(np.sqrt(effective_n((np.asarray(st['role']) == 'disease').sum(),
+                                  (np.asarray(st['role']) == 'control').sum())))
+        for st in states], dtype=float)
 
 
 # Dispatch: pooling_key -> (pool_fn, calling_convention).
@@ -470,12 +483,15 @@ def _worker_init(precomputed, ds_gene_indices, n_genes, n_ds,
     for the re-fitting engine ('exact_study_state').
     """
     global _W_STATE
+    import functools
     method_specs = []
     for key in method_keys:
         entry = _matrix_pooler(key)
         if entry is None:
             continue
         pool_fn, mode = entry
+        if key == 'stouffer':
+            pool_fn = functools.partial(pool_fn, study_weights=state_weights(precomputed))
         method_specs.append((key, pool_fn, mode))
 
     _W_STATE = {
@@ -859,6 +875,20 @@ def consensus_cc_permutation(pseudobulk_data, method_meta_dfs,
         if not refilter:
             state['filter_min_count'] = 0
         exact_states.append(state)
+
+    # Stouffer's observed Z weighted each study by the donors its DE table
+    # gives; the null weights it by the donors of its pseudobulk. They are
+    # the same donors, or the null would not match the observed statistic.
+    observed_w = getattr(method_meta_dfs.get('stouffer'), 'attrs', {}).get('study_weights')
+    if observed_w:
+        obs = np.sort(np.array(list(observed_w.values()), dtype=float))
+        null_w = np.sort(state_weights(exact_states))
+        if obs.size != null_w.size or not np.allclose(obs, null_w, rtol=1e-9):
+            raise ValueError(
+                "Stouffer's weights differ between the studies' DE tables and "
+                "their pseudobulk files, so the permutation would not compare "
+                "like with like. Run the studies' DE again so both are written "
+                "from the same donors.")
 
     if status_cb:
         status_cb("Unifying gene index across studies…")

@@ -54,6 +54,22 @@ def _xtwx(X, W):
     return np.einsum('ni,ng,nj->gij', X, W, X)
 
 
+def pydeseq2_grid(name):
+    """PyDESeq2's grid-search fallback ('grid_fit_alpha', 'grid_fit_beta'): in
+    pydeseq2.grid_search from 0.7, pydeseq2.utils before. Used only for the genes
+    whose L-BFGS-B fit does not converge, so a wrong import went unnoticed until a
+    permutation of the paper's data reached one."""
+    import importlib
+    for module in ('pydeseq2.grid_search', 'pydeseq2.utils'):
+        try:
+            fn = getattr(importlib.import_module(module), name, None)
+        except ImportError:
+            continue
+        if fn is not None:
+            return fn
+    raise ImportError(f"PyDESeq2 has no {name} in pydeseq2.grid_search or pydeseq2.utils")
+
+
 def fit_alpha(y, X, mu, alpha_init, min_disp, max_disp, prior_var=None, cr_reg=True):
     """Cox-Reid (and, with 'prior_var', prior-regularised) NB dispersion for every gene.
 
@@ -103,7 +119,7 @@ def fit_alpha(y, X, mu, alpha_init, min_disp, max_disp, prior_var=None, cr_reg=T
     xs, ok = lbfgsb_lockstep(evaluate, np.log(alpha_init)[:, None], lo, hi)
     out = xs[:, 0].copy()
     if (~ok).any():
-        from pydeseq2.utils import grid_fit_alpha
+        grid_fit_alpha = pydeseq2_grid('grid_fit_alpha')
         for k in np.flatnonzero(~ok):
             out[k] = grid_fit_alpha(y[:, k], X, mu[:, k], alpha_init[k], min_disp, max_disp,
                                     prior_var, cr_reg, prior_var is not None)
@@ -160,7 +176,7 @@ def irls(y, s, X, disp, min_mu=MIN_MU, beta_tol=BETA_TOL, maxiter=250):
     if div.size:
         b, ok = lbfgsb_batch(y[:, div], s, X, disp[div], beta0[div], min_mu=min_mu)
         if p <= 2:                              # PyDESeq2's last resort, two-column design
-            from pydeseq2.utils import grid_fit_beta
+            grid_fit_beta = pydeseq2_grid('grid_fit_beta')
             for k in np.flatnonzero(~ok):
                 b[k] = grid_fit_beta(y[:, div[k]], s, X, disp[div[k]])
         beta[div] = b

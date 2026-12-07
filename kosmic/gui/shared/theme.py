@@ -434,22 +434,19 @@ def get_stylesheet() -> str:
     }}
 
     /* Primary action buttons */
-    QPushButton#primary_button,
-    QPushButton[role="primary"] {{
+    QPushButton#primary_button {{
         background-color: {c['accent_primary']};
         color: {c['fg_inverse']};
         border-color: {c['accent_primary']};
         font-weight: 600;
     }}
 
-    QPushButton#primary_button:hover,
-    QPushButton[role="primary"]:hover {{
+    QPushButton#primary_button:hover {{
         background-color: {c['accent_hover']};
         border-color: {c['accent_hover']};
     }}
 
-    QPushButton#primary_button:pressed,
-    QPushButton[role="primary"]:pressed {{
+    QPushButton#primary_button:pressed {{
         background-color: {c['accent_active']};
         border-color: {c['accent_active']};
     }}
@@ -458,8 +455,7 @@ def get_stylesheet() -> str:
        'QPushButton:disabled', so without this a disabled primary
        button keeps its accent colour and reads as clickable. */
     QPushButton#primary_button:disabled,
-    QPushButton#secondary_button:disabled,
-    QPushButton[role="primary"]:disabled {{
+    QPushButton#secondary_button:disabled {{
         background-color: {c['bg_secondary']};
         color: {c['fg_tertiary']};
         border-color: {c['border']};
@@ -651,18 +647,20 @@ def get_stylesheet() -> str:
     }}
 
     QCheckBox::indicator, QRadioButton::indicator,
-    QTableView::indicator {{
+    QTableView::indicator, QTreeView::indicator, QListView::indicator {{
         width: 16px;
         height: 16px;
         border: 1px solid {c['button_border']};
         background-color: {c['bg_input']};
     }}
 
-    QCheckBox::indicator, QTableView::indicator {{
+    QCheckBox::indicator, QTableView::indicator,
+    QTreeView::indicator, QListView::indicator {{
         border-radius: {T.RADIUS_SM}px;
     }}
 
-    QTableView::indicator:checked {{
+    QTableView::indicator:checked, QTreeView::indicator:checked,
+    QListView::indicator:checked {{
         background-color: {c['accent_primary']};
         border-color: {c['accent_primary']};
     }}
@@ -803,6 +801,16 @@ def get_stylesheet() -> str:
     }}
 
     /* === Section headers (uppercase sidebar labels) =============== */
+
+    /* A group's heading inside a settings panel or window: brighter and
+       bolder than the settings under it. */
+    QLabel[role="group_title"] {{
+        color: {c['fg_primary']};
+        font-size: 14px;
+        font-weight: 600;
+        padding-top: 2px;
+        background-color: transparent;
+    }}
 
     QLabel[role="section_header"] {{
         color: {c['fg_secondary']};
@@ -1214,6 +1222,14 @@ def get_stylesheet() -> str:
     }}
 
     /* A titled box on a card: the title heads the section, no second border. */
+    /* Views as tabs inside an outline (Gene DE): the outline is the
+       frame, so the tab pane draws no box or fill of its own, only a
+       rule under the tabs. */
+    QFrame[role="stage_card"] QTabWidget::pane {{
+        background: transparent;
+        border: none;
+        border-top: 1px solid {c['border']};
+    }}
     QFrame[role="stage_card"] QGroupBox {{
         background-color: transparent;
         border: none;
@@ -1657,13 +1673,6 @@ def get_stylesheet() -> str:
         border: 1px solid {c['border']};
     }}
 
-    /* === Emphasised inline headlines (bold + padding) =============== */
-
-    QLabel[role="headline"] {{
-        font-weight: bold;
-        padding: 4px;
-    }}
-
     /* === Narrow thumb scrollbars ===================================== */
 
     QScrollArea[role="thin_scroll"] QScrollBar:vertical {{
@@ -1684,15 +1693,6 @@ def get_stylesheet() -> str:
         background-color: transparent;
     }}
 
-    /* === Sub-section title (13px bold, used inside cards) ============ */
-
-    QLabel[role="subsection_title"] {{
-        font-size: 13px;
-        font-weight: bold;
-        background-color: transparent;
-        border: none;
-    }}
-
     /* === Success banner (green bold with padding) ==================== */
 
     QLabel[role="success_banner"] {{
@@ -1707,6 +1707,38 @@ def get_stylesheet() -> str:
 
     QListWidget[role="borderless"] {{
         border: none;
+        background-color: transparent;
+    }}
+
+    /* === Choice cards (a popup's options: radio, sentence, body) ===== */
+
+    QFrame[role="choice_card"] {{
+        background-color: transparent;
+        border: 1px solid {c['border']};
+        border-radius: {T.RADIUS_LG}px;
+    }}
+
+    QFrame[role="choice_card"][selected="true"] {{
+        border: 1px solid {c['accent_primary']};
+        background-color: {c['bg_secondary']};
+    }}
+
+    QFrame[role="choice_card"] QLabel {{
+        background-color: transparent;
+        border: none;
+    }}
+
+    QTreeWidget[role="choice_table"] {{
+        background-color: transparent;
+        border: none;
+    }}
+
+    QTreeWidget[role="choice_table"]::item {{
+        padding: 3px 0px;
+    }}
+
+    QFrame[role="choice_card"] > QRadioButton {{
+        font-weight: 600;
     }}
 
     /* === Cluster-tab per-colour legend overlay ======================= */

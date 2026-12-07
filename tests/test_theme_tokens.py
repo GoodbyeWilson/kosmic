@@ -89,7 +89,7 @@ def test_the_stylesheet_builds_with_tokens(app):
     qss = get_stylesheet()
     assert "{T." not in qss                     # every token was substituted
     assert f"min-height: {tokens.CONTROL_HEIGHT - 2}px" in qss
-    assert 'QTabBar::tab:selected' in qss and 'QPushButton[role="primary"]' in qss
+    assert 'QTabBar::tab:selected' in qss and 'QPushButton#primary_button' in qss
 
 
 @pytest.mark.parametrize("mode", ["dark", "light"])

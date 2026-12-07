@@ -1,13 +1,23 @@
-# Stouffer's Z-score combined-probability method (1949).
+# Stouffer's Z-score method, weighted by each study's size (Liptak 1958;
+# Whitlock 2005; the sample-size scheme of METAL, Willer et al. 2010).
 #
 # Per-study signed Z::
 #
 #     zᵢ = Φ⁻¹(1 − pᵢ/2) · sign(logFCᵢ)
 #
-# Pooled::
+# Weight: the square root of the study's effective number of donors, for a
+# disease/control comparison (METAL's N_eff)::
 #
-#     Z = Σᵢ zᵢ / √k    ∼ N(0, 1) under H0
+#     wᵢ = √N_effᵢ,   N_effᵢ = 4 / (1/n_diseaseᵢ + 1/n_controlᵢ)
 #
+# Pooled, over the studies that tested the gene::
+#
+#     Z = Σᵢ wᵢ·zᵢ / √(Σᵢ wᵢ²)    ∼ N(0, 1) under H0
+#
+# If each study's z grows with √n for a common effect, these weights give
+# the most powerful combination; equal weights (Σ zᵢ / √k) are optimal only
+# when the studies are the same size. Weights of 1/SE would make the method
+# the fixed-effect inverse-variance meta-analysis, so they are not used.
 # Direction-aware (uses the sign of logFC).
 from __future__ import annotations
 from kosmic import MIN_STUDIES
@@ -20,13 +30,58 @@ from .pooling_core import (
 )
 
 
+def effective_n(n_disease, n_control):
+    """METAL's effective sample size of a disease/control comparison,
+    4 / (1/n_disease + 1/n_control): the total for a balanced study, less
+    for an unbalanced one."""
+    n_d = np.asarray(n_disease, dtype=float)
+    n_c = np.asarray(n_control, dtype=float)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        return 4.0 / (1.0 / n_d + 1.0 / n_c)
+
+
+def study_weights(datasets) -> np.ndarray:
+    """√N_eff per study, from the donors its DE compared ('disease_samples'
+    and 'control_samples', which the DE result writes on every row).
+
+    Raises ValueError, naming the study, when a table does not say how many
+    donors it compared: Stouffer cannot weight a study it cannot size."""
+    weights = []
+    for i, df in enumerate(datasets):
+        name = (str(df['dataset'].iloc[0]) if 'dataset' in df.columns and len(df)
+                else f"study {i + 1}")
+        if not {'disease_samples', 'control_samples'} <= set(df.columns):
+            raise ValueError(
+                f"Stouffer weights each study by its donors, but the result "
+                f"table of {name} does not give them (no 'disease_samples' and "
+                f"'control_samples' columns). Run its DE again in KOSMIC.")
+        n_d = np.nanmedian(df['disease_samples'].to_numpy(float))
+        n_c = np.nanmedian(df['control_samples'].to_numpy(float))
+        if not (np.isfinite(n_d) and np.isfinite(n_c) and n_d > 0 and n_c > 0):
+            raise ValueError(
+                f"Stouffer weights each study by its donors, but the result "
+                f"table of {name} gives no disease or no control donors.")
+        weights.append(float(np.sqrt(effective_n(n_d, n_c))))
+    return np.array(weights, dtype=float)
+
+
+def weighted_z(z_signed, p_valid, weights):
+    """Σ wᵢzᵢ / √(Σ wᵢ²) per gene over the studies in 'p_valid'; 0 where
+    no study tested the gene. 'weights' is one weight per study (column)."""
+    w = np.where(p_valid, np.asarray(weights, dtype=float)[None, :], 0.0)
+    norm = np.sqrt((w ** 2).sum(axis=1))
+    with np.errstate(divide='ignore', invalid='ignore'):
+        return np.where(norm > 0, (w * z_signed).sum(axis=1) / norm, 0.0)
+
+
 def stouffer_fast(datasets, min_studies=MIN_STUDIES, progress_callback=None):
-    """Stouffer's Z meta-analysis (vectorised).
+    """Stouffer's Z meta-analysis, weighted by √N_eff (vectorised).
 
     Parameters
     ----------
     datasets : list of DataFrames
-        Each with columns: names, logfoldchanges, se, pvals (or pvals_adj).
+        Each with columns: names, logfoldchanges, se, pvals (or pvals_adj),
+        disease_samples and control_samples (the donors its DE compared).
     min_studies : int
         Admission criterion on the raw per-gene study count.
     progress_callback : callable, optional
@@ -38,13 +93,14 @@ def stouffer_fast(datasets, min_studies=MIN_STUDIES, progress_callback=None):
         for the volcano and CI display.
         'z_stat' is the actual Stouffer pooled Z (the real test
         statistic); 'pvals_pooled' is the two-sided normal tail of
-        '|Z|'.
+        '|Z|'. 'attrs["study_weights"]' holds each study's weight.
     """
     from scipy.stats import norm
 
     if progress_callback:
         progress_callback(0, 1)
 
+    weights = study_weights(datasets)
     (gene_names, effects_matrix, var_matrix, valid_mask,
      pathway_map, study_info, _dataset_names, pval_matrix) = \
         _build_effect_matrices(datasets)
@@ -61,12 +117,7 @@ def stouffer_fast(datasets, min_studies=MIN_STUDIES, progress_callback=None):
                      np.where(effects_matrix < 0, -1.0, 0.0))
     z_signed = np.where(p_valid, z_mag * signs, 0.0)
 
-    pooled_z = np.where(
-        k_arr > 0,
-        z_signed.sum(axis=1)
-        / np.sqrt(np.maximum(k_arr, 1).astype(float)),
-        0.0,
-    )
+    pooled_z = weighted_z(z_signed, p_valid, weights)
 
     pvals = np.where(k_arr > 0,
                      2.0 * norm.sf(np.abs(pooled_z)), 1.0)
@@ -90,6 +141,7 @@ def stouffer_fast(datasets, min_studies=MIN_STUDIES, progress_callback=None):
         # because Stouffer doesn't have a per-gene SE.
         z_by_gene = dict(zip(gene_names, pooled_z))
         result['z_stat'] = result['names'].map(z_by_gene).astype(float)
+    result.attrs['study_weights'] = dict(zip(_dataset_names, weights.tolist()))
 
     if progress_callback:
         progress_callback(1, 1)

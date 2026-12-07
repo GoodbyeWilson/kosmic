@@ -1,7 +1,12 @@
-# Consensus Meta-Analysis Page.
+# Gene Meta-Analysis Page.
 #
 # Runs the user-selected pooling methods with optional CC-permutation
 # calibration and reports genes significant in all chosen methods.
+#
+# One screen, as the DE pages: the plots and tables on the left; the
+# settings on the right as label-and-value rows under group headings
+# (Studies, Pooling methods, Genes pooled, Calibration), with Run at the
+# panel's foot.
 
 from __future__ import annotations
 
@@ -20,10 +25,14 @@ import numpy as np
 import pyqtgraph as pg
 
 from kosmic.gui.shared.theme import get_color, style_pg_plot
+from kosmic.gui.de_analysis.panel import group_title, section
+from kosmic.gui.shared import tokens as T
 from kosmic.gui.shared.widgets import (
     SidebarTabbedPage,
-    SecondaryLabel, SectionHeader, PrimaryButton,
-    StageAccordion, StageSummaryCard,
+    SecondaryLabel, PrimaryButton,
+)
+from kosmic.gui.shared.widgets.step_bar import (
+    STAGE_PAGE_MARGINS, settings_panel, stage_screen,
 )
 
 from kosmic.paths import meta_output_dir
@@ -61,7 +70,8 @@ _METHOD_TIPS = {
                "'best %' below 100 only the gene's best-ranked share of studies "
                "is summed, for effects present in a subset of cohorts.",
     'stouffer': "Stouffer's Z: combines each study's p-value, signed by its "
-                "direction.",
+                "direction, each study weighted by the square root of its "
+                "effective number of donors, so larger studies count for more.",
     'vote_count': "Vote counting: the number of studies calling the gene "
                   "significant in the same direction (a rule, no p-value).",
 }
@@ -140,12 +150,11 @@ class GeneMAPage(SidebarTabbedPage):
         self._highlight_scatter = None
         self._forest_xlim = None
         self._method_cache = {}
-        # LOO worker reuses these so the user doesn't have to re-pick methods.
+        # The last run's settings and studies, for its record and the
+        # downstream steps.
         self._last_consensus_params = None
         self._last_consensus_de_dfs = None
         self._last_consensus_labels = None
-        self._loo_result = None
-        self._loo_worker = None
         self._last_selected_gene = None
         self.progress_bar = None
         self._setup_ui()
@@ -161,7 +170,10 @@ class GeneMAPage(SidebarTabbedPage):
             Folder under meta_analysis/ for this selection's results and
             methods record (ADR-007).
         """
-        if (list(labels or []) != list(self._labels)
+        # Which studies, not their order: a run reloads them from disk in
+        # discovery order, and coming back to the page must not read
+        # that as another selection and clear the results.
+        if (sorted(map(str, labels or [])) != sorted(map(str, self._labels))
                 or project_folder != self._project_folder):
             # Another selection: results pooled from the previous one (and
             # the per-method cache of them) no longer describe it, and
@@ -176,9 +188,6 @@ class GeneMAPage(SidebarTabbedPage):
         self._project_folder = project_folder
         self._sync_min_studies()
         self._refresh_ma_cards()
-        n = len(self._datasets)
-        self._info_label.setText(
-            f"{n} studies loaded" if n > 0 else "No studies loaded yet.")
 
         # Warm the pseudobulk path cache so first CC-perm run doesn't pay for the scan.
         if self._datasets:
@@ -197,29 +206,28 @@ class GeneMAPage(SidebarTabbedPage):
 
     # --- UI setup ---
     def _setup_ui(self):
-        lay = self.sidebar_layout
+        # No side panel of the page's own: the settings go in an outlined
+        # panel to the right of the results, as on the DE pages.
+        self.splitter.widget(0).hide()
+        self.content_layout.setContentsMargins(*STAGE_PAGE_MARGINS)
+        self.content_layout.removeWidget(self.tabs)
+        self._panel = QWidget()
+        panel_lay = QVBoxLayout(self._panel)
+        panel_lay.setContentsMargins(T.SPACE_SM, 0, T.SPACE_SM, 0)
+        panel_lay.setSpacing(0)
 
-        # Same pattern as the DE page: a summary card per concern that
-        # expands in place. Six SettingsGroups stacked in one scroll made
-        # it impossible to see at a glance what a run would do.
-        lay.addWidget(SectionHeader("ANALYSIS SETUP"))
-        self._accordion = StageAccordion(lay)
+        # --- Studies: the ones chosen on Load Data ---
+        self._studies_list_label = QLabel("None loaded: choose them on Load Data.")
+        self._studies_list_label.setWordWrap(True)
+        self._studies_list_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse)
+        panel_lay.addWidget(section(None, [("Studies", self._studies_list_label)]))
 
-        # Built here, mounted into the cards at the end of this method.
-        self._card_pages = {}
-        for key in ('method', 'settings'):
-            page = QWidget()
-            page_lay = QVBoxLayout(page)
-            page_lay.setContentsMargins(0, 4, 0, 0)
-            page_lay.setSpacing(4)
-            self._card_pages[key] = (page, page_lay)
-
-        self._info_label = SecondaryLabel("No studies loaded yet.")
-
-        # --- Methods: one checkbox per method; several ticked = consensus ---
+        # --- Pooling methods: one checkbox each; several ticked = consensus ---
         method_grid = QGridLayout()
         method_grid.setContentsMargins(0, 0, 0, 0)
-        method_grid.setColumnStretch(0, 0)
+        method_grid.setHorizontalSpacing(T.SPACE_MD)
+        method_grid.setVerticalSpacing(T.SPACE_SM)
         method_grid.setColumnStretch(1, 1)
         self._family_checks: dict = {}
         for i, (fam_key, key, label) in enumerate(_METHOD_CHOICES):
@@ -245,23 +253,105 @@ class GeneMAPage(SidebarTabbedPage):
         sumrank_cb = self._family_checks['rank']
         self._sumrank_top_spin.setEnabled(sumrank_cb.isChecked())
         sumrank_cb.toggled.connect(self._sumrank_top_spin.setEnabled)
+        # Vote counting's own setting, beside it while it is ticked.
+        self._min_votes_label = QLabel("")      # kept for _show_vote_threshold
+        self._min_votes_spin = QSpinBox()
+        self._min_votes_spin.setRange(1, 20)
+        self._min_votes_spin.setValue(20)      # lowered to the studies loaded
+        self._min_votes_spin.setPrefix("needs ")
+        self._min_votes_spin.setToolTip(
+            "Vote counting: a gene passes when at least this many studies "
+            "call it significant (study FDR < 0.05) in the same direction, "
+            "and none in the opposite direction.")
+        method_grid.addWidget(self._min_votes_spin, 3, 1)
         for cb in self._family_checks.values():
             cb.toggled.connect(self._on_family_selection_changed)
             cb.toggled.connect(self._sync_run_button_text)
         self._sumrank_top_spin.valueChanged.connect(self._on_family_selection_changed)
         self._sumrank_top_spin.valueChanged.connect(self._sync_run_button_text)
-        self._card_pages['method'][1].addLayout(method_grid)
+        self._methods_note = SecondaryLabel("")
+        self._methods_note.setWordWrap(True)
+        methods_box = QWidget()
+        methods_lay = QVBoxLayout(methods_box)
+        methods_lay.setContentsMargins(0, 0, 0, T.SPACE_LG)
+        methods_lay.setSpacing(T.SPACE_SM)
+        methods_lay.addWidget(group_title("Pooling methods"))
+        methods_lay.addLayout(method_grid)
+        methods_lay.addWidget(self._methods_note)
+        panel_lay.addWidget(methods_box)
+        vote_cb = self._family_checks.get('vote')
+        self._show_vote_threshold(bool(vote_cb and vote_cb.isChecked()))
+        if vote_cb is not None:
+            vote_cb.toggled.connect(self._show_vote_threshold)
 
-        sg = QVBoxLayout()
-        sg.setContentsMargins(0, 0, 0, 0)
-        sg.setSpacing(6)
+        # --- Genes pooled ---
+        self._min_studies_spin = QSpinBox()
+        self._min_studies_spin.setRange(2, 20)
+        self._min_studies_spin.setValue(3)
+        self._min_studies_spin.setFixedWidth(96)
+        self._min_studies_spin.setToolTip(
+            "How many studies must report a gene for it to be pooled."
+            + "\n\n" +
+            "A gene needs a finite effect size AND standard error from"
+            " this many studies; below that it is dropped entirely."
+            + "\n\n" +
+            "Capped at the number of studies loaded, because a threshold"
+            " above that would silently discard every gene.")
+        self._min_studies_spin.valueChanged.connect(self._refresh_ma_cards)
 
-        # --- Calibration, DE method, Min studies ---
-        grid = QGridLayout()
-        grid.setColumnStretch(0, 0)
-        grid.setColumnStretch(1, 1)
-        r = 0
-        grid.addWidget(QLabel("Calibration:"), r, 0)
+        from kosmic import META_IF_DEFAULT_PCT, META_IF_ON_BY_DEFAULT
+        # The threshold belongs to the checkbox, so it sits beside it and
+        # greys out with it.
+        self._if_check = QCheckBox("Independent filter")
+        self._if_check.setToolTip(
+            "Before pooling, drop genes whose detection rate averaged "
+            "across studies falls below the threshold, then recompute "
+            "BH FDR on what is left.\n\n"
+            "Off by default. It shrinks the pooled gene universe, so "
+            "the meta arm stops testing the same genes as a pooled "
+            "~study + condition run -- on the DCM EC data, 8,691 "
+            "genes against 11,949.")
+        self._if_check.setChecked(bool(META_IF_ON_BY_DEFAULT))
+        self._if_pct_spin = QSpinBox()
+        self._if_pct_spin.setRange(0, 50)
+        self._if_pct_spin.setSuffix(" %")
+        self._if_pct_spin.setToolTip(self._if_check.toolTip())
+        self._if_pct_spin.setValue(int(round(float(META_IF_DEFAULT_PCT) * 100)))
+        self._if_pct_spin.setFixedWidth(80)
+        self._if_pct_spin.setEnabled(self._if_check.isChecked())
+        self._if_check.toggled.connect(self._if_pct_spin.setEnabled)
+        if_row = QWidget()
+        if_lay = QHBoxLayout(if_row)
+        if_lay.setContentsMargins(0, 0, 0, 0)
+        if_lay.setSpacing(T.SPACE_SM)
+        if_lay.addWidget(self._if_check)
+        if_lay.addWidget(self._if_pct_spin)
+        if_lay.addStretch()
+
+        # Gene-set rules (kosmic.meta_analysis.gene_set). Off by default: a
+        # run that sets none pools what it always pooled.
+        self._symbols_check = QCheckBox("Current gene symbols only")
+        self._symbols_check.setToolTip(
+            "Pool only genes named by a current approved symbol (HGNC for "
+            "human, MGI for mouse). Names that are not current symbols -- "
+            "withdrawn or renamed symbols, Ensembl IDs, clone names -- are "
+            "left out. The number removed is logged and saved with the run.")
+        self._merge_check = QCheckBox("Leave out genes merged unevenly")
+        self._merge_check.setToolTip(
+            "Gene-name harmonisation sums two features into one symbol where "
+            "HGNC has merged the loci, but only in studies whose annotation "
+            "carried both. Such a gene is a sum of two features in one study "
+            "and a single feature in another. This leaves those genes out, "
+            "using the same check the Combine step offers when building an "
+            "atlas. Studies with no harmonisation record cannot be checked; "
+            "the log names them.")
+        from kosmic.gui.de_analysis.panel import with_unit
+        panel_lay.addWidget(section(
+            "Genes pooled", [("Min studies", with_unit(self._min_studies_spin, ""))],
+            [SecondaryLabel("A gene is pooled when this many studies tested it."),
+             if_row, self._symbols_check, self._merge_check]))
+
+        # --- Calibration ---
         self._cal_combo = QComboBox()
         self._cal_combo.addItems([
             "Analytical",
@@ -280,21 +370,15 @@ class GeneMAPage(SidebarTabbedPage):
             "Exact: PyDESeq2 itself on every shuffle. About 30-40 s per study per "
             "permutation on one core, so hours for 200 permutations.\n"
             "For both, a stopped run continues where it stopped.")
-        grid.addWidget(self._cal_combo, r, 1)
-        r += 1
-
         # Permutation settings (consensus_cc_permutation's gene_universe and
         # refilter). Off by default; shown only for a permutation.
-        self._cc_universe_check = QCheckBox("Null from the pooled gene set only")
+        self._cc_universe_check = QCheckBox("Null from the pooled genes only")
         self._cc_universe_check.setToolTip(
             "Each shuffle still fits every study on all its genes, but only "
-            "the genes this run pools (after the gene-set settings below) "
+            "the genes this run pools (after the gene-set settings above) "
             "enter the null distribution and are calibrated. Off: every gene "
             "pooled from enough studies enters the null.")
-        grid.addWidget(self._cc_universe_check, r, 1)
-        r += 1
-        self._cc_refilter_check = QCheckBox(
-            "Don't re-apply the CPM filter on shuffles")
+        self._cc_refilter_check = QCheckBox("Keep the CPM filter off on shuffles")
         self._cc_refilter_check.setToolTip(
             "Fast and exact engines. The saved pseudobulk holds only the genes "
             "the study's DE tested, so its library sizes are smaller than in "
@@ -302,115 +386,22 @@ class GeneMAPage(SidebarTabbedPage):
             "some genes the real fit tested. Ticked, the CPM rule is off on "
             "shuffles; the summed-count rule still applies (a shuffle cannot "
             "change it).")
-        grid.addWidget(self._cc_refilter_check, r, 1)
-        r += 1
         self._cal_combo.currentIndexChanged.connect(self._show_cc_settings)
+        self._de_input_value = QLabel("DESeq2")
+        panel_lay.addWidget(section(
+            "Calibration", [("P-values", self._cal_combo),
+                            ("DE input", self._de_input_value)],
+            [self._cc_universe_check, self._cc_refilter_check]))
         self._show_cc_settings()
+        panel_lay.addStretch()
 
-        grid.addWidget(QLabel("Min studies:"), r, 0)
-        self._min_studies_spin = QSpinBox()
-        self._min_studies_spin.setRange(2, 20)
-        self._min_studies_spin.setValue(3)
-        self._min_studies_spin.setToolTip(
-            "How many studies must report a gene for it to be pooled."
-            + "\n\n" +
-            "A gene needs a finite effect size AND standard error from"
-            " this many studies; below that it is dropped entirely."
-            + "\n\n" +
-            "Capped at the number of studies loaded, because a threshold"
-            " above that would silently discard every gene.")
-        grid.addWidget(self._min_studies_spin, r, 1)
-        r += 1
-        # The Settings card summarises both; it showed the default 3
-        # after Min studies was changed.
-        self._min_studies_spin.valueChanged.connect(self._refresh_ma_cards)
-
-        self._min_votes_label = QLabel("Vote threshold:")
-        grid.addWidget(self._min_votes_label, r, 0)
-        self._min_votes_spin = QSpinBox()
-        self._min_votes_spin.setRange(1, 20)
-        self._min_votes_spin.setValue(20)      # lowered to the studies loaded
-        self._min_votes_spin.setToolTip(
-            "Vote counting: a gene passes when at least this many studies "
-            "call it significant (study FDR < 0.05) in the same direction, "
-            "and none in the opposite direction.")
-        grid.addWidget(self._min_votes_spin, r, 1)
-        # Shown only while vote counting is ticked.
-        vote_cb = self._family_checks.get('vote')
-        self._show_vote_threshold(bool(vote_cb and vote_cb.isChecked()))
-        if vote_cb is not None:
-            vote_cb.toggled.connect(self._show_vote_threshold)
-
-        sg.addLayout(grid)
-
-        # --- Independent filter (Bourgon-style cross-study pct filter) ---
-        from kosmic import META_IF_DEFAULT_PCT, META_IF_ON_BY_DEFAULT
-        # The threshold belongs to the checkbox, so it is indented
-        # under it and greys out with it. On separate rows with its
-        # own label it read as a second, independent setting.
-        self._if_check = QCheckBox("Independent filter")
-        self._if_check.setToolTip(
-            "Before pooling, drop genes whose detection rate averaged "
-            "across studies falls below the threshold, then recompute "
-            "BH FDR on what is left.\n\n"
-            "Off by default. It shrinks the pooled gene universe, so "
-            "the meta arm stops testing the same genes as a pooled "
-            "~study + condition run -- on the DCM EC data, 8,691 "
-            "genes against 11,949.")
-        self._if_check.setChecked(bool(META_IF_ON_BY_DEFAULT))
-
-        self._if_pct_spin = QSpinBox()
-        self._if_pct_spin.setRange(0, 50)
-        self._if_pct_spin.setSuffix(" %")
-        self._if_pct_spin.setToolTip(self._if_check.toolTip())
-        self._if_pct_spin.setValue(int(round(float(META_IF_DEFAULT_PCT) * 100)))
-        self._if_pct_spin.setMinimumWidth(64)
-        self._if_pct_spin.setMaximumWidth(96)
-        # The threshold only means anything when the filter is on.
-        self._if_pct_spin.setEnabled(self._if_check.isChecked())
-        self._if_check.toggled.connect(self._if_pct_spin.setEnabled)
-
-        # One row, because it is one setting. On separate rows with
-        # its own label the threshold read as a second control.
-        if_row = QHBoxLayout()
-        if_row.setContentsMargins(0, 0, 0, 0)
-        if_row.setSpacing(6)
-        if_row.addWidget(self._if_check, 1)
-        if_row.addWidget(self._if_pct_spin)
-        sg.addLayout(if_row)
-
-        # --- Gene-set rules (kosmic.meta_analysis.gene_set) ---
-        # Off by default: a run that sets none pools what it always pooled.
-        self._symbols_check = QCheckBox("Current gene symbols only")
-        self._symbols_check.setToolTip(
-            "Pool only genes named by a current approved symbol (HGNC for "
-            "human, MGI for mouse). Names that are not current symbols -- "
-            "withdrawn or renamed symbols, Ensembl IDs, clone names -- are "
-            "left out. The number removed is logged and saved with the run.")
-        sg.addWidget(self._symbols_check)
-        self._merge_check = QCheckBox(
-            "Leave out genes merged inconsistently across studies")
-        self._merge_check.setToolTip(
-            "Gene-name harmonisation sums two features into one symbol where "
-            "HGNC has merged the loci, but only in studies whose annotation "
-            "carried both. Such a gene is a sum of two features in one study "
-            "and a single feature in another. This leaves those genes out, "
-            "using the same check the Combine step offers when building an "
-            "atlas. Studies with no harmonisation record cannot be checked; "
-            "the log names them.")
-        sg.addWidget(self._merge_check)
-
-        self._card_pages['settings'][1].addLayout(sg)
-
-        # --- Run ---
+        # --- Run, at the panel's foot ---
         self._run_btn = PrimaryButton("Run Meta-Analysis")
-        self._run_btn.setMinimumHeight(32)
         self._run_btn.clicked.connect(self._run_consensus)
-
+        # The last message, kept for the tests but not shown: progress is in
+        # the progress bar and the Output log, so nothing appears or changes
+        # under Run while it runs.
         self._status_label = SecondaryLabel("")
-        self._status_label.setWordWrap(True)
-        lay.addWidget(self._status_label)
-
 
         # --- Post-Consensus Analyses ---
         # Buttons for analyses that run after a consensus; results render in their own tabs.
@@ -472,41 +463,6 @@ class GeneMAPage(SidebarTabbedPage):
         self._gene_info_label.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse)
 
-        # --- the cards, in the order a run is set up ---
-        self._dataset_card = StageSummaryCard("Studies", icon="dataset")
-        self._dataset_card.set_read_only(True)
-        self._dataset_card.set_summary(["No studies loaded yet", ""])
-        # The card has room for one line of names; Details lists them all.
-        studies_page = QWidget()
-        studies_lay = QVBoxLayout(studies_page)
-        studies_lay.setContentsMargins(0, 4, 0, 0)
-        self._studies_list_label = SecondaryLabel("")
-        self._studies_list_label.setWordWrap(True)
-        self._studies_list_label.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse)
-        studies_lay.addWidget(self._studies_list_label)
-        studies_lay.addStretch()
-        self._dataset_card.set_settings_widget(studies_page)
-        lay.addWidget(self._dataset_card)
-        self._accordion.add_card('studies', self._dataset_card)
-
-        for key, title, icon in (
-                ('method', "Pooling method", "bar-chart-2"),
-                ('settings', "Settings", "filter-funnel")):
-            page, page_lay = self._card_pages[key]
-            page_lay.addStretch()
-            card = StageSummaryCard(title, icon=icon)
-            card.set_settings_widget(page)
-            lay.addWidget(card)
-            self._accordion.add_card(key, card)
-            setattr(self, f"_{key}_card", card)
-
-        lay.addStretch()
-        self._accordion.finalize()
-
-        # The action stays out of the accordion -- collapsing a card must
-        # never hide Run.
-        lay.addWidget(self._run_btn)
         self._sync_run_button_text()
 
         # === Right panel (tabs provided by SidebarTabbedPage) ===
@@ -537,7 +493,8 @@ class GeneMAPage(SidebarTabbedPage):
 
 
         from kosmic.gui.shared.plots import InteractiveVolcano
-        self._volcano_plot = InteractiveVolcano()
+        self._volcano_plot = InteractiveVolcano(
+            unavailable_message="Run the meta-analysis to see the volcano.")
         self._volcano_plot.setMinimumHeight(100)
         self._volcano_plot.getAxis('left').setWidth(_AXIS_W)
         self._volcano_plot.gene_selected.connect(
@@ -623,6 +580,10 @@ class GeneMAPage(SidebarTabbedPage):
 
         self._tabs.currentChanged.connect(self._place_search_strip)
 
+        panel = settings_panel(self._panel, width=340)
+        panel.actions.add(self._run_btn, primary=True)
+        self.content_layout.addWidget(stage_screen(self._tabs, panel), 1)
+
         # Make headline labels selectable so users can copy numbers into papers.
         _SELECTABLE_LABELS = ('_status_label',)
         flags = (Qt.TextInteractionFlag.TextSelectableByMouse
@@ -685,8 +646,6 @@ class GeneMAPage(SidebarTabbedPage):
         self._set_gene_legend("")
 
         self._venn_tab.clear()
-
-        self._loo_result = None
 
         self._gene_search.blockSignals(True)
         self._gene_search.clear()
@@ -780,37 +739,22 @@ class GeneMAPage(SidebarTabbedPage):
         return "Consensus" if consensus else "Meta-analysis"
 
     def _refresh_ma_cards(self, _=None):
-        """Two lines per card saying what a run would actually do."""
-        if not hasattr(self, '_method_card'):
+        """The panel's lines: the studies, what several methods mean, and
+        'of N' on Min studies."""
+        if not hasattr(self, '_methods_note'):
             return
-
         n = len(getattr(self, '_datasets', []) or [])
         if n:
-            names = [str(d.get('name', '?')) for d in self._datasets]
-            first = f"{n} studies pooled"
-            short = _short_study_names(names)
-            second = ", ".join(short[:4]) + (f" and {n - 4} more" if n > 4 else "")
-            self._studies_list_label.setText("\n".join(names))
+            names = _short_study_names([str(d.get('name', '?')) for d in self._datasets])
+            self._studies_list_label.setText(f"{n}: " + ", ".join(names))
         else:
-            self._studies_list_label.setText("")
-            first, second = "No studies loaded yet", "Choose them on Load Data"
-        self._dataset_card.set_summary([first, second])
-
+            self._studies_list_label.setText("None loaded: choose them on Load Data.")
+        self._min_studies_spin.setSuffix(f" of {n}" if n else "")
         keys = self._get_method_keys() if hasattr(self, '_family_checks') else []
-        labels = dict(_METHODS)
-        names = [labels.get(k, 'SumRank' if k.startswith('sumrank') else k) for k in keys]
-        self._method_card.set_summary([
-            "Consensus of several methods" if len(keys) > 1 else "Single method",
-            ", ".join(names) if names else "no method selected",
-        ])
-
-        de_method = "DESeq2"
-        min_studies = (self._min_studies_spin.value()
-                       if hasattr(self, '_min_studies_spin') else "?")
-        self._settings_card.set_summary([
-            f"DE input: {de_method}",
-            f"a gene needs {min_studies} of {n or '?'} studies",
-        ])
+        self._methods_note.setText(
+            "Several ticked: a gene counts when all of them call it significant."
+            if len(keys) > 1 else ("" if keys else "Tick at least one method."))
+        self._methods_note.setVisible(len(keys) != 1)
 
     # --- Run ---
     def _get_method_keys(self):
@@ -910,15 +854,18 @@ class GeneMAPage(SidebarTabbedPage):
                 self.log_message.emit(
                     f"  failed to load {acc}: {exc}")
 
-        self._datasets = new_datasets
-        self._labels = new_labels
+        # In the order they were chosen, not the order found on disk.
+        order = {str(name): i for i, name in enumerate(self._labels)}
+        pairs = sorted(zip(new_labels, new_datasets),
+                       key=lambda p: order.get(str(p[0]), len(order)))
+        self._datasets = [d for _n, d in pairs]
+        self._labels = [n for n, _d in pairs]
         self._sync_min_studies()
         # Different DE method may live in a different analysis folder.
         clear_pb_path_cache()
         return (len(new_datasets), len(de_entries), missing)
 
     def _show_vote_threshold(self, shown: bool) -> None:
-        self._min_votes_label.setVisible(shown)
         self._min_votes_spin.setVisible(shown)
 
     def _vote_params(self, method_keys) -> dict:
@@ -1078,7 +1025,8 @@ class GeneMAPage(SidebarTabbedPage):
             **self._vote_params(method_keys),
         }
 
-        # LOO worker re-uses these so the user doesn't have to re-pick methods.
+        # The run's settings and studies, for its record and the
+        # downstream steps.
         self._last_consensus_params = params
         self._last_consensus_de_dfs = de_dfs
         self._last_consensus_labels = labels
@@ -2280,17 +2228,9 @@ class GeneMAPage(SidebarTabbedPage):
         """Output folder of the last pooling run (ADR-007), or None."""
         return self._run_output_selection
 
-    def cache_loo_result(self, result):
-        """Store a LOO result produced by the Validation step."""
-        self._loo_result = result
-
     def get_run_context(self):
-        """Everything the Validation step needs from the last pooling run.
-
-        Handed over as a dict rather than letting another page reach
-        into this one's attributes: LOO has to refit on the *same*
-        studies and settings for the held-out test to mean anything.
-        """
+        """What the downstream steps need from the last pooling run, as a
+        dict rather than letting another page reach into this one."""
         return {
             'meta_df':     self._meta_df,
             # The saved run the table is ('consensus_reml_analytical'), so
