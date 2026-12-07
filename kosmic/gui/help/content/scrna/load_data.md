@@ -64,8 +64,10 @@ the working dataset has been processed.
   Imports made from the Overview do this automatically; this
   button is for files that were dropped into `raw_data/` by hand.
   Several files merged into one dataset, or files lying loose in
-  `raw_data/`, are saved under the study's name (`GSE229373.h5ad`); a
-  file converted on its own keeps its sample name. The methods start
+  `raw_data/`, are saved under the study's name (`GSE229373.h5ad`), and
+  so is a single file that holds several samples (a counts table of
+  three plates); a file of one sample converted on its own keeps its
+  sample name. The methods start
   with the import: the files that were read and the cells and genes
   they gave.
 - **A 10x matrix with every barcode.** Some deposits contain every

@@ -484,10 +484,12 @@ class BatchConvertWorker(BaseWorker):
                 path, progress_emit=self.progress.emit)
             adata.uns.setdefault('kosmic_import', {}).setdefault(
                 'source_file', Path(path).name)
-            if 'sample' in adata.obs.columns:
-                sample_name = adata.obs['sample'].iloc[0]
+            # A file of one sample is named after it; a file holding
+            # several (GSE148405: three plates) after the file.
+            if 'sample' in adata.obs.columns and adata.obs['sample'].nunique() == 1:
+                sample_name = str(adata.obs['sample'].iloc[0])
             else:
-                sample_name = Path(path).stem
+                sample_name = Path(path).name.split('.')[0]
             all_adatas.append((sample_name, adata))
 
         self.progress_pct.emit(95)

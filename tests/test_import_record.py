@@ -95,3 +95,34 @@ def test_nested_import_records_stay_json(app):
     assert got == {'a': {'n': 3, 'ok': True}, 'files': ['x', 'y'], 'p': 0.5,
                    'path': 'raw_data'}
     assert type(got['a']['n']) is int
+
+
+def test_a_file_of_several_plates_is_named_after_the_study(app, tmp_path):
+    """GSE148405: one counts table, cells 'P209_A1' ... on three plates.
+    It was saved as 'P209.h5ad', after the plate of its first cell."""
+    import pandas as pd
+    from kosmic.gui.intake.workers import BatchConvertWorker, _convert_tsv
+    from kosmic.gui.scrna.tabs.download_tab import study_file_stem
+
+    study = tmp_path / 'GSE148405'
+    raw = study / 'raw_data'
+    raw.mkdir(parents=True)
+    cells = [f'{p}_{w}' for p in ('P209', 'P210', 'P211') for w in ('A1', 'A2', 'B1')]
+    table = pd.DataFrame(3, index=[f'Gene{i}' for i in range(N_GENES)], columns=cells)
+    table.index.name = 'GeneID'
+    table.to_csv(raw / 'GSE148405_counts.csv.gz')
+
+    [(name, adata)], _ = BatchConvertWorker([raw / 'GSE148405_counts.csv.gz'],
+                                            _convert_tsv, label='TSV')._run()
+    assert sorted(adata.obs['sample'].unique()) == ['P209', 'P210', 'P211']
+    assert name == 'GSE148405_counts'
+    assert study_file_stem(name, study, adata) == 'GSE148405'
+
+
+def test_a_file_of_one_sample_keeps_its_name(app, tmp_path):
+    import anndata as ad
+    import pandas as pd
+    from kosmic.gui.scrna.tabs.download_tab import study_file_stem
+    a = ad.AnnData(X=np.zeros((2, 1), dtype=np.float32))
+    a.obs['sample'] = pd.Categorical(['GSM1_WT1'] * 2)
+    assert study_file_stem('GSM1_WT1', tmp_path / 'GSE1', a) == 'GSM1_WT1'

@@ -38,15 +38,19 @@ _LAYOUT_FOLDER_NAMES = {'raw_data', 'outs', 'filtered_feature_bc_matrix',
                         'raw_gene_bc_matrices'}
 
 
-def study_file_stem(name: str, study_dir) -> str:
+def study_file_stem(name: str, study_dir, adata=None) -> str:
     """File name (without '.h5ad') for a dataset converted from 'name'.
 
     A sample name keeps its name; a folder named only after the deposit
     layout ('raw_data', 'filtered_feature_bc_matrix') is replaced by the
-    study's name, so the study is not called 'raw_data'.
+    study's name, so the study is not called 'raw_data'. So is any name
+    when 'adata' holds several samples: the dataset is the study, not one
+    of its samples (GSE148405 was called 'P209', its first plate).
     """
     safe = str(name).replace("/", "_").replace("\\", "_")
-    if safe.lower() in _LAYOUT_FOLDER_NAMES and study_dir:
+    several = (adata is not None and 'sample' in adata.obs.columns
+               and adata.obs['sample'].nunique() > 1)
+    if study_dir and (several or safe.lower() in _LAYOUT_FOLDER_NAMES):
         return Path(study_dir).name
     return safe
 
@@ -1053,7 +1057,7 @@ class DownloadTab(SimplePage):
                         self._load_and_set_adata(str(last_path))
             else:
                 name, adata = adatas_list[0]
-                output_path = processed_dir / f"{study_file_stem(name, self.project_dir)}.h5ad"
+                output_path = processed_dir / f"{study_file_stem(name, self.project_dir, adata)}.h5ad"
                 save_h5ad(adata, output_path)
                 _record_import(output_path, adata)
                 self._log(f"Saved: {output_path.name} ({adata.n_obs:,} cells x {adata.n_vars:,} genes)")
