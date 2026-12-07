@@ -44,16 +44,14 @@ def _build_rank_matrices(datasets):
 
     for ds_i, df in enumerate(datasets):
         df = df.copy()
-        pval_col = 'pvals' if 'pvals' in df.columns else 'pvals_adj'
-        if pval_col not in df.columns:
-            dataset_names.append(f'Study_{ds_i + 1}')
-            continue
-
         ds_name = (df['dataset'].iloc[0] if 'dataset' in df.columns and len(df) > 0
                    else f'Study_{ds_i + 1}')
+        if 'pvals' not in df.columns:       # raw p only, never the adjusted (ADR-018)
+            raise ValueError(f"{ds_name}: the DE table has no raw p-value column "
+                             "('pvals'). Run the DE again.")
         dataset_names.append(ds_name)
 
-        pvals = df[pval_col].clip(1e-300, 1.0)
+        pvals = df['pvals'].clip(1e-300, 1.0)
         signs = np.sign(df['logfoldchanges'].fillna(0))
         signs[signs == 0] = 1
         signed_score = signs * (-np.log10(pvals))

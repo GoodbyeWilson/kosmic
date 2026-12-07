@@ -46,17 +46,10 @@ def test_results_on_different_counts_are_refused_naming_them():
 
 
 @pytest.mark.parametrize("rows", [
-    [{"name": "A", "counts": "original_counts"}, {"name": "X", "external": True}],
     [{"name": "A", "counts": "original_counts"}, {"name": "B", "counts": None}],
     [],
 ])
 def test_unknown_counts_go_to_unspecified_counts(rows):
-    assert selection_counts(rows) == UNSPECIFIED_COUNTS
-
-
-def test_an_external_table_does_not_count_as_mixed():
-    rows = [{"name": "A", "counts": "decontX_counts"},
-            {"name": "X", "external": True, "counts": "original_counts"}]
     assert selection_counts(rows) == UNSPECIFIED_COUNTS
 
 
@@ -145,14 +138,6 @@ def test_a_study_without_the_chosen_counts_is_named(app, two_counts_project):
     ws._log = logged.append
     ws._counts_combo.setCurrentIndex(ws._counts_combo.findData("decontX_counts"))
     assert any("No DE results on decontX counts in: Youness" in m for m in logged)
-
-
-def test_an_imported_table_moves_the_selection_to_unspecified_counts(app, two_counts_project):
-    ws = _scanned(two_counts_project)
-    _choose_cell_type(ws)
-    ws.datasets.append({"name": "Paper_table", "external": True,
-                        "df": ws.datasets[0]["df"]})
-    assert ws.output_selection == f"unspecified_counts/{CELL}"
 
 
 def test_the_gene_run_records_its_counts(app, two_counts_project):

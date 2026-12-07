@@ -41,15 +41,14 @@ def inconsistent_merge_genes(project_dir, accessions) -> tuple[set[str], list[st
 def study_folders(datasets: list[dict], project_dir) -> dict[str, Optional[str]]:
     """Dataset name -> the project's study folder its DE table came from.
 
-    None for a dataset from outside the project (an imported table), whose
-    harmonisation record KOSMIC cannot see.
+    None when the table is not inside the project folder.
     """
     root = Path(project_dir).resolve() if project_dir else None
     out = {}
     for entry in datasets:
         folder = None
         path = entry.get("path")
-        if root is not None and path and not entry.get("external"):
+        if root is not None and path:
             try:
                 folder = Path(path).resolve().relative_to(root).parts[0]
             except (ValueError, IndexError):

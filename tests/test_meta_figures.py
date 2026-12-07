@@ -23,7 +23,8 @@ EFFECTS = {'S1': 0.6, 'S2': 0.7, 'S3': 1.2, 'S4': 0.6}
 
 def _studies(item='PKD2'):
     return [(s, pd.DataFrame({'names': [item, 'OTHER'], 'logfoldchanges': [v, 0.0],
-                              'se': [0.15, 0.1], 'pvals_adj': [0.01, 0.9]}))
+                              'se': [0.15, 0.1], 'pvals': [0.001, 0.5],
+                              'pvals_adj': [0.01, 0.9]}))
             for s, v in EFFECTS.items()]
 
 

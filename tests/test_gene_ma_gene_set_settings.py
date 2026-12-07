@@ -92,10 +92,17 @@ def test_inconsistently_merged_genes_are_left_out_and_unchecked_studies_named(pa
     data = _datasets()
     for d in data:
         d["path"] = str(tmp_path / d["name"] / "statistics" / "de.csv")
-    data.append({**_datasets()[0], "name": "imported", "external": True})
+    # A study with no harmonisation record cannot be checked.
+    processed = tmp_path / "S3" / "processed_data"
+    processed.mkdir(parents=True)
+    ad.AnnData(X=csr_matrix(np.ones((2, 2), dtype=np.float32)),
+               var=pd.DataFrame(index=["TTN", "NPPA"]),
+               obs=pd.DataFrame(index=["c0", "c1"])).write_h5ad(processed / "S3.h5ad")
+    data.append({**_datasets()[0], "name": "S3",
+                 "path": str(tmp_path / "S3" / "statistics" / "de.csv")})
     page._if_check.setChecked(False)
     page._symbols_check.setChecked(False)
     page._merge_check.setChecked(True)
     out = page._apply_gene_set_rules(data)
     assert "NPPA" not in set(out[0]["df"]["names"])
-    assert page._last_gene_set_record["inconsistent_merge_unchecked"] == ["imported"]
+    assert page._last_gene_set_record["inconsistent_merge_unchecked"] == ["S3"]

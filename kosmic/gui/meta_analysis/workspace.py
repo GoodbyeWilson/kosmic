@@ -2,7 +2,6 @@
 
 from pathlib import Path
 from kosmic import DEFAULT_FDR, MIN_STUDIES
-from kosmic.gui.shared import dialogs
 from kosmic.gui.shared import tokens as T
 from kosmic.gui.shared.widgets import CaptionLabel, SecondaryButton
 from kosmic.gui.shared.widgets.dataset_overview import DatasetOverview
@@ -10,7 +9,7 @@ from kosmic.gui.shared.widgets.page_frame import PageActionBar, PageHeader
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QAbstractItemView, QHeaderView,
-    QLabel, QPushButton, QComboBox, QFileDialog,
+    QLabel, QComboBox,
     QFrame, QScrollArea, QStackedWidget, QTableWidget, QTableWidgetItem,
 )
 from PyQt6.QtCore import QSettings, Qt, pyqtSignal
@@ -20,9 +19,7 @@ from kosmic.gui.shared.theme import get_color
 
 from kosmic.paths import meta_output_dir
 from kosmic.meta_analysis.io import (
-    load_de_results,
     load_study_de,
-    require_se,
     discover_de_results,
     meta_selection_folder,
     meta_selection_path,
@@ -37,7 +34,7 @@ _CHOOSE = '__choose__'
 _WHOLE_STUDY = '__whole__'
 
 # The studies table on Load Data.
-_COL_STUDY, _COL_RESULTS, _COL_CHOSEN, _COL_INCLUDE, _COL_REMOVE = range(5)
+_COL_STUDY, _COL_RESULTS, _COL_CHOSEN, _COL_INCLUDE = range(4)
 
 
 class MetaAnalysisWorkspace(QWidget):
@@ -183,8 +180,8 @@ class MetaAnalysisWorkspace(QWidget):
     def _build_import_studies_page(self) -> QWidget:
         """Page 1, Load Data: the DE results that feed the meta-analysis.
 
-        ADR-001: studies with DE results are discovered from the project;
-        external CSVs are the escape hatch. The studies are listed at once,
+        ADR-001: studies with DE results are discovered from the project
+        (only KOSMIC's own DESeq2 results are pooled). The studies are listed at once,
         one row each; choosing a cell type includes its result from every
         study that has one."""
         self._all_gene_datasets = []
@@ -230,9 +227,6 @@ class MetaAnalysisWorkspace(QWidget):
             "Look for DE results again, e.g. after running DE on a study.")
         self._rescan_btn.clicked.connect(
             lambda: self._rescan_project(verbose=True))
-        self.add_btn = SecondaryButton("Import external result...")
-        self.add_btn.setToolTip("Add a DE results CSV from outside this project.")
-        self.add_btn.clicked.connect(self._add_datasets)
 
         # One counts source (ADR-015: original and DecontX counts are
         # separate analyses) and one cell type at a time: pooling
@@ -262,9 +256,9 @@ class MetaAnalysisWorkspace(QWidget):
         data_layout.addLayout(choose_row)
 
         # The studies, one row each, listed before anything is chosen.
-        table = self._study_table = QTableWidget(0, 5)
+        table = self._study_table = QTableWidget(0, 4)
         table.setHorizontalHeaderLabels(
-            ["Study", "DE results", "Chosen cell type", "Include", ""])
+            ["Study", "DE results", "Chosen cell type", "Include"])
         table.verticalHeader().setVisible(False)
         table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
@@ -275,8 +269,7 @@ class MetaAnalysisWorkspace(QWidget):
         head.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         for col in (_COL_STUDY, _COL_RESULTS, _COL_CHOSEN):
             head.setSectionResizeMode(col, QHeaderView.ResizeMode.Stretch)
-        for col in (_COL_INCLUDE, _COL_REMOVE):
-            head.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
+        head.setSectionResizeMode(_COL_INCLUDE, QHeaderView.ResizeMode.ResizeToContents)
         table.itemChanged.connect(self._on_include_changed)
         data_layout.addWidget(table)
 
@@ -287,7 +280,7 @@ class MetaAnalysisWorkspace(QWidget):
         data_layout.addWidget(self._select_summary)
         self._no_eligible_label = CaptionLabel(
             "No DE results found in this project yet. Run Differential "
-            "Expression on a study first, or import an external result.")
+            "Expression on a study first.")
         self._no_eligible_label.setWordWrap(True)
         data_layout.addWidget(self._no_eligible_label)
 
@@ -302,7 +295,6 @@ class MetaAnalysisWorkspace(QWidget):
 
         bar = PageActionBar()
         bar.add_secondary(self._rescan_btn)
-        bar.add_secondary(self.add_btn)
 
         def _confirm_and_continue():
             if self.datasets:
@@ -365,9 +357,6 @@ class MetaAnalysisWorkspace(QWidget):
                 self._log(f"  {acc}: no DESeq2 result, not listed "
                           f"(has {entries[0].get('de_method', '?')})")
 
-        # Rebuild the discovered pool; keep externally imported results
-        externals = [d for d in getattr(self, '_all_gene_datasets', [])
-                     if d.get('external')]
         self._all_gene_datasets = []
 
         for entry in selected:
@@ -390,7 +379,6 @@ class MetaAnalysisWorkspace(QWidget):
         cell_types = split_cell_types(by_folder)
         for d in self._all_gene_datasets:
             d['cell_type'] = cell_types.get(d['name'])
-        self._all_gene_datasets.extend(externals)
 
         # Drop exclusions for studies that no longer exist
         names = {d['name'] for d in self._all_gene_datasets}
@@ -515,47 +503,6 @@ class MetaAnalysisWorkspace(QWidget):
     # Dataset management
     # ------------------------------------------------------------------
 
-    def _add_datasets(self):
-        """Import an external DE results CSV (escape hatch; project
-        studies are discovered automatically)."""
-        files, _ = QFileDialog.getOpenFileNames(
-            self,
-            "Import External DE Results",
-            "",
-            "CSV Files (*.csv);;All Files (*)"
-        )
-
-        for filepath in files:
-            try:
-                df = load_de_results(filepath)
-                require_se(df, filepath)
-                name = Path(filepath).stem
-                existing = next(
-                    (d for d in self._all_gene_datasets if d['path'] == filepath),
-                    None)
-                if existing is not None:
-                    existing['df'] = df
-                    self._log(f"Reloaded: {name} ({len(df)} genes)")
-                else:
-                    self._all_gene_datasets.append(
-                        {'path': filepath, 'name': name, 'df': df,
-                         'external': True})
-                    self._log(f"Imported external result: {name} ({len(df)} genes)")
-            except Exception as e:
-                dialogs.warning(self, "Error", f"Failed to load {filepath}:\n{str(e)}")
-
-        self._render_study_table()
-        self._apply_study_selection()
-
-    def _remove_external(self, name: str):
-        """Remove an externally imported result from the pool."""
-        self._all_gene_datasets = [
-            d for d in self._all_gene_datasets
-            if not (d.get('external') and d['name'] == name)]
-        self._excluded_studies.discard(name)
-        self._render_study_table()
-        self._apply_study_selection()
-
     def _on_include_changed(self, item) -> None:
         """A tick in the Include column."""
         name = item.data(Qt.ItemDataRole.UserRole)
@@ -569,31 +516,25 @@ class MetaAnalysisWorkspace(QWidget):
         self._apply_study_selection()
 
     def _study_rows(self):
-        """(study, {group: result}) per study folder in name order, then the
-        imported results."""
+        """(study, {group: result}) per study folder in name order."""
         studies: dict[str, dict] = {}
-        externals = []
         for d in self._all_gene_datasets:
-            if d.get('external'):
-                externals.append(d)
-            else:
-                studies.setdefault(d.get('study') or d['name'], {})[self._group_of(d)] = d
-        return sorted(studies.items()), externals
+            studies.setdefault(d.get('study') or d['name'], {})[self._group_of(d)] = d
+        return sorted(studies.items())
 
     def _render_study_table(self):
         """One row per study: what DE results it has, its result for the
-        chosen cell type, and whether that is included; then one row per
-        imported result."""
+        chosen cell type, and whether that is included."""
         table = self._study_table
         group = self._cell_type_combo.currentData()
         chosen = group not in (None, _CHOOSE)
         table.setHorizontalHeaderLabels(
             ["Study", "DE results",
              self._group_label(group) if chosen else "Chosen cell type",
-             "Include", ""])
-        studies, externals = self._study_rows()
+             "Include"])
+        studies = self._study_rows()
         table.blockSignals(True)
-        table.setRowCount(len(studies) + len(externals))
+        table.setRowCount(len(studies))
         for r, (study, by_group) in enumerate(studies):
             n_types = sum(1 for g in by_group if g != _WHOLE_STUDY)
             has = (["Whole study"] if _WHOLE_STUDY in by_group else []) + (
@@ -607,9 +548,6 @@ class MetaAnalysisWorkspace(QWidget):
                 result = f"{len(entry['df']):,} genes"
             self._set_study_row(r, study, ", ".join(has), result, entry,
                                 warn=chosen and entry is None)
-        for i, d in enumerate(externals, start=len(studies)):
-            self._set_study_row(i, d['name'], "Imported file",
-                                f"{len(d['df']):,} genes", d, removable=True)
         table.blockSignals(False)
         rows = table.rowCount()
         table.setFixedHeight(table.horizontalHeader().sizeHint().height()
@@ -617,8 +555,7 @@ class MetaAnalysisWorkspace(QWidget):
         table.setVisible(rows > 0)
         self._no_eligible_label.setVisible(rows == 0)
 
-    def _set_study_row(self, r, name, results, result, entry, *,
-                       warn=False, removable=False):
+    def _set_study_row(self, r, name, results, result, entry, *, warn=False):
         table = self._study_table
         cells = (QTableWidgetItem(name), QTableWidgetItem(results),
                  QTableWidgetItem(result))
@@ -636,14 +573,6 @@ class MetaAnalysisWorkspace(QWidget):
                 else Qt.CheckState.Checked)
             include.setData(Qt.ItemDataRole.UserRole, entry['name'])
         table.setItem(r, _COL_INCLUDE, include)
-        table.removeCellWidget(r, _COL_REMOVE)
-        table.setItem(r, _COL_REMOVE, QTableWidgetItem(""))
-        if removable:
-            btn = QPushButton("Remove")
-            btn.setProperty("role", "row_action")
-            btn.setToolTip("Take this imported result out of the list.")
-            btn.clicked.connect(lambda _c=False, n=name: self._remove_external(n))
-            table.setCellWidget(r, _COL_REMOVE, btn)
 
     def included(self) -> list[str]:
         """The names ticked in the Include column, top to bottom."""
@@ -676,9 +605,8 @@ class MetaAnalysisWorkspace(QWidget):
         previous = combo.currentData()
         counts: dict[str, int] = {}
         for d in self._all_gene_datasets:
-            if not d.get('external'):
-                g = self._group_of(d)
-                counts[g] = counts.get(g, 0) + 1
+            g = self._group_of(d)
+            counts[g] = counts.get(g, 0) + 1
 
         combo.blockSignals(True)
         combo.clear()
@@ -698,13 +626,10 @@ class MetaAnalysisWorkspace(QWidget):
 
     def _select_group(self, group) -> None:
         """Include the chosen group's result from every study, and no
-        other project result; imported results keep their ticks."""
-        externals = {d['name'] for d in self._all_gene_datasets if d.get('external')}
+        other result."""
         self._excluded_studies = {
             d['name'] for d in self._all_gene_datasets
-            if not d.get('external') and (group in (None, _CHOOSE)
-                                          or self._group_of(d) != group)
-        } | (self._excluded_studies & externals)
+            if group in (None, _CHOOSE) or self._group_of(d) != group}
 
     def _on_cell_type_chosen(self, _index=None):
         """Include the chosen cell type from every study that has it."""
@@ -747,19 +672,6 @@ class MetaAnalysisWorkspace(QWidget):
         else:
             self._select_header.set_status('not_run', "None included")
 
-
-
-
-
-
-
-
-
-
-
-
-
-
     # ------------------------------------------------------------------
     # Page switching (driven by sidebar workflow steps)
     # ------------------------------------------------------------------
@@ -777,21 +689,17 @@ class MetaAnalysisWorkspace(QWidget):
         """Folder under meta_analysis/ for the current selection:
         '<counts>/<cell type>' (ADR-007, ADR-015).
 
-        The cell type is the selected project results'; external imports
-        have none and do not count. The counts are those the results were
-        made on, 'unspecified_counts' when an external import or a result
-        whose counts are not known is selected. Raises MixedCountsError for
-        results on different counts, which the Counts box prevents.
+        The cell type is the selected results'; the counts are those the
+        results were made on. Raises MixedCountsError for results on
+        different counts, which the Counts box prevents.
         """
-        cell = meta_selection_folder(
-            [d.get('cell_type') for d in self.datasets if not d.get('external')])
+        cell = meta_selection_folder([d.get('cell_type') for d in self.datasets])
         return meta_selection_path(selection_counts(self.datasets), cell)
 
     @property
     def selected_study_folders(self) -> list:
         """Study folders of the selected project results, for the Methods step."""
-        return sorted({d['study'] for d in self.datasets
-                       if not d.get('external') and d.get('study')})
+        return sorted({d['study'] for d in self.datasets if d.get('study')})
 
     def iter_completed_steps(self):
         """Yield '(step_index, done)' for every workflow step."""
