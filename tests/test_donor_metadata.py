@@ -8,6 +8,7 @@ sex- and age-like columns are the ones suggested by default.
 import anndata as ad
 import numpy as np
 import pandas as pd
+import pytest
 
 from kosmic.scrna.inspect.donor_metadata import (
     ROW_NAMES, apply_metadata, column_summary, match_column, match_level, match_report,
