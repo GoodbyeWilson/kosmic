@@ -10,7 +10,6 @@
 # '_MetaEnrichmentContext' supplies those from the pooled table.
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Optional
 
 from PyQt6.QtCore import QObject, pyqtSignal
@@ -258,8 +257,8 @@ class MetaEnrichmentPage(EnrichmentPage):
         and one of Stouffer's are kept apart and each is read with its own
         run (kosmic.meta_analysis.saved). A run with more than one method to
         rank by adds the one chosen: '<run>_gsea_<method>_<library>.csv'.
-        Without a known run, the name of earlier versions, one file per
-        library.
+        Without a known run, nothing is saved: the file must say which run
+        it ranked.
 
         The DE page's location is a study folder; the project root is not
         one, and a single file name let each library's run replace the
@@ -268,15 +267,13 @@ class MetaEnrichmentPage(EnrichmentPage):
         if not self._project_folder:
             return None
         from kosmic.paths import meta_output_dir
-        from kosmic.de.fgsea import GSEA_LIBRARY_RESULTS_FILE
-        folder = meta_output_dir(self._project_folder, self._selection)
         run_stem = getattr(self, '_run_stem', None)
-        if run_stem:
-            ranked = (f"{self.rank_method()}_" if len(self._rank_tables) > 1
-                      else "")
-            return folder / f"{run_stem}_gsea_{ranked}{self._gsea_library_id}.csv"
-        stem = Path(GSEA_LIBRARY_RESULTS_FILE).stem
-        return folder / f"{stem}_{self._gsea_library_id}.csv"
+        if not run_stem:
+            return None
+        folder = meta_output_dir(self._project_folder, self._selection)
+        ranked = (f"{self.rank_method()}_" if len(self._rank_tables) > 1
+                  else "")
+        return folder / f"{run_stem}_gsea_{ranked}{self._gsea_library_id}.csv"
 
     def _record_enrichment(self, method):
         """One entry per method and library in the selection's record:

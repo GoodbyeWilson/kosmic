@@ -270,13 +270,6 @@ def test_methods_render_the_selections_record(project):
     assert "fib" in doc and "endo" not in doc
 
 
-def test_methods_fall_back_to_the_top_level_record(project):
-    """Projects from before ADR-007 keep their record at the top level."""
-    record_meta_stage(project, "meta_gene", {"marker": "old"})
-    doc = build_combined_methods(project, ["STUDY_A"], selection="Fibroblast")
-    assert "old" in doc
-
-
 def test_mixed_selection_is_warned_about():
     from kosmic.meta_analysis.io import mixed_selection_warning
     assert "mixed" in mixed_selection_warning("mixed")

@@ -36,7 +36,7 @@ from kosmic.paths import MASTER_ACCESSION, de_stats_dir
 # Filesystem discovery: find DE CSVs written by the scRNA pipeline
 
 _DE_RESULTS_PATTERN = re.compile(
-    r"^(.+?)_DE_(welch_raw|welch_cpm|welch_cpm_eb|welch_ttest|welch_ttest_eb|deseq2)\.csv$"
+    r"^(.+?)_DE_(deseq2)\.csv$"
 )
 
 
@@ -237,29 +237,20 @@ def load_de_results(filepath: str,
     return df
 
 
-def load_study_de(filepath, de_method: Optional[str] = None) -> pd.DataFrame:
-    """One study's gene DE table as a meta-analysis pools it.
-
-    Loads it with :func:`load_de_results`, checks its standard errors
-    (:func:`require_se`) and, for the empirical-Bayes Welch methods, uses
-    the moderated SE where it is valid. The Meta-Analysis workspace and
-    Figure Export's saved runs (:mod:`kosmic.meta_analysis.saved`) both
-    load study tables through this, so a forest plot shows the same
-    numbers either way.
+def load_study_de(filepath) -> pd.DataFrame:
+    """One study's gene DE table as a meta-analysis pools it: loaded with
+    :func:`load_de_results`, its standard errors checked
+    (:func:`require_se`). The Meta-Analysis workspace and Figure Export's
+    saved runs (:mod:`kosmic.meta_analysis.saved`) both load study tables
+    through this, so a forest plot shows the same numbers either way.
 
     Parameters
     ----------
     filepath : path
-        The study's ``{accession}_DE_{method}.csv``.
-    de_method : str, optional
-        The method token of the file ('deseq2', 'welch_cpm_eb', ...).
+        The study's ``{accession}_DE_deseq2.csv``.
     """
     df = load_de_results(str(filepath))
     require_se(df, str(filepath))
-    if de_method in ('welch_ttest_eb', 'welch_cpm_eb') and 'se_moderated' in df.columns:
-        valid_mod = df['se_moderated'].notna() & (df['se_moderated'] > 0)
-        if valid_mod.any():
-            df.loc[valid_mod, 'se'] = df.loc[valid_mod, 'se_moderated']
     return df
 
 
@@ -536,8 +527,7 @@ def split_selection(selection: Optional[str]) -> tuple:
     """(counts folder or None, selection) of a folder under meta_analysis/.
 
     'decontX_counts/Endothelial_Cell' gives ('decontX_counts',
-    'Endothelial_Cell'); a folder of the layout before ADR-015
-    ('Endothelial_Cell') gives (None, 'Endothelial_Cell').
+    'Endothelial_Cell'); no selection gives (None, '').
     """
     text = str(selection or '').replace('\\', '/').strip('/')
     if '/' in text:
@@ -547,8 +537,7 @@ def split_selection(selection: Optional[str]) -> tuple:
 
 
 def selection_label(selection: Optional[str]) -> str:
-    """'Endothelial Cell, decontX counts' for a selection folder; the cell
-    type alone for a folder of the layout before ADR-015."""
+    """'Endothelial Cell, decontX counts' for a selection folder."""
     counts, rest = split_selection(selection)
     text = rest.replace('_', ' ')
     return f"{text}, {counts_text(counts)}" if counts else text
@@ -587,7 +576,8 @@ def mixed_selection_warning(selection: Optional[str]) -> Optional[str]:
 def meta_provenance_dir(project_folder, selection: Optional[str] = None) -> Path:
     """Directory holding the meta-analysis provenance record of a selection.
 
-    Without 'selection', the top-level folder earlier versions used.
+    'selection' is '<counts>/<cell type>' (meta_selection_path); a run
+    made without one records in meta_analysis/ itself.
     """
     from kosmic.paths import meta_output_dir
     return meta_output_dir(project_folder, selection)
@@ -709,8 +699,7 @@ def build_combined_methods(project_folder, study_names=None, *,
     the meta-analysis pooling step. '' when no provenance exists anywhere.
 
     'study_names' are study folder names. The meta-analysis record is the
-    one of 'selection' (ADR-007), falling back to the top-level record
-    that earlier versions wrote when the selection has none yet.
+    one of 'selection' (ADR-007), or of a run made without one.
 
     Reports the final configuration of each stage and summarises values
     too long to read. 'full=True' gives the unabridged audit trail.
@@ -719,11 +708,10 @@ def build_combined_methods(project_folder, study_names=None, *,
 
     studies = gather_study_provenance(project_folder, study_names,
                                       only_named=bool(study_names))
-    meta_rec = None
-    if selection:
-        meta_rec = provenance.load(meta_provenance_dir(project_folder, selection))
-    if meta_rec is None:
-        meta_rec = provenance.load(meta_provenance_dir(project_folder))
+    # The selection's own record; a run made without a selection records
+    # in meta_analysis/ itself. A selection without a record has none: it
+    # does not borrow another run's.
+    meta_rec = provenance.load(meta_provenance_dir(project_folder, selection))
     doc = provenance.render_combined(studies, meta_rec, full=full)
     if not doc:
         return ''

@@ -69,10 +69,7 @@ def test_slug_survives_the_discovery_regex():
 
 
 def test_method_label():
-    assert B.method_label('ttest', True) == 'welch_cpm_eb'
-    assert B.method_label('ttest', False) == 'welch_cpm'
     assert B.method_label('deseq2') == 'deseq2'
-    assert B.method_label('unknown') == 'unknown'
 
 
 # --- planning ------------------------------------------------------------

@@ -45,7 +45,7 @@ class GeneDERun:
     ``name`` is the file's accession part ('Chaffin_Endothelial_Cell');
     ``cell_type`` the cell type it was run on, or None for a whole-study
     run (or one whose cell type cannot be told from its name); ``method``
-    the method token ('deseq2', 'welch_cpm_eb', ...); ``counts`` the
+    the method token ('deseq2'); ``counts`` the
     counts folder ('original_counts', 'decontX_counts'; ADR-015), or None
     when neither its folder nor its record says.
     """

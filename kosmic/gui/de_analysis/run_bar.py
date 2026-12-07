@@ -47,8 +47,7 @@ def entry_text(run) -> str:
     return f"{run_name(run)}  ({run.n_significant:,} significant{donors})"
 
 
-_METHOD_TEXT = {'deseq2': 'DESeq2', 'welch_cpm': 'Welch t-test (CPM)',
-                'welch_cpm_eb': 'Welch t-test (CPM, moderated)'}
+_METHOD_TEXT = {'deseq2': 'DESeq2'}
 
 
 def detail_text(run, *, method: str, counts: Optional[str],

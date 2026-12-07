@@ -232,8 +232,8 @@ def test_the_meta_step_saves_gsea_under_the_run_it_ranked(app, tmp_path):
     assert p._gsea_results_path() == folder / 'consensus_reml_analytical_gsea_MSigDB_Hallmark_2026.2_Hs.csv'
     p.set_meta_results(DE.assign(z_stat=DE['statistic']), run_stem='consensus_stouffer_analytical')
     assert p._gsea_results_path().name == 'consensus_stouffer_analytical_gsea_MSigDB_Hallmark_2026.2_Hs.csv'
-    p.set_meta_results(DE.assign(z_stat=DE['statistic']))       # run not known: the old name
-    assert p._gsea_results_path().name == 'gsea_library_results_MSigDB_Hallmark_2026.2_Hs.csv'
+    p.set_meta_results(DE.assign(z_stat=DE['statistic']))       # run not known: not saved
+    assert p._gsea_results_path() is None
 
 
 def test_the_run_context_names_the_saved_run(app):
@@ -258,14 +258,14 @@ def test_figure_export_reads_each_runs_own_gsea(tmp_path):
         pd.DataFrame({'names': [f'SET_{k.upper()}'], 'nes': [1.0], 'pvals_adj': [0.01]}).to_csv(
             folder / f'consensus_{k}_analytical_gsea_MSigDB_Hallmark_2026.2_Hs.csv', index=False)
         time.sleep(0.02)
-    # An older-style file, newer than both: it must not be taken for either run.
+    # An earlier version's file, newer than both: it is not read.
     pd.DataFrame({'names': ['SET_OLD'], 'nes': [1.0], 'pvals_adj': [0.01]}).to_csv(
         folder / 'gsea_library_results_MSigDB_Hallmark_2026.2_Hs.csv', index=False)
     for k in ('reml', 'stouffer'):
         fi = figure_inputs(MetaRun(tmp_path, 'decontX_counts/Cardiomyocyte', runs[k]))
         assert list(fi['gsea_library_results']['names']) == [f'SET_{k.upper()}']
-    # A run with no GSEA of its own falls back to the older-style file.
+    # A run with no GSEA of its own has none: it does not borrow another's.
     other = folder / 'consensus_sumrank_analytical.csv'
     other.write_text('names\nA\n')
     fi = figure_inputs(MetaRun(tmp_path, 'decontX_counts/Cardiomyocyte', other))
-    assert list(fi['gsea_library_results']['names']) == ['SET_OLD']
+    assert fi['gsea_library_results'] is None

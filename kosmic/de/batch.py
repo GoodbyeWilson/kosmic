@@ -46,21 +46,10 @@ from kosmic.paths import (
 MIN_SAMPLES_PER_ARM = 2
 
 
-# Method label used in the DE CSV filename. The meta-analysis discovery
-# regex only recognises this fixed vocabulary, so it lives in one place
-# rather than being spelled out at each call site.
-_METHOD_LABELS = {
-    ('ttest_raw', False): 'welch_raw',
-    ('ttest', False): 'welch_cpm',
-    ('ttest', True): 'welch_cpm_eb',
-    ('deseq2', False): 'deseq2',
-    ('deseq2', True): 'deseq2',
-}
-
-
-def method_label(de_method: str, moderate: bool = False) -> str:
-    """Filename token for a DE method: ('ttest', True) -> 'welch_cpm_eb'."""
-    return _METHOD_LABELS.get((de_method, bool(moderate)), de_method)
+def method_label(de_method: str) -> str:
+    """Filename token for a DE method: its own name ('deseq2'), the one the
+    meta-analysis discovery pattern (meta_analysis.io) recognises."""
+    return de_method
 
 
 def slugify_cell_type(name: str) -> str:

@@ -46,9 +46,9 @@ lists every folder that holds runs.
 The analyses made on one gene DE run (enrichment, GSEA, pathway DE) are
 kept in the same way under ``pathway_scoring/`` (ADR-016);
 :func:`de_downstream_dir` builds the folder, and files written directly
-in ``pathway_scoring/`` by earlier versions stay readable. Meta-analysis outputs follow
-the same rule (``kosmic.meta_analysis.io.meta_selection_path``);
-``meta_analysis/<selection>/`` folders of earlier versions stay readable.
+in ``pathway_scoring/`` are not read. Meta-analysis outputs follow
+the same rule (``kosmic.meta_analysis.io.meta_selection_path``):
+``meta_analysis/<counts>/<selection>/``.
 
 The DE workspace operates on a single study at a time -- its
 'project_dir' is one of the '{accession}' folders (a "study_dir").
@@ -61,8 +61,7 @@ Filename conventions
 --------------------
 
 DE-result CSVs follow ``{accession}_DE_{method}.csv`` where ``method``
-is ``deseq2`` (files from earlier versions may name ``welch_cpm``,
-``welch_cpm_eb``, ``welch_raw``, ``welch_ttest`` or ``welch_ttest_eb``).  The regex that
+is ``deseq2``.  The regex that
 parses this lives in :mod:`kosmic.meta_analysis.io`; helpers here
 produce paths that match it.
 """
@@ -242,9 +241,8 @@ def meta_output_dir(project_dir: PathLike, selection: Optional[str] = None) -> P
     the counts the study results were made on (ADR-015) and the cell type,
     ``all_cells`` or ``mixed`` (ADR-007), so each cell type's results and
     methods record are kept apart, and so are the results on original and
-    corrected counts. A folder of the layout before ADR-015 is the cell
-    type alone. Without ``selection``, the top-level folder earlier
-    versions wrote to.
+    corrected counts. Without ``selection``, the ``meta_analysis/`` folder
+    itself, which holds the selections.
     """
     base = Path(project_dir) / "meta_analysis"
     return base / selection if selection else base

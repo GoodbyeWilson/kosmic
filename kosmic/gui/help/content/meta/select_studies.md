@@ -88,8 +88,7 @@ cell-type folder name.
 The folder holds the result tables, their settings files, and the
 record the Methods step renders for that selection; the settings file
 and the record name the counts. The line under the page title shows the
-folder for the current selection. Results saved by earlier versions in
-`meta_analysis/<cell type>/` stay readable by the Figures workspace.
+folder for the current selection.
 
 ## DE method filter
 
