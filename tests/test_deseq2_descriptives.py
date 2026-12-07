@@ -1,5 +1,5 @@
-"""The DESeq2 table's descriptive columns (group means, variances, Cohen's d)
-are on normalised counts. On raw pseudobulk counts they scaled with each
+"""The DESeq2 table's descriptive columns (group means and variances) are on
+normalised counts. On raw pseudobulk counts they scaled with each
 sample's depth: Youness's TPM3 showed a disease variance of 1.3 million
 where the normalised values were tightly grouped."""
 from __future__ import annotations
@@ -27,6 +27,8 @@ def test_depth_differences_do_not_inflate_the_spread():
     raw_cv = raw.std(ddof=1) / raw.mean()
     cv = np.sqrt(res['disease_var']) / res['disease_mean']
     assert cv.median() < 0.05 < raw_cv.median()
-    assert res['cohens_d'].abs().median() < 1
+    # No Cohen's d or pooled-SD standard error: nothing used them, and they
+    # are not DESeq2 results.
+    assert not {'cohens_d', 'se_diff'} & set(res.columns)
     # The means are on the normalised scale, between the two depths.
     assert (res['disease_mean'] / (base * 5)).between(1, 10).all()

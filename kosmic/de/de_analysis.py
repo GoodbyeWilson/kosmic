@@ -648,8 +648,8 @@ def run_pseudobulk_de(pseudobulk_matrix, sample_df, gene_names,
     pandas.DataFrame
         Columns: names, logfoldchanges (difference of the arm means),
         pvals, pvals_adj, disease_mean, control_mean, disease_var,
-        control_var, disease_samples, control_samples, cohens_d, se,
-        ci_lower, ci_upper, se_diff, statistic. 'se' is the Welch standard
+        control_var, disease_samples, control_samples, se, ci_lower,
+        ci_upper, statistic. 'se' is the Welch standard
         error of the difference, sqrt(var_d / n_d + var_c / n_c); it is
         blank (NaN), with its p-value, where it is 0 or undefined (no
         variation in either arm), rather than replaced by a made-up value.
@@ -696,11 +696,6 @@ def run_pseudobulk_de(pseudobulk_matrix, sample_df, gene_names,
         else:
             se = statistic = pvalue = ci_lower = ci_upper = np.nan
 
-        pooled_std = np.sqrt(((nd - 1) * disease_var + (nc - 1) * control_var)
-                             / (nd + nc - 2))
-        cohens_d = difference / pooled_std if pooled_std > 0 else np.nan
-        se_diff = pooled_std * np.sqrt(1 / nd + 1 / nc) if pooled_std > 0 else np.nan
-
         results.append({
             'names': name,
             'logfoldchanges': difference,
@@ -711,11 +706,9 @@ def run_pseudobulk_de(pseudobulk_matrix, sample_df, gene_names,
             'control_var': control_var,
             'disease_samples': nd,
             'control_samples': nc,
-            'cohens_d': cohens_d,
             'se': se,
             'ci_lower': ci_lower,
             'ci_upper': ci_upper,
-            'se_diff': se_diff,
             'statistic': statistic,
         })
 
@@ -1894,7 +1887,7 @@ def _run_deseq2(pseudobulk_matrix, sample_df, gene_names,
     disease_mask = metadata_df['condition'] == 'disease'
     control_mask = metadata_df['condition'] == 'control'
 
-    # The descriptive columns (group means, variances, Cohen's d) are on
+    # The descriptive columns (group means and variances) are on
     # DESeq2's normalised counts (counts / size factor). Raw pseudobulk
     # counts scale with each sample's cell number and depth, which made a
     # gene's spread between donors look many times larger than it is.
@@ -1912,8 +1905,6 @@ def _run_deseq2(pseudobulk_matrix, sample_df, gene_names,
         c_var = np.var(c_vals, ddof=1) if len(c_vals) > 1 else 0.0
 
         nd, nc = len(d_vals), len(c_vals)
-        pooled_std = np.sqrt(((nd - 1) * d_var + (nc - 1) * c_var) / max(nd + nc - 2, 1))
-        cohens_d = (d_mean - c_mean) / pooled_std if pooled_std > 0 else 0.0
 
         # Unshrunk: meta-analysis pooling. Shrunk: single-study visualisation.
         lfc_raw = unshrunk_lfc[gene] if np.isfinite(unshrunk_lfc[gene]) else 0.0
@@ -1933,7 +1924,6 @@ def _run_deseq2(pseudobulk_matrix, sample_df, gene_names,
         else:
             filter_status = 'cooks_outlier'
         stat = row['stat'] if np.isfinite(row['stat']) else 0.0
-        se_diff = pooled_std * np.sqrt(1 / max(nd, 1) + 1 / max(nc, 1)) if pooled_std > 0 else 0.0
 
         de_list.append({
             'names': gene,
@@ -1946,11 +1936,9 @@ def _run_deseq2(pseudobulk_matrix, sample_df, gene_names,
             'control_var': c_var,
             'disease_samples': nd,
             'control_samples': nc,
-            'cohens_d': cohens_d,
             'se': se_raw,
             'ci_lower': lfc_raw - 1.96 * se_raw,
             'ci_upper': lfc_raw + 1.96 * se_raw,
-            'se_diff': se_diff,
             'statistic': stat,
             'logfoldchanges_shrunk': lfc_shrunk,
             'se_shrunk': se_shrunk,
