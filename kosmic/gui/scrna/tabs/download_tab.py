@@ -1085,7 +1085,7 @@ class DownloadTab(SimplePage):
             self._show_status("No study selected")
             self._overview.show_message(
                 "No study selected",
-                "Open a project and choose a study on the Overview.")
+                "Open a project and choose a study on the Project overview.")
             self._set_loading(False)
             self._update_forward_nav()
             return
@@ -1095,14 +1095,14 @@ class DownloadTab(SimplePage):
         if detected is None:
             accession = Path(self.project_dir).name
             self.data_status_changed.emit(
-                "No data registered — add data from the Overview."
+                "No data registered — add data from the Project overview."
             )
             self._show_status("No data registered")
-            # Message, not a form: intake starts on the Overview.
+            # Message, not a form: intake starts on the Project overview.
             self._overview.show_message(
                 f"{accession}: no data yet",
                 "No data is registered for this study yet. Use "
-                "'Add Data...' on the Overview to import a local "
+                "'Add Data...' on the Project overview to import a local "
                 "file, download from GEO, or assemble from parts.")
             self._set_loading(False)
             self._update_forward_nav()

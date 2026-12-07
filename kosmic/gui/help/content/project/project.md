@@ -6,24 +6,26 @@ copy it and you have copied the project.
 
 ## Open, create, switch
 
-The project menu is the button with the open project's name and a down
-arrow, at the top left of the window, after the KOSMIC logo. It has:
+The project menu is **Current project**, the control with the open
+project's name and a down arrow at the top left of the window, after
+Home. It reads *No project selected* when none is open. It has:
 
 - **Open project…** — pick an existing project folder.
 - **New project…** — opens the New project wizard (below).
 - **Recent** — one click reopens one of the last five projects you
   used (folders that no longer exist are left out). The same list is on
-  the welcome page when nothing is open.
+  Home.
 
-The Overview's **…** menu, next to **Add study**, also has
+The Project overview's **…** menu, next to **Add study**, also has
 **New project…** and **Open another project…**.
 
-**Home** (click the KOSMIC logo, or *All projects…* in the project menu)
-has the same: **New project…**, **Open project…**, and your recent
+**Home** (the first tab in the top bar, the KOSMIC logo, or *All
+projects…* in the project menu) has the same: **New project…**, **Open project…**, and your recent
 projects with the folders they are in.
 
-KOSMIC reopens the last project automatically when it starts. Use the
-project menu or Home to switch projects.
+KOSMIC opens on Home and reopens the last project with it, marked
+*Open now* in the recent projects. Use the project menu or Home to switch
+projects.
 
 ## The New project wizard
 
@@ -41,10 +43,10 @@ through setting a project up, one page at a time:
    one at a time, and each study shows its state (*Waiting*,
    *Converting*, *Has data*). You can leave any study for later.
 4. **Review** — what was made. *Finish* opens the project; conversions
-   still running carry on, and the Overview's Status column shows
+   still running carry on, and the Project overview's Status column shows
    them arriving.
 
-Studies and data can also be added later, from the Overview (*Add
+Studies and data can also be added later, from the Project overview (*Add
 study*, and a study's *Add data*).
 
 ## What is safe to touch

@@ -754,7 +754,7 @@ def get_stylesheet() -> str:
         border: 1px solid {c['border']};
         border-radius: {T.RADIUS_LG}px;
     }}
-    QPushButton[role="recent_project"] {{
+    QPushButton[role="recent_project"], QPushButton[role="list_row"] {{
         min-height: 54px;
         padding: 0px;
         background-color: transparent;
@@ -1081,27 +1081,6 @@ def get_stylesheet() -> str:
         color: {c['fg_primary']};
         padding: 4px 6px;
         selection-background-color: {c['bg_hover']};
-    }}
-
-    QFrame[role="walkthrough_card"] {{
-        background-color: {c['bg_secondary']};
-        border: 1px solid {c['border']};
-        border-radius: {T.RADIUS_MD}px;
-    }}
-    QToolButton[role="walkthrough_header"] {{
-        background-color: transparent;
-        border: none;
-        text-align: left;
-        padding: 4px 12px;
-        color: {c['fg_primary']};
-        font-weight: 600;
-    }}
-    QToolButton[role="walkthrough_header"]:hover {{
-        background-color: {c['bg_hover']};
-    }}
-    QToolButton[role="walkthrough_header"]:checked {{
-        background-color: {c['bg_tertiary']};
-        border-bottom: 1px solid {c['border']};
     }}
 
     QLabel[role="active_badge"] {{

@@ -20,6 +20,10 @@ jobs:
     # The name is the check the 'protect main' ruleset requires.
     name: windows-latest / py3.12
     runs-on: windows-latest
+    # A normal run takes about 7 minutes. Without a limit, a test worker that
+    # crashes (a hard Qt abort) leaves the job waiting until GitHub's 6-hour
+    # default cancels it, blocking the pull request all that time.
+    timeout-minutes: 30
 
     steps:
       - uses: actions/checkout@v4
@@ -37,6 +41,15 @@ jobs:
       - name: Lint
         run: ruff check kosmic/ main.py tests/
 
+      # The top bar tests in a process of their own, without output capture,
+      # so Qt's own message is printed if it aborts: in the shared run one
+      # of them aborted Qt on this machine (never locally), and the reason
+      # was lost with pytest's captured output.
+      - name: Test (top bar, own process)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: pytest tests/test_top_bar.py -v -s -p no:xdist
+
       # Four worker processes, each running whole test files (loadfile),
       # so no file shares a process with more of the suite than before.
       # The two Meta-page GUI files still run in a process of their own:
@@ -46,5 +59,5 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          pytest tests/ -q -n 4 --dist loadfile --ignore=tests/test_ma_gene_search.py --ignore=tests/test_meta_workflow_steps.py
+          pytest tests/ -q -n 4 --dist loadfile --ignore=tests/test_top_bar.py --ignore=tests/test_ma_gene_search.py --ignore=tests/test_meta_workflow_steps.py
           pytest tests/test_ma_gene_search.py tests/test_meta_workflow_steps.py -q

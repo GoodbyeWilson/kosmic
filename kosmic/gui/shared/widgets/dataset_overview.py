@@ -11,7 +11,7 @@
 #     ov.set_name("Chaffin"); ov.stats['cells'].set_value("346,908")
 #     ov.checks.set_value('counts', "DecontX-corrected", ok=True)
 #     ov.show_content()
-#     ov.show_message("No data yet", "Add data on the Overview.", [button])
+#     ov.show_message("No data yet", "Add data on the Project overview.", [button])
 #
 # One of three states fills the same place at the top of the page -- loading,
 # the dataset, or a message -- so switching between them moves nothing else.

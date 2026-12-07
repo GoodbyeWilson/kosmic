@@ -70,16 +70,19 @@ win.settings.setValue('kosmic/recent_projects', [str(project)])
 win._refresh_home_recents()
 home = win._home_workspace
 home._recent_rows[0].click()
-# A recent project opens on its Overview.
+# A recent project opens on its Project overview.
 assert win.current_project_dir == project
 assert win._stack.currentIndex() == main.PAGE_PROJECT
-assert win._top_bar._tabs['project'].label == 'Overview'
+assert win._top_bar._tabs['project'].label == 'Project overview'
 # "All projects..." in the project menu goes back to Home, the open
 # project marked there.
 win._fill_project_menu()
 next(a for a in win._top_bar.project_menu.actions() if a.text() == 'All projects...').trigger()
 assert win._stack.currentIndex() == main.PAGE_HOME
 assert not home._recent_rows[0].current_label.isHidden()
+# Home is highlighted, and going there left the project open.
+assert win._top_bar._tabs['home'].is_active()
+assert win.current_project_dir == project
 sys.stdout.write('WINDOW_OK\\n')
 sys.stdout.flush()
 os._exit(0)
@@ -94,3 +97,23 @@ def test_home_opens_projects_and_the_menu_returns_to_it(tmp_path):
         [sys.executable, '-c', _WINDOW.format(root=root, tmp=str(tmp_path))],
         capture_output=True, text=True, timeout=180)
     assert 'WINDOW_OK' in out.stdout, out.stderr[-3000:]
+
+
+def test_home_welcomes_and_gets_started(home):
+    """Home is an application page: a welcome, the projects, and getting
+    started (the routes, each with its icon and one line, and the help)."""
+    from PyQt6.QtWidgets import QLabel
+    texts = {lbl.text() for lbl in home.findChildren(QLabel)}
+    assert {"Welcome to KOSMIC", "Recent projects", "Getting started",
+            "Analyse one study"} <= texts
+    assert not any("folder" in t and "subfolder" in t for t in texts)
+    asked = []
+    home.help_clicked.connect(lambda: asked.append("help"))
+    home._help_link.click()
+    assert asked == ["help"]
+    # The routes are to read: no arrow, nothing to click, nothing unfolds.
+    from PyQt6.QtCore import Qt
+    assert len(home._route_rows) == 4
+    for row in home._route_rows:
+        assert row._arrow.isHidden()
+        assert row.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)

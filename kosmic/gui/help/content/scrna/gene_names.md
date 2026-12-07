@@ -13,7 +13,7 @@ in one, `TAFA5` in the other; `C10orf54` and `VSIR`; `MLLT4` and
 `AFDN`. Meta-analysis matches genes across studies *by name*, so a gene
 that has not been renamed to the current symbol drops out of the
 pooled result.
-The shared-gene count on the Overview's Shared atlas line shows how
+The shared-gene count on the Project overview's Shared atlas line shows how
 much this costs: a study on an older build can share barely two thirds
 of its genes with the others until it is harmonised.
 
