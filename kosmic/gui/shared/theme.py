@@ -404,7 +404,7 @@ def get_stylesheet() -> str:
 
     /* Links, chips and toggles are text-sized, not control-sized. */
     QPushButton[role="link_accent"], QPushButton[role="flat_text"],
-    QPushButton[role="row_action"], QPushButton[role="sidebar_link"],
+    QPushButton[role="sidebar_link"],
     QPushButton[role="filter_chip"], QPushButton[role="metric_toggle"],
     QPushButton[role="toggle"], QPushButton[role="dataset_card"],
     QPushButton#ghost_button, QPushButton#tab_button,
@@ -1098,21 +1098,6 @@ def get_stylesheet() -> str:
         font-weight: 600;
         padding: 2px 8px;
         border-radius: 8px;
-    }}
-
-    /* Flat in-table action buttons -- transparent so the row colour
-       shows through; only background changes on hover. */
-    QPushButton[role="row_action"] {{
-        background-color: transparent;
-        color: {c['accent_primary']};
-        border: none;
-        padding: 2px 10px;
-        font-size: 11px;
-        font-weight: 500;
-    }}
-    QPushButton[role="row_action"]:hover {{
-        background-color: {c['bg_hover']};
-        border-radius: {T.RADIUS_SM}px;
     }}
 
     /* Project, settings and help menus in the top bar. */

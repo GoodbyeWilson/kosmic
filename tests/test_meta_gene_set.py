@@ -119,11 +119,10 @@ def test_dataset_names_map_to_their_study_folders(tmp_path):
     datasets = [
         {"name": "S1_Endothelial_Cell",
          "path": str(tmp_path / "S1" / "statistics" / "de.csv")},
-        {"name": "imported", "path": str(tmp_path / "x.csv"), "external": True},
         {"name": "elsewhere", "path": str(tmp_path.parent / "other.csv")},
     ]
     assert study_folders(datasets, tmp_path) == {
-        "S1_Endothelial_Cell": "S1", "imported": None, "elsewhere": None}
+        "S1_Endothelial_Cell": "S1", "elsewhere": None}
 
 
 # --- the merged arm: one FDR list per cell type ------------------------------

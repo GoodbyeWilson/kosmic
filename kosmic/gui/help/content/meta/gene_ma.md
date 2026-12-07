@@ -155,8 +155,7 @@ the number of genes each setting removed, and the run's settings file
   is a sum of two features in one study and a single feature in another.
   This is the same check the Combine step offers when building an atlas,
   run on the studies of this meta-analysis. Studies with no harmonisation
-  record, and tables imported from outside the project, cannot be checked;
-  the log names them.
+  record cannot be checked; the log names them.
 
 The genes every pooling method tested are saved beside the results as
 `consensus_<methods>_<calibration>_genes.csv`. A per-cell-type DE run on

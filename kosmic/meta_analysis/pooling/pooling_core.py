@@ -70,19 +70,16 @@ def _build_effect_matrices(datasets):
 
         # Raw per-study p-values: Stouffer, SumRank and the permutation
         # null all assume p-values that are uniform under the null, which
-        # adjusted ones are not (ADR-018). 'pvals_adj' only stands in for a
-        # table that has no raw column.
-        pval_col = None
-        for col in ('pvals', 'pvals_adj'):
-            if col in df.columns:
-                pval_col = col
-                break
+        # adjusted ones are not (ADR-018). No adjusted p in their place.
+        if 'pvals' not in df.columns:
+            raise ValueError(f"{ds_name}: the DE table has no raw p-value column "
+                             "('pvals'). Run the DE again.")
 
         # Vectorized extraction per dataset
         names = df['names'].values
         logfcs = df['logfoldchanges'].values.astype(float)
         ses = df['se'].values.astype(float) if 'se' in df.columns else np.full(len(df), np.nan)
-        pvals = df[pval_col].values.astype(float) if pval_col else np.ones(len(df))
+        pvals = df['pvals'].values.astype(float)
 
         # Per-row dataset names
         if 'dataset' in df.columns:
@@ -104,9 +101,7 @@ def _build_effect_matrices(datasets):
         # does (cc_permutation). Only the raw column decides: an adjusted
         # p-value is also missing for genes DESeq2's independent filter set
         # aside, whose tests are valid.
-        valid = np.isfinite(logfcs) & np.isfinite(ses) & (ses > 0)
-        if pval_col == 'pvals':
-            valid &= np.isfinite(pvals)
+        valid = np.isfinite(logfcs) & np.isfinite(ses) & (ses > 0) & np.isfinite(pvals)
         valid_idx = np.where(valid)[0]
 
         # Bulk assign into matrices

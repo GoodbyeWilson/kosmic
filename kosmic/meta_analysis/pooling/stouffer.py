@@ -81,7 +81,7 @@ def stouffer_fast(datasets, min_studies=MIN_STUDIES, progress_callback=None):
     Parameters
     ----------
     datasets : list of DataFrames
-        Each with columns: names, logfoldchanges, se, pvals (or pvals_adj),
+        Each with columns: names, logfoldchanges, se, pvals,
         disease_samples and control_samples (the donors its DE compared).
     min_studies : int
         Admission criterion on the raw per-gene study count.

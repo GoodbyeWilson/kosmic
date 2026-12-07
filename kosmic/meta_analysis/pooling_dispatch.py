@@ -125,9 +125,12 @@ def merge_consensus_methods(method_keys: List[str],
     """Merge N pooling-method DataFrames into a consensus DataFrame.
 
     Per-method raw p-values are stored as 'pvals_<key>' and per-method
-    BH-FDRs as 'fdr_<key>'. The consensus FDR is the max of the
-    per-method FDRs, so a gene passes consensus iff every individual
-    method passes its FDR threshold.
+    BH-FDRs as 'fdr_<key>', each method's FDR over the genes that method
+    tested (BH over its own p-values). A gene a method did not test has
+    no p-value and no FDR there (blank, not 1). The consensus FDR is the
+    max of the per-method FDRs, so a gene passes consensus iff every
+    method tested it and passes its FDR threshold; it is blank when any
+    method did not test the gene.
 
     The base method's columns (logfoldchanges, ci_lower, ci_upper,
     heterogeneity_i2, n_studies, etc.) are preserved on the merged
@@ -185,30 +188,29 @@ def merge_consensus_methods(method_keys: List[str],
         rule_col = RULE_METHODS.get(key)
         if rule_col and rule_col in mdf.columns:
             # A rule has no p-value to adjust: passing is FDR 0, failing 1.
-            passes = mdf[rule_col].reindex(
-                consensus.index, fill_value=False).astype(bool).values
-            consensus[f'pvals_{key}'] = np.where(passes, 1e-300, 1.0)
-            consensus[f'fdr_{key}'] = np.where(passes, 0.0, 1.0)
+            # A gene the rule did not consider stays blank.
+            tested = consensus.index.isin(mdf.index)
+            passes = mdf[rule_col].reindex(consensus.index).fillna(False).astype(bool).values
+            consensus[f'pvals_{key}'] = np.where(tested, np.where(passes, 1e-300, 1.0), np.nan)
+            consensus[f'fdr_{key}'] = np.where(tested, np.where(passes, 0.0, 1.0), np.nan)
             for col in ('votes', 'vote_level', 'vote_fraction', 'vote_conflict',
                         'vote_pass', 'min_votes', 'n_tested'):
                 if col in mdf.columns and col not in consensus.columns:
                     consensus[col] = mdf[col].reindex(consensus.index).values
             continue
-        pvals = mdf['pvals_pooled'].reindex(
-            consensus.index, fill_value=1.0).values.astype(float)
-        # Clamp exact zeros to 1e-300 so FDR ordering survives underflow.
-        pvals = np.where(pvals == 0.0, 1e-300, pvals)
-        # Coerce infs/NaNs to 1.0 so they do not corrupt the BH step.
-        pvals = np.where(np.isfinite(pvals) & (pvals > 0), pvals, 1.0)
-        consensus[f'pvals_{key}'] = pvals
+        # BH over the genes this method tested (bh_fdr leaves a missing p
+        # blank and does not count it), then onto the consensus genes.
+        own_p = mdf['pvals_pooled'].astype(float)
+        own_fdr = pd.Series(bh_fdr(own_p.to_numpy()), index=own_p.index)
+        consensus[f'pvals_{key}'] = own_p.reindex(consensus.index).values
+        consensus[f'fdr_{key}'] = own_fdr.reindex(consensus.index).values
 
-        consensus[f'fdr_{key}'] = bh_fdr(pvals)
-
+    # Worst case across the methods; blank when any method has none.
     pval_cols = [f'pvals_{k}' for k in method_keys]
-    consensus['pvals_pooled'] = consensus[pval_cols].max(axis=1)
+    consensus['pvals_pooled'] = consensus[pval_cols].max(axis=1, skipna=False)
 
     fdr_cols = [f'fdr_{k}' for k in method_keys]
-    consensus['fdr'] = consensus[fdr_cols].max(axis=1)
+    consensus['fdr'] = consensus[fdr_cols].max(axis=1, skipna=False)
 
     consensus['pooling_method'] = 'consensus'
     return consensus.reset_index()

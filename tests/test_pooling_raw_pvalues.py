@@ -1,9 +1,10 @@
 """Methods that combine study-level p-values use the raw p-values (ADR-018).
 
 Adjusted p-values are not uniform under the null, so Stouffer and SumRank
-combine 'pvals'. 'pvals_adj' stands in only for a table that has no
-raw column. Each test gives a study table both columns, with adjusted values
-that differ plainly from the raw ones, and checks which one was used.
+combine 'pvals', and a table without that column is refused (never the
+adjusted p in its place). Each test gives a study table both columns, with
+adjusted values that differ plainly from the raw ones, and checks which one
+was used.
 """
 from __future__ import annotations
 
@@ -53,14 +54,6 @@ def test_both_columns_give_the_raw_result(fn):
 
 
 @pytest.mark.parametrize('fn', METHODS)
-def test_the_adjusted_column_is_not_what_was_pooled(fn):
-    both = _pooled(fn, _studies(True, True))
-    adj_only = _pooled(fn, _studies(False, True))
-    common = both.index.intersection(adj_only.index)
-    assert not np.allclose(both[common], adj_only[common])
-
-
-@pytest.mark.parametrize('fn', METHODS)
-def test_a_table_without_raw_p_values_falls_back_to_adjusted(fn):
-    out = _pooled(fn, _studies(False, True))
-    assert len(out) > 0 and np.isfinite(out).all()
+def test_a_table_without_raw_p_values_is_refused(fn):
+    with pytest.raises(ValueError, match="no raw p-value"):
+        _pooled(fn, _studies(False, True))

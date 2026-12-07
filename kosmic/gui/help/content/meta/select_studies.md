@@ -22,8 +22,12 @@ per-study results would count each study twice.
 The list is refreshed when you open the Meta-Analysis workspace, if DE
 results were added or rewritten since the last scan, so results from a
 DE run in the same session appear without restarting. **Rescan**, at
-the foot of the page, looks again on demand; **Import external result…**
-beside it adds a DE results file from outside the project.
+the foot of the page, looks again on demand.
+
+Only KOSMIC's own DESeq2 results are pooled. A DE table made outside
+the project cannot be imported: it was made with another design and
+other filters, so pooling it with the studies' results would mix
+different analyses.
 
 ## Choosing the counts
 
@@ -56,10 +60,6 @@ A cell type found in fewer studies than the minimum for pooling (3 by
 default) is listed but cannot be chosen. **Whole study** collects the
 results of DE run on a whole study.
 
-Results added with **Import external result...** are listed under the
-studies, each with its own **Include** tick and a **Remove** button, so
-an outside result can join the chosen cell type.
-
 For the cell types to line up across studies, run DE by cell type on
 the same label column in every study, such as `cell_type_atlas` after
 propagating labels from a shared atlas.
@@ -79,11 +79,8 @@ does not replace earlier results:
 - more than one cell type: `meta_analysis/original_counts/mixed/`, with
   a warning in the output log.
 
-A selection that includes an externally imported result, or results
-whose counts were not recorded, is saved under
-`meta_analysis/unspecified_counts/`, because the counts behind those
-results are not known. Externally imported results do not change the
-cell-type folder name.
+A selection that includes results whose counts were not recorded is
+saved under `meta_analysis/unspecified_counts/`.
 
 The folder holds the result tables, their settings files, and the
 record the Methods step renders for that selection; the settings file

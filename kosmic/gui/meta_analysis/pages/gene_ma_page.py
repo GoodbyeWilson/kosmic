@@ -815,29 +815,21 @@ class GeneMAPage(SidebarTabbedPage):
         discovered = discover_de_results(Path(self._project_folder))
         de_entries = [e for e in discovered
                       if e.get('file_type') == 'de_results']
-        previous = {d['name']: d for d in self._datasets if not d.get('external')}
+        previous = {d['name']: d for d in self._datasets}
         counts = {d.get('counts') for d in previous.values()}
         if len(counts) == 1:
             on_counts = next(iter(counts))
             de_entries = [e for e in de_entries if e.get('counts') == on_counts]
 
-        # Externals were imported from outside the project, so discovery
-        # never sees them; carry them through untouched.
-        externals = [d for d in self._datasets if d.get('external')]
-        external_names = {d['name'] for d in externals}
-        # The studies ticked on the Load Data page, plus the
-        # externals (which are selected by virtue of being imported).
+        # The studies ticked on the Load Data page.
         selected = {str(name) for name in self._labels}
 
         chosen, missing, _ = select_de_entries(
             de_entries, preferred_methods, allowed=selected or None)
 
-        new_datasets = list(externals)
-        new_labels = [d['name'] for d in externals]
+        new_datasets, new_labels = [], []
         for entry in chosen:
             acc = entry['accession']
-            if acc in external_names:
-                continue
             try:
                 df = load_de_results(str(entry['path']), dataset_name=acc)
                 kept = {k: v for k, v in previous.get(acc, {}).items()
@@ -2220,7 +2212,7 @@ class GeneMAPage(SidebarTabbedPage):
         not known."""
         names = set(self._run_study_names())
         found = {d.get('counts') for d in (self._datasets or [])
-                 if d.get('name') in names and not d.get('external')}
+                 if d.get('name') in names}
         return next(iter(found)) if len(found) == 1 else None
 
     @property

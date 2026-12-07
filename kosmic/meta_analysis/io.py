@@ -6,8 +6,9 @@
 #   list of every DE-related CSV found. The bridge between the scRNA side
 #   (which writes CSVs in a standard layout) and the meta-analysis side
 #   (which needs to locate inputs).
-# * 'load_de_results' — load one DE CSV into a canonical-schema
-#   DataFrame (standardised column names, 'dataset' column added).
+# * 'load_de_results' — load one of KOSMIC's DE tables ('dataset' column
+#   added). Only KOSMIC's own DESeq2 tables are pooled: tables made
+#   elsewhere (another design, other filters) cannot be imported.
 # * 'load_pseudobulk_set' — load a list of pseudobulk CSVs into the
 #   dict structure consumed by 'cc_permutation' and consensus LOO.
 #
@@ -197,35 +198,10 @@ def split_cell_types(accessions_by_folder: dict[str, Sequence[str]]
 
 def load_de_results(filepath: str,
                     dataset_name: Optional[str] = None) -> pd.DataFrame:
-    """Load a DE-results CSV with canonicalised column names.
-
-    Renames common column variants ('gene', 'logFC', 'pvalue',
-    'padj', 'lfcSE', …) to the project-canonical names ('names',
-    'logfoldchanges', 'pvals', 'pvals_adj', 'se', 'pathways').
-    A 'dataset' column is added, taking the file stem by default.
-    """
+    """Load one of KOSMIC's DE-results CSVs, adding a 'dataset' column
+    (the file stem by default)."""
     df = pd.read_csv(filepath)
-
-    if dataset_name is None:
-        dataset_name = Path(filepath).stem
-    df['dataset'] = dataset_name
-
-    column_mapping = {
-        'gene': 'names', 'gene_name': 'names', 'Gene': 'names',
-        'logFC': 'logfoldchanges', 'log2FoldChange': 'logfoldchanges',
-        'logfoldchange': 'logfoldchanges',
-        'pvalue': 'pvals', 'p_value': 'pvals', 'pval': 'pvals',
-        'padj': 'pvals_adj', 'p_adj': 'pvals_adj', 'FDR': 'pvals_adj',
-        'qvalue': 'pvals_adj',
-        'pathway': 'pathways', 'Pathway': 'pathways',
-        # Standard error — common variants from DESeq2 (lfcSE), edgeR/limma
-        # (stderr/std_error), upstream KOSMIC outputs (se), manual CSVs.
-        'SE': 'se', 'stderr': 'se', 'std_error': 'se', 'lfcSE': 'se',
-        'stdError': 'se',
-    }
-    for old, new in column_mapping.items():
-        if old in df.columns and new not in df.columns:
-            df.rename(columns={old: new}, inplace=True)
+    df['dataset'] = dataset_name if dataset_name is not None else Path(filepath).stem
 
     required = ['names', 'logfoldchanges']
     missing = [col for col in required if col not in df.columns]
@@ -265,9 +241,7 @@ def require_se(df: pd.DataFrame, filepath: str = '<unknown>') -> None:
     if 'se' not in df.columns:
         raise ValueError(
             f"{filepath}: DE table is missing an 'se' (standard error) column. "
-            f"Meta-analysis pooling requires per-gene SE. If your CSV has SE "
-            f"under a different header, rename it to one of: "
-            f"se, SE, stderr, std_error, lfcSE, stdError."
+            f"Meta-analysis pooling requires per-gene SE. Run the DE again."
         )
     if df['se'].isna().all():
         raise ValueError(
@@ -461,9 +435,7 @@ def meta_selection_folder(cell_types: Sequence[Optional[str]]) -> str:
     return MIXED
 
 
-#: Counts folder of a selection that includes results whose counts are not
-#: known: imported external tables, and DE runs saved before KOSMIC
-#: recorded the counts (ADR-015).
+#: Counts folder of a selection whose counts are not known (ADR-015).
 UNSPECIFIED_COUNTS = 'unspecified_counts'
 
 
@@ -482,27 +454,26 @@ def selection_counts(datasets: Sequence[dict]) -> str:
     Parameters
     ----------
     datasets : sequence of dict
-        The selected results, each with 'name' and, for a project result,
-        'counts' (the counts folder of its DE run, None when not known);
-        an imported table has 'external' True.
+        The selected results, each with 'name' and 'counts' (the counts
+        folder of its DE run, None when not known).
 
     Returns
     -------
     str
-        The counts every project result was made on, or
-        'unspecified_counts' when the selection includes an imported table
-        or a result whose counts are not known, or is empty.
+        The counts every result was made on, or 'unspecified_counts' when
+        the selection includes a result whose counts are not known, or is
+        empty.
 
     Raises
     ------
     MixedCountsError
-        When project results made on different counts are selected; the
+        When results made on different counts are selected; the
         message names the results on each.
     """
     by_counts: dict = {}
     unknown = not datasets
     for d in datasets:
-        counts = None if d.get('external') else d.get('counts')
+        counts = d.get('counts')
         if counts is None:
             unknown = True
         else:

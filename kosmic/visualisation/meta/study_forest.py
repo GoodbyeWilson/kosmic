@@ -22,8 +22,11 @@ def study_effects(item, studies):
 
     *studies* is a list of (study name, DE table) with 'names',
     'logfoldchanges' and 'se'. Studies without a finite effect and positive
-    SE for the item are left out. Returns a DataFrame in study order.
+    SE for the item are left out. Returns a DataFrame in study order, with
+    the study's raw p-value and donor numbers where its table has them
+    (leave-one-out re-pools with them).
     """
+    extra = ('pvals', 'disease_samples', 'control_samples')
     rows = []
     for name, df in studies:
         hit = df[df['names'].astype(str) == str(item)]
@@ -33,9 +36,11 @@ def study_effects(item, studies):
         se = float(pd.to_numeric(hit['se'].iloc[0], errors='coerce'))
         if np.isfinite(lfc) and np.isfinite(se) and se > 0:
             rows.append({'study': name, 'logfoldchanges': lfc, 'se': se,
-                         'ci_lower': lfc - Z95 * se, 'ci_upper': lfc + Z95 * se})
+                         'ci_lower': lfc - Z95 * se, 'ci_upper': lfc + Z95 * se,
+                         **{c: float(pd.to_numeric(hit[c].iloc[0], errors='coerce'))
+                            if c in hit.columns else np.nan for c in extra}})
     return pd.DataFrame(rows, columns=['study', 'logfoldchanges', 'se',
-                                       'ci_lower', 'ci_upper'])
+                                       'ci_lower', 'ci_upper', *extra])
 
 
 def _as_dict(pooled):
@@ -64,15 +69,21 @@ def loo_estimates(item, studies, pooled=None):
     effect. Returns a DataFrame: omitted, logfoldchanges, ci_lower,
     ci_upper, i2_pct, n_studies.
     """
+    # As in the pooling itself, a study without a raw p-value for the item
+    # (a DESeq2 Cook's outlier) is not pooled.
     eff = study_effects(item, studies)
+    eff = eff[np.isfinite(eff['pvals'])].reset_index(drop=True)
     cols = ['omitted', 'logfoldchanges', 'ci_lower', 'ci_upper',
             'i2_pct', 'n_studies']
     if len(eff) < 3:
         return pd.DataFrame(columns=cols)
     from kosmic.meta_analysis.pooling_dispatch import get_analytical_pool_fn
     pool = get_analytical_pool_fn(loo_pooling_key(pooled), min_studies=2)
-    frames = [pd.DataFrame({'names': [item], 'logfoldchanges': [r.logfoldchanges],
-                            'se': [r.se]}) for r in eff.itertuples()]
+    frames = [pd.DataFrame({'names': [item], 'dataset': [r.study],
+                            'logfoldchanges': [r.logfoldchanges], 'se': [r.se],
+                            'pvals': [r.pvals], 'disease_samples': [r.disease_samples],
+                            'control_samples': [r.control_samples]})
+              for r in eff.itertuples()]
     rows = []
     for i, left_out in enumerate(eff['study']):
         res = pool([f for j, f in enumerate(frames) if j != i])
