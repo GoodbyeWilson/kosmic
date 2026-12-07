@@ -147,7 +147,7 @@ class AssemblePage(QWidget):
         self.auto_detect_btn = SecondaryButton("Auto-detect files in folder")
         self.auto_detect_btn.clicked.connect(self._auto_detect_files)
         strip_row.addWidget(self.auto_detect_btn)
-        self.mtx_convert_btn = PrimaryButton("Assemble & Import")
+        self.mtx_convert_btn = PrimaryButton("Assemble && Import")  # && shows one &
         self.mtx_convert_btn.clicked.connect(self._convert_mtx)
         strip_row.addWidget(self.mtx_convert_btn)
         sc_layout.addLayout(strip_row)

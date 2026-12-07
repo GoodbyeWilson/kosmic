@@ -246,7 +246,7 @@ class GeoImportPage(QWidget):
         self._sel_size.setProperty("role", "kv_value")
         size_col.addWidget(self._sel_size)
         bar_row.addLayout(size_col)
-        self.download_btn = PrimaryButton("Download & Import")
+        self.download_btn = PrimaryButton("Download && Import")  # && shows one &
         self.download_btn.setMinimumHeight(34)
         self.download_btn.setToolTip(
             "Download the selected file to the project's raw_data folder;\n"
@@ -687,6 +687,7 @@ class GeoImportPage(QWidget):
         """Download the next matrix file in the queue."""
         if not self._matrix_download_queue:
             # All done
+            self._settle_progress(100)
             self.download_all_matrix_btn.setEnabled(True)
             self.download_btn.setEnabled(True)
             self.cancel_btn.setEnabled(False)
@@ -793,6 +794,7 @@ class GeoImportPage(QWidget):
         """Download the next 10X file in the queue."""
         if not self._10x_download_queue:
             # All done
+            self._settle_progress(100)
             self.download_all_10x_btn.setEnabled(True)
             self.download_btn.setEnabled(True)
             self.cancel_btn.setEnabled(False)
@@ -936,6 +938,13 @@ class GeoImportPage(QWidget):
             # Unknown total — show indeterminate (pulsing) progress bar
             self.progress_bar.setRange(0, 0)
 
+    def _settle_progress(self, value: int):
+        """Stop the bar at 'value' when a download ends, leaving the busy
+        (indeterminate) mode a download of unknown size put it in."""
+        if self.progress_bar:
+            self.progress_bar.setRange(0, 100)
+            self.progress_bar.setValue(value)
+
     def _on_status(self, status: str):
         if self.status_label:
             self.status_label.setText(status)
@@ -946,8 +955,7 @@ class GeoImportPage(QWidget):
         self.cancel_btn.setEnabled(False)
         self._log(message)
 
-        if self.progress_bar:
-            self.progress_bar.setValue(100)
+        self._settle_progress(100)
         self._tab_status_label.setText("Download complete")
 
         # An h5ad is ready to use directly: register it as the study's
@@ -966,8 +974,7 @@ class GeoImportPage(QWidget):
         self.download_btn.setEnabled(True)
         self.cancel_btn.setEnabled(False)
         self._log(message)
-        if self.progress_bar:
-            self.progress_bar.setValue(0)
+        self._settle_progress(0)
         self._tab_status_label.setText("Download failed")
         dialogs.warning(
             self, "Download Failed",

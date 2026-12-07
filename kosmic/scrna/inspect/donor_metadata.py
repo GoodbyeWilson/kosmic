@@ -1,5 +1,6 @@
-# Per-donor metadata from a table (a paper's supplementary table, a
-# clinical sheet) joined onto obs by sample id.
+# Metadata from a table (a paper's supplementary table, a clinical sheet,
+# a depositor's per-cell annotation) joined onto obs by sample id or by
+# cell name.
 #
 # Deposited objects often carry only the donor id and the arm; age, sex
 # and aetiology live in the paper. This module reads such a table, works
@@ -8,6 +9,12 @@
 # value per cell. Only the chosen columns: a supplementary table has a
 # dozen clinical fields no design will use, and every column added is one
 # more entry in every metadata dropdown.
+#
+# Some deposits record genotype, region or mouse per cell instead, in a
+# separate file: a plate-based table whose cell metadata is in the GEO
+# sample titles (GSE148405), or a 'meta.rds' data frame beside a counts
+# matrix (GSE295077). The same table can then be keyed on the cell names
+# ('by="cell"'); match_level says which of the two a key column matches.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -22,22 +29,44 @@ SEX_LIKE = ('sex', 'gender', 'donor_sex')
 AGE_LIKE = ('age', 'age_years', 'donor_age', 'age_at_death', 'age at death')
 
 
+#: Name given to a table's unnamed first column (R row names).
+ROW_NAMES = 'row_names'
+
+
 def read_table(path) -> pd.DataFrame:
-    """Read a CSV, TSV or Excel table into a DataFrame of strings.
+    """Read a CSV, TSV, Excel or R data-frame (.rds) table into strings.
 
     Values are kept as text: '9' and 'NICM (chemo)' are both just labels
     until the user decides what a column is for, and a numeric age
-    survives the round trip through obs either way.
+    survives the round trip through obs either way. R row names (an
+    unnamed first column in a CSV written by R, or the row names of an
+    .rds data frame) become a column named 'row_names', since they are
+    often the cell names.
     """
     path = Path(path)
     suffix = path.suffix.lower()
     if suffix in ('.xlsx', '.xls'):
         df = pd.read_excel(path, dtype=str)
+    elif suffix == '.rds':
+        import pyreadr
+        objects = pyreadr.read_r(str(path))
+        frames = [o for o in objects.values() if isinstance(o, pd.DataFrame)]
+        if not frames:
+            raise ValueError(f"{path.name} does not hold a data frame.")
+        df = frames[0]
+        # Row names 1..n are R's default and carry nothing.
+        default = [str(i) for i in range(1, len(df) + 1)]
+        if (not isinstance(df.index, pd.RangeIndex)
+                and list(map(str, df.index)) != default):
+            df = df.rename_axis(ROW_NAMES).reset_index()
+        df = df.astype(str).replace({'nan': ''})
     elif suffix == '.tsv' or suffix == '.txt':
         df = pd.read_csv(path, sep='\t', dtype=str)
     else:
         df = pd.read_csv(path, sep=None, engine='python', dtype=str)
     df.columns = [str(c).strip() for c in df.columns]
+    if df.columns[0] in ('', 'Unnamed: 0') and ROW_NAMES not in df.columns:
+        df = df.rename(columns={df.columns[0]: ROW_NAMES})
     return df.apply(lambda col: col.str.strip() if col.dtype == object else col)
 
 
@@ -117,23 +146,59 @@ def safe_obs_name(name: str, existing: Sequence[str] = ()) -> str:
     return out
 
 
-def apply_metadata(adata, sample_col: str, table: pd.DataFrame, key_column: str,
-                   columns: Sequence[str], rename: Optional[dict] = None) -> dict:
-    """Write ``columns`` from ``table`` into ``adata.obs`` by sample id.
+def match_level(table: pd.DataFrame, sample_ids: Sequence[str],
+                cell_names: Sequence[str]) -> tuple[Optional[str], str]:
+    """(key column, 'sample' or 'cell'): what the table identifies.
 
-    Cells whose sample has no row in the table get an empty value, never
-    an error: papers and deposits disagree on the odd id. A table with
-    duplicate keys uses the first row for each. Returns
-    ``{obs_name: table_column}`` for what was written.
+    The best column against the sample ids and the best against the cell
+    names are compared by the fraction of ids each matches; a table that
+    covers at least as much of the cells as of the samples is a per-cell
+    table. A per-sample table holds no cell names, so a per-cell table
+    that also carries the sample id (GSE148405: each cell's plate, which
+    is the imported sample) is still per-cell. The column is None when
+    nothing matches.
+    """
+    sample_ids = [str(s) for s in pd.unique(pd.Series(list(sample_ids)))]
+    cell_names = list(map(str, cell_names))
+    s_col = match_column(table, sample_ids)
+    c_col = match_column(table, cell_names)
+
+    def coverage(col, ids):
+        if col is None or not ids:
+            return 0.0
+        return len(set(ids) & set(table[col].dropna().astype(str))) / len(ids)
+
+    cells = coverage(c_col, cell_names)
+    if cells > 0 and cells >= coverage(s_col, sample_ids):
+        return c_col, 'cell'
+    return s_col, 'sample'
+
+
+def apply_metadata(adata, sample_col: Optional[str], table: pd.DataFrame, key_column: str,
+                   columns: Sequence[str], rename: Optional[dict] = None,
+                   by: str = 'sample') -> dict:
+    """Write ``columns`` from ``table`` into ``adata.obs`` by sample id or cell name.
+
+    With ``by='sample'`` the key column is matched to ``obs[sample_col]``;
+    with ``by='cell'`` to the cell names, and ``sample_col`` is not used.
+    Cells with no row in the table get an empty value, never an error:
+    papers and deposits disagree on the odd id. A table with duplicate
+    keys uses the first row for each. Returns ``{obs_name: table_column}``
+    for what was written.
 
     ``rename`` maps table column -> obs column name; unspecified columns
     get :func:`safe_obs_name`.
     """
+    if by not in ('sample', 'cell'):
+        raise ValueError(f"by must be 'sample' or 'cell', not {by!r}")
     rename = dict(rename or {})
     keyed = table.dropna(subset=[key_column]).copy()
     keyed[key_column] = keyed[key_column].astype(str)
     keyed = keyed.drop_duplicates(subset=[key_column], keep='first').set_index(key_column)
-    samples = adata.obs[sample_col].astype(str)
+    if by == 'cell':
+        samples = pd.Series(adata.obs_names.astype(str), index=adata.obs_names)
+    else:
+        samples = adata.obs[sample_col].astype(str)
     written = {}
     for col in columns:
         obs_name = rename.get(col) or safe_obs_name(col, list(adata.obs.columns) + list(written))

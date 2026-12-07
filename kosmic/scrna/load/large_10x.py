@@ -16,6 +16,10 @@
 # and the numbers kept and dropped are written to uns['kosmic_import'],
 # which the import records in the study's provenance.
 #
+# A 10x '.h5' file is read whole by scanpy instead (its barcodes with any
+# count are far fewer than the whitelist); keep_cells applies the same
+# test and thresholds to it once it is in memory.
+#
 # Barcodes of an aggregated run carry the sample's position as a suffix
 # ('-1' .. '-6'); split_by_barcode_suffix turns those into samples.
 # See docs/ADR-013-unfiltered-10x-import.md.
@@ -103,13 +107,8 @@ def barcode_totals(path, progress: Optional[Callable[[str], None]] = None):
 
 def _read_features(path) -> tuple[list, list]:
     """(gene names, gene ids) from a 10x features or genes file."""
-    df = pd.read_csv(path, sep='\t', header=None, dtype=str)
-    ids = df[0].tolist()
-    if df.shape[1] >= 2:
-        names = [n if isinstance(n, str) and n else i for n, i in zip(df[1], ids)]
-    else:
-        names = ids
-    return names, ids
+    from kosmic.scrna.load.converters import read_name_file
+    return read_name_file(path)
 
 
 def _read_barcodes(path, keep_idx: np.ndarray) -> list:
@@ -153,23 +152,9 @@ def load_large_10x(matrix, features, barcodes, *, min_umi: int = MIN_UMI,
         "reading in chunks")
 
     umi, genes = barcode_totals(matrix, progress)
-    empty_fraction = float(np.mean(umi < EMPTY_UMI))
-    unfiltered = empty_fraction > 0.5
-    if unfiltered:
-        keep = (umi >= min_umi) & (genes >= min_genes)
-    else:
-        keep = np.ones(n_cols, dtype=bool)
+    keep, record = _cell_rule(umi, genes, min_umi, min_genes, matrix.name, say)
     keep_idx = np.flatnonzero(keep)
-    if keep_idx.size == 0:
-        raise RuntimeError(
-            f"{matrix.name} holds {n_cols:,} barcodes and none has at least "
-            f"{min_umi} UMIs and {min_genes} genes.")
     del genes
-    if unfiltered:
-        say(f"  {empty_fraction:.1%} of barcodes have fewer than {EMPTY_UMI} UMIs: "
-            f"the file holds every barcode, not only cells. Keeping "
-            f"{keep_idx.size:,} barcodes with >= {min_umi} UMIs and "
-            f">= {min_genes} genes.")
 
     new_col = np.full(n_cols, -1, dtype=np.int64)
     new_col[keep_idx] = np.arange(keep_idx.size)
@@ -192,16 +177,64 @@ def load_large_10x(matrix, features, barcodes, *, min_umi: int = MIN_UMI,
     adata.obs_names_make_unique()
     adata.var_names_make_unique()
 
-    record = {'source_file': matrix.name, 'barcodes_in_file': n_cols}
+    adata.uns['kosmic_import'] = record
+    return adata
+
+
+def _cell_rule(umi, genes, min_umi: int, min_genes: int, source: str, say):
+    """(keep mask, import record) for barcodes with these UMI and gene totals.
+
+    When most barcodes hold fewer than EMPTY_UMI counts the file is
+    unfiltered, and only barcodes reaching 'min_umi' and 'min_genes' are
+    kept; otherwise every barcode is.
+    """
+    n = len(umi)
+    empty_fraction = float(np.mean(umi < EMPTY_UMI)) if n else 0.0
+    unfiltered = empty_fraction > 0.5
+    keep = ((umi >= min_umi) & (genes >= min_genes)) if unfiltered else np.ones(n, dtype=bool)
+    n_kept = int(keep.sum())
+    if n_kept == 0:
+        raise RuntimeError(
+            f"{source} holds {n:,} barcodes and none has at least "
+            f"{min_umi} UMIs and {min_genes} genes.")
+    record = {'source_file': source, 'barcodes_in_file': n}
     if unfiltered:
+        say(f"  {empty_fraction:.1%} of barcodes have fewer than {EMPTY_UMI} UMIs: "
+            f"the file holds every barcode, not only cells. Keeping "
+            f"{n_kept:,} barcodes with >= {min_umi} UMIs and >= {min_genes} genes.")
         record.update({
             'cell_filter': (f"barcodes with >= {min_umi} UMIs and >= {min_genes} "
                             f"genes; the file holds every barcode ({empty_fraction:.1%} "
                             f"with < {EMPTY_UMI} UMIs)"),
-            'barcodes_kept': int(keep_idx.size),
-            'barcodes_dropped': int(n_cols - keep_idx.size),
+            'barcodes_kept': n_kept,
+            'barcodes_dropped': n - n_kept,
         })
-    adata.uns['kosmic_import'] = record
+    return keep, record
+
+
+def keep_cells(adata, source: str, *, min_umi: int = MIN_UMI, min_genes: int = MIN_GENES,
+               progress: Optional[Callable[[str], None]] = None):
+    """Apply the unfiltered-file rule to a matrix already in memory.
+
+    For a 10x '.h5' file, read whole by scanpy: an unfiltered one
+    ('raw_feature_bc_matrix.h5', GSE213020) keeps only the barcodes that
+    pass the same thresholds as an unfiltered MatrixMarket file; a
+    filtered one is returned unchanged. The rule is written to
+    uns['kosmic_import'].
+
+    Returns
+    -------
+    anndata.AnnData
+        'adata' itself, or a copy holding the kept barcodes.
+    """
+    X = adata.X
+    umi = np.asarray(X.sum(axis=1)).ravel()
+    genes = np.asarray((X > 0).sum(axis=1)).ravel()
+    keep, record = _cell_rule(umi, genes, min_umi, min_genes, source,
+                              progress or (lambda _msg: None))
+    if not keep.all():
+        adata = adata[keep].copy()
+    adata.uns.setdefault('kosmic_import', {}).update(record)
     return adata
 
 

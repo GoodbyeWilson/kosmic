@@ -306,6 +306,45 @@ class ScRNAWorkspace(QWidget):
         self.switch_tab(0)
         self.mark_step_complete(0)
 
+    def running_jobs(self) -> list[str]:
+        """Names of the jobs still computing on the loaded dataset, from the
+        steps that report them (QC)."""
+        return [job for tab in (self.qc_tab,)
+                for job in tab.running_jobs()]
+
+    def running_jobs_note(self, consequence: str) -> str:
+        """A paragraph naming the running jobs, for a question about an
+        action that releases the dataset; '' when none is running.
+        'consequence' completes 'If you go on, ...'."""
+        jobs = self.running_jobs()
+        if not jobs or self.current_adata is None:
+            return ""
+        from pathlib import Path
+        name = Path(self.current_h5ad_path).name if self.current_h5ad_path else "the study"
+        listed = jobs[0] if len(jobs) == 1 else f"{', '.join(jobs[:-1])} and {jobs[-1]}"
+        verb = "is" if len(jobs) == 1 else "are"
+        return (f"{listed[0].upper()}{listed[1:]} {verb} still running on {name}. "
+                f"A running job cannot be stopped. If you go on, {consequence}, "
+                "and the step has to be run again.")
+
+    def confirm_discarding_jobs(self, action: str, consequence: str) -> bool:
+        """Before 'action' releases the dataset: when a job is running, ask
+        whether to wait for it or go on and lose its result.
+
+        Releasing the dataset used to let the job's result land with no
+        study to go to (a provenance.json in the folder KOSMIC was started
+        from); it is now discarded, and the user is asked before that
+        happens. Returns True when nothing is running or the user goes on.
+        """
+        note = self.running_jobs_note(consequence)
+        if not note:
+            return True
+        from kosmic.gui.shared import dialogs
+        wait = "Wait for it"
+        choice = dialogs.choose(self.window(), "A step is still running", note,
+                                [wait, action], escape=wait)
+        return choice == action
+
     def release_dataset(self, message: str = "Dataset released from memory.") -> bool:
         """Drop the loaded dataset everywhere it is held, so it can be freed.
 

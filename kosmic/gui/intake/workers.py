@@ -42,11 +42,14 @@ class DownloadWorker(BaseWorker):
     Worker thread for downloading files.
 
     Emits 'finished_ok' with a status message. Additionally declares
-    'bytes_progress(int, int)' -- (downloaded_bytes, total_bytes) -- for
-    byte-accurate progress bars alongside the inherited text 'progress'.
+    'bytes_progress(qint64, qint64)' -- (downloaded_bytes, total_bytes) --
+    for byte-accurate progress bars alongside the inherited text 'progress'.
+    The counts are 64-bit: a signal declared 'int' is a 32-bit C++ int, and
+    a 20.2 GB file (GSE213020_RAW.tar) arrived as a negative size, which
+    the page took for an unknown size.
     """
 
-    bytes_progress = pyqtSignal(int, int)
+    bytes_progress = pyqtSignal('qint64', 'qint64')
 
     def __init__(self, url: str, output_path: str, expected_size: int = 0):
         super().__init__()
@@ -137,11 +140,26 @@ def _record_import(out: Path, adata, candidates=None) -> None:
             'file': out.name,
             'n_cells': int(adata.n_obs),
             'n_genes': int(adata.n_vars),
-            **{k: str(v) for k, v in (adata.uns.get('kosmic_import') or {}).items()},
+            **{k: _plain(v) for k, v in (adata.uns.get('kosmic_import') or {}).items()},
             **({'candidates': list(candidates)} if candidates else {}),
         })
     except Exception:  # noqa: BLE001 -- provenance is best-effort
         pass
+
+
+def _plain(value):
+    """A value of an import record as JSON: nested records (one per file of
+    a merged import) and lists kept as they are, anything else as text."""
+    if isinstance(value, dict):
+        return {str(k): _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    import numpy as np
+    if isinstance(value, np.generic):
+        value = value.item()          # h5ad stores numbers as numpy scalars
+    if isinstance(value, (bool, int, float)):
+        return value
+    return str(value)
 
 
 class H5adImportWorker(BaseWorker):
@@ -220,6 +238,9 @@ class H5adImportWorker(BaseWorker):
         # Where the counts came from, for the 'load' stage of the record.
         label = by_slot.get(slot, {}).get('label', slot)
         adata.uns['kosmic_import'] = {'source_file': src.name, 'counts_from': label}
+        # After the totals check, which compares the depositor's totals.
+        from kosmic.scrna.load.spike_ins import drop_spike_ins
+        adata = drop_spike_ins(adata, self.progress.emit)
 
         self.progress.emit(f"Writing {out.name}...")
         self.progress_pct.emit(75)
@@ -290,9 +311,10 @@ class RDSConvertWorker(BaseWorker):
         # The R export names the assay it took the counts from.
         assay_file = Path(intermediate_dir) / f"{rds_name}_assay.txt"
         assay = (assay_file.read_text().strip() if assay_file.exists() else "")
-        adata.uns['kosmic_import'] = {
+        # update, not replace: assembly records the spike-ins it removed.
+        adata.uns.setdefault('kosmic_import', {}).update({
             'source_file': Path(self.rds_path).name,
-            'counts_from': f"{assay} assay counts" if assay else "Seurat counts"}
+            'counts_from': f"{assay} assay counts" if assay else "Seurat counts"})
         _record_import(Path(h5ad_path), adata)   # the file is already written
 
         self.progress_pct.emit(100)
@@ -417,6 +439,10 @@ class ExtractAndConvert10xWorker(BaseWorker):
             str(self.raw_data_dir), str(self.output_path),
             progress_callback=lambda msg: self.progress.emit(msg),
         )
+        # The archives the samples came from, as the study's 'load' stage.
+        adata.uns.setdefault('kosmic_import', {}).setdefault(
+            'source_folder', self.raw_data_dir.name)
+        _record_import(self.output_path, adata)
 
         self.progress_pct.emit(100)
         n_samples = adata.obs['sample'].nunique() if 'sample' in adata.obs.columns else 1
@@ -456,10 +482,14 @@ class BatchConvertWorker(BaseWorker):
 
             adata = self._converter_fn(
                 path, progress_emit=self.progress.emit)
-            if 'sample' in adata.obs.columns:
-                sample_name = adata.obs['sample'].iloc[0]
+            adata.uns.setdefault('kosmic_import', {}).setdefault(
+                'source_file', Path(path).name)
+            # A file of one sample is named after it; a file holding
+            # several (GSE148405: three plates) after the file.
+            if 'sample' in adata.obs.columns and adata.obs['sample'].nunique() == 1:
+                sample_name = str(adata.obs['sample'].iloc[0])
             else:
-                sample_name = Path(path).stem
+                sample_name = Path(path).name.split('.')[0]
             all_adatas.append((sample_name, adata))
 
         self.progress_pct.emit(95)
@@ -474,7 +504,7 @@ def _convert_tsv(path: str, *, progress_emit) -> "anndata.AnnData":
 
 def _convert_h5(path: str, *, progress_emit) -> "anndata.AnnData":
     from kosmic.scrna.load.converters import h5_to_h5ad
-    adata = h5_to_h5ad(path)
+    adata = h5_to_h5ad(path, progress=progress_emit)
     sample_name = (adata.obs['sample'].iloc[0]
                    if 'sample' in adata.obs.columns else Path(path).stem)
     progress_emit(
@@ -493,9 +523,10 @@ class TenXFolderConvertWorker(BaseWorker):
     """
     Worker to convert 10X folder data (MTX + features + barcodes) to h5ad.
 
-    A matrix that holds every whitelist barcode keeps only its cells, and
-    an aggregated matrix is split into samples by barcode suffix (see
-    kosmic.scrna.load.large_10x).
+    A matrix that holds every whitelist barcode keeps only its cells
+    (kosmic.scrna.load.large_10x), and a matrix holding several samples
+    is split by the tag in its cell names or by its barcode suffix
+    (kosmic.scrna.load.samples).
 
     Emits 'finished_ok' with '(adatas_list, message)'.
     """
@@ -506,18 +537,19 @@ class TenXFolderConvertWorker(BaseWorker):
 
     def _run(self):
         from kosmic.scrna.load.converters import load_10x_folder, find_10x_files, load_prefixed_10x
-        from kosmic.scrna.load.large_10x import split_by_barcode_suffix
+        from kosmic.scrna.load.samples import assign_samples
         import scanpy as sc
 
         total = len(self.folders)
         all_adatas = []
 
         def loaded(adata, name):
-            split_by_barcode_suffix(adata, name)
+            assign_samples(adata, name)
             n_samples = adata.obs['sample'].nunique()
+            source = adata.uns.get('kosmic_import', {}).get('samples_from', 'barcode suffix')
             self.progress.emit(
                 f"  Loaded: {adata.n_obs:,} cells x {adata.n_vars:,} genes"
-                + (f" ({n_samples} samples by barcode suffix)" if n_samples > 1 else ""))
+                + (f" ({n_samples} samples by {source})" if n_samples > 1 else ""))
             return adata
 
         for i, folder_str in enumerate(self.folders):
@@ -530,6 +562,8 @@ class TenXFolderConvertWorker(BaseWorker):
             if mtx_files:
                 adata = load_10x_folder(folder, cells_only=True,
                                         progress=self.progress.emit)
+                adata.uns.setdefault('kosmic_import', {}).setdefault(
+                    'source_folder', folder.name)
                 all_adatas.append((folder.name, loaded(adata, folder.name)))
             else:
                 # Prefixed files
@@ -544,9 +578,21 @@ class TenXFolderConvertWorker(BaseWorker):
                         sample_adatas.append(loaded(adata, s_info['sample']))
 
                     if len(sample_adatas) > 1:
-                        # Each keeps its own obs['sample'].
+                        # Each keeps its own obs['sample']. concat drops
+                        # uns, so the per-file import records are kept
+                        # under the sample names for the 'load' stage.
                         combined = sc.concat(sample_adatas)
                         combined.obs_names_make_unique()
+                        record = {
+                            'source_folder': folder.name,
+                            'source_files': [Path(s_info['matrix']).name
+                                             for s_info in prefixed]}
+                        per_file = {s_info['sample']: dict(a.uns['kosmic_import'])
+                                    for s_info, a in zip(prefixed, sample_adatas)
+                                    if a.uns.get('kosmic_import')}
+                        if per_file:
+                            record['per_file'] = per_file
+                        combined.uns['kosmic_import'] = record
                         all_adatas.append((folder.name, combined))
                     elif sample_adatas:
                         all_adatas.append((prefixed[0]['sample'], sample_adatas[0]))

@@ -54,7 +54,13 @@ def test_the_project_button_names_the_project(bar):
     assert bar._project_btn.text() == 'DCM project'
     bar.set_project_name('x' * 200, 'D:/projects/' + 'x' * 200)
     assert bar._project_btn.text().endswith('…')
-    assert bar._project_btn.toolTip().startswith('D:/projects/')
+    # Once the theme is applied (by any earlier test), a tooltip with a line
+    # over 80 characters is stored as wrapped rich text (theme._TooltipWrapper);
+    # compare the text it shows, not the markup.
+    from PyQt6.QtGui import QTextDocument
+    doc = QTextDocument()
+    doc.setHtml(bar._project_btn.toolTip())
+    assert doc.toPlainText().startswith('D:/projects/')
     # It looks like a control, not a tab: outlined, with a down arrow, and
     # sits after Home, before the divider and the workspace tabs.
     assert bar._project_btn.property('project_menu') is True

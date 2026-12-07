@@ -22,10 +22,37 @@ from kosmic.gui.shared import borderless, dialogs, run_worker
 from kosmic.gui.intake.workers import (
     BatchConvertWorker, CSVConvertWorker, ExtractAndConvert10xWorker,
     ExtractWorker, H5adImportWorker, RDSConvertWorker, TenXFolderConvertWorker,
+    _record_import,
     _H5adLoadWorker, _convert_h5, _convert_matrix_txt, _convert_tsv,
 )
 
 
+
+
+
+# Folder names that say how a deposit was laid out, not what it is. A
+# dataset converted from one of them is named after the study instead;
+# the study and its methods are named after the working file.
+_LAYOUT_FOLDER_NAMES = {'raw_data', 'outs', 'filtered_feature_bc_matrix',
+                        'raw_feature_bc_matrix', 'filtered_gene_bc_matrices',
+                        'raw_gene_bc_matrices'}
+
+
+def study_file_stem(name: str, study_dir, adata=None) -> str:
+    """File name (without '.h5ad') for a dataset converted from 'name'.
+
+    A sample name keeps its name; a folder named only after the deposit
+    layout ('raw_data', 'filtered_feature_bc_matrix') is replaced by the
+    study's name, so the study is not called 'raw_data'. So is any name
+    when 'adata' holds several samples: the dataset is the study, not one
+    of its samples (GSE148405 was called 'P209', its first plate).
+    """
+    safe = str(name).replace("/", "_").replace("\\", "_")
+    several = (adata is not None and 'sample' in adata.obs.columns
+               and adata.obs['sample'].nunique() > 1)
+    if study_dir and (several or safe.lower() in _LAYOUT_FOLDER_NAMES):
+        return Path(study_dir).name
+    return safe
 
 
 class DownloadTab(SimplePage):
@@ -826,6 +853,13 @@ class DownloadTab(SimplePage):
                         "*expression*.csv.gz", "*expression*.csv", "GSM*.csv",
                         "*.csv.gz", "*.csv"]:
             tsv_files.extend(raw_dir.glob(pattern))
+        # Tab-separated count tables named '.txt' (GSE143758's
+        # '..._UMIcounts.txt.gz'). Ones named 'matrix' are dense
+        # matrix.txt files, found by _find_matrix_txt_files.
+        for f in list(raw_dir.glob("*.txt.gz")) + list(raw_dir.glob("*.txt")):
+            name = f.name.lower()
+            if 'matrix' not in name and any(w in name for w in ('count', 'umi', 'expression')):
+                tsv_files.append(f)
 
         # Filter out metadata files (not count matrices)
         tsv_files = [f for f in tsv_files if 'metadata' not in f.name.lower()
@@ -997,26 +1031,35 @@ class DownloadTab(SimplePage):
                         join='outer', fill_value=0
                     )
                     merged.obs_names_make_unique()
+                    # concat drops uns; keep each file's import record
+                    # (cell filter, samples rule) for the 'load' stage.
+                    records = {key: dict(a.uns['kosmic_import'])
+                               for (_, a), key in zip(adatas_list, sample_keys)
+                               if a.uns.get('kosmic_import')}
+                    if records:
+                        merged.uns['kosmic_import'] = {'per_file': records}
 
-                    output_path = processed_dir / "merged_samples.h5ad"
+                    output_path = processed_dir / f"{Path(self.project_dir).name}.h5ad"
                     save_h5ad(merged, output_path)
+                    _record_import(output_path, merged)
                     self._log(f"Saved merged: {output_path.name} ({merged.n_obs:,} cells x {merged.n_vars:,} genes)")
                     self._load_and_set_adata(str(output_path))
                 else:
                     last_path = None
                     for name, adata in adatas_list:
-                        safe_name = name.replace("/", "_").replace("\\", "_")
-                        output_path = processed_dir / f"{safe_name}.h5ad"
+                        output_path = processed_dir / f"{study_file_stem(name, self.project_dir)}.h5ad"
                         save_h5ad(adata, output_path)
                         self._log(f"Saved: {output_path.name}")
-                        last_path = output_path
+                        last_path, last_adata = output_path, adata
                     if last_path:
+                        # The file loaded below is the study's dataset.
+                        _record_import(last_path, last_adata)
                         self._load_and_set_adata(str(last_path))
             else:
                 name, adata = adatas_list[0]
-                safe_name = name.replace("/", "_").replace("\\", "_")
-                output_path = processed_dir / f"{safe_name}.h5ad"
+                output_path = processed_dir / f"{study_file_stem(name, self.project_dir, adata)}.h5ad"
                 save_h5ad(adata, output_path)
+                _record_import(output_path, adata)
                 self._log(f"Saved: {output_path.name} ({adata.n_obs:,} cells x {adata.n_vars:,} genes)")
                 self._load_and_set_adata(str(output_path))
 
@@ -1126,6 +1169,9 @@ class DownloadTab(SimplePage):
         if not dialogs.confirm(self, "Restore Imported Data",
             "This will discard all processing (QC, clustering, annotation)\n"
             "and restore the originally imported file.\n\nContinue?"):
+            return
+        if not self.main_window.confirm_discarding_jobs(
+                "Restore anyway", "its result is discarded"):
             return
 
         self.main_window.reload_raw_data()

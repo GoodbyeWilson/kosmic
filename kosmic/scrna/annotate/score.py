@@ -55,12 +55,58 @@ _CELLTYPIST_BROAD_MAP = {
 
 _SORTED_PREFIXES = sorted(_CELLTYPIST_BROAD_MAP.keys(), key=len, reverse=True)
 
+# Mouse whole-brain model (Allen Brain Cell Atlas taxonomy, Yao et al. 2023).
+# Its labels are atlas subclasses, '<number> <name> <class>': 311 neuron
+# subclasses named by neurotransmitter ('006 L4/5 IT CTX Glut', '052 Pvalb
+# Gaba', '264 PRNc Otp Gly-Gaba'), two immature-neuron subclasses ('IMN')
+# and 23 non-neuronal ones ('NN'). Every neuron subclass is grouped as
+# 'Neuron': a cluster of neurons holds many subclasses, and grouping them by
+# transmitter would name a mixed cluster after whichever half wins the vote.
+# The subclass stays in 'cell_type_fine'. Non-neuronal names match the
+# heart model's where the cell type is the same, so the two line up.
+_ALLEN_LABEL = re.compile(r'^\d{3} ')
+_ALLEN_NON_NEURONAL = {
+    'Bergmann': 'Astrocyte',
+    'Astro-CB': 'Astrocyte', 'Astro-NT': 'Astrocyte',
+    'Astro-TE': 'Astrocyte', 'Astro-OLF': 'Astrocyte',
+    'Astroependymal': 'Ependymal Cell', 'Tanycyte': 'Ependymal Cell',
+    'Ependymal': 'Ependymal Cell', 'Hypendymal': 'Ependymal Cell',
+    'CHOR': 'Choroid Plexus Cell',
+    'OPC': 'Oligodendrocyte Precursor Cell',
+    'Oligo': 'Oligodendrocyte',
+    'OEC': 'Olfactory Ensheathing Cell',
+    'ABC': 'Fibroblast', 'VLMC': 'Fibroblast',
+    'Peri': 'Pericyte',
+    'SMC': 'Smooth Muscle Cell',
+    'Endo': 'Endothelial Cell',
+    'Microglia': 'Microglia',
+    'BAM': 'Macrophage',
+    'Monocytes': 'Monocyte',
+    'DC': 'Dendritic Cell',
+    'Lymphoid': 'Lymphoid Cell',
+}
+
+
+def _collapse_allen_label(label):
+    """Broad type of a mouse whole-brain (Allen) subclass label, or None
+    when the label is not one."""
+    if not _ALLEN_LABEL.match(label):
+        return None
+    words = label.split()
+    if words[-1] == 'NN':
+        return _ALLEN_NON_NEURONAL.get(' '.join(words[1:-1]))
+    if words[-1] == 'IMN':
+        return 'Neuroblast'
+    return 'Neuron'
+
 
 def collapse_celltypist_label(label):
     """Collapse a CellTypist fine-grained label to a broad category.
 
-    Uses known prefix mappings first, then falls back to stripping
-    trailing digits and underscore-suffixes.
+    Mouse whole-brain (Allen) subclass labels are grouped by
+    :func:`_collapse_allen_label`. Other labels use known prefix
+    mappings first, then fall back to stripping trailing digits and
+    underscore-suffixes.
 
     Non-string input is returned unchanged. Cells left out of the
     embedding carry no label, and ``Categorical.map`` additionally calls
@@ -69,6 +115,10 @@ def collapse_celltypist_label(label):
     """
     if not isinstance(label, str):
         return label
+
+    allen = _collapse_allen_label(label)
+    if allen is not None:
+        return allen
 
     for prefix in _SORTED_PREFIXES:
         if label.startswith(prefix):

@@ -270,7 +270,15 @@ route exports the `RNA` assay, never the default assay. A 10x matrix
 that holds every whitelist barcode is the one exception to keeping
 every barcode: `kosmic/scrna/load/large_10x.py` reads it in chunks and
 keeps the barcodes that pass a UMI and gene threshold, recording the
-rule in the 'load' provenance stage (ADR-013). Quality control
+rule in the 'load' provenance stage (ADR-013); an unfiltered 10x `.h5`
+gets the same rule after it is read (`keep_cells`). A file holding
+several samples is split by the tag in its cell names, or by the
+barcode suffix of an aggregated run (`kosmic/scrna/load/samples.py`),
+and the rule used is recorded in the same stage. ERCC spike-in rows are
+removed on every import route (`kosmic/scrna/load/spike_ins.py`), with
+the number removed recorded there too; they are not genes, and would
+otherwise count toward cell totals, normalisation and differential
+expression. Quality control
 then stores the original counts in `adata.layers['counts']` before
 normalising. That layer is the one copy of the counts a study keeps;
 every reader resolves the counts through `kosmic/scrna/counts.py`

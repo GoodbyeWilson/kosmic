@@ -139,7 +139,18 @@ With CellTypist's *Broad labels*, the model's subtypes are grouped into
 broad types: the ventricular cardiomyocyte states into Ventricular
 Cardiomyocyte, the T-cell subsets into T Cell, NK and innate lymphoid
 cells into NK Cell, the macrophage subsets into Macrophage and the
-monocytes into Monocyte. *Majority voting* then gives each cluster the
+monocytes into Monocyte. The mouse whole-brain model's 334 subclasses
+are grouped the same way: its 311 neuron subclasses into Neuron (two
+immature-neuron subclasses into Neuroblast), and its non-neuronal ones
+into Astrocyte, Ependymal Cell, Choroid Plexus Cell, Oligodendrocyte
+Precursor Cell, Oligodendrocyte, Olfactory Ensheathing Cell, Fibroblast
+(arachnoid barrier cells and VLMC), Pericyte, Smooth Muscle Cell,
+Endothelial Cell, Microglia, Macrophage (border-associated macrophages),
+Monocyte, Dendritic Cell and Lymphoid Cell, named as in the heart model
+where the type is the same. Neurons are not split by transmitter at
+this level: a cluster of neurons holds many subclasses, and a vote
+between excitatory and inhibitory would mislabel whichever half lost.
+*Majority voting* then gives each cluster the
 broad type most of its cells were predicted as, so a type the model
 splits into several subtypes is not outvoted by one it does not. Each
 cell's own fine label is kept in `cell_type_fine`, for a cluster you
@@ -176,6 +187,9 @@ the most common label of its own study in its cluster, and the hover
 text lists that label for each study.
 Labels that came with the dataset are kept until you annotate; the
 line at the top of the methods says so. Annotating replaces them.
+Only labels the file came with are kept as the authors': labels from an
+earlier annotation in KOSMIC, or atlas labels propagated into a study
+that had none, are not.
 
 The **Flags** column is where to look first. The QC step filters cells
 one at a time, and a doublet or a damaged nucleus passes every per-cell

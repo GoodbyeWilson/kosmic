@@ -10,8 +10,8 @@ import numpy as np
 import pandas as pd
 
 from kosmic.scrna.inspect.donor_metadata import (
-    apply_metadata, column_summary, match_column, match_report, read_table,
-    safe_obs_name, suggested_columns,
+    ROW_NAMES, apply_metadata, column_summary, match_column, match_level, match_report,
+    read_table, safe_obs_name, suggested_columns,
 )
 
 
@@ -94,3 +94,55 @@ def test_apply_honours_rename_and_first_duplicate_row():
     written = apply_metadata(a, 'sample', t, 'Samples', ['Age'], rename={'Age': 'donor_age'})
     assert written == {'donor_age': 'Age'}
     assert a.obs.loc['c0', 'donor_age'] == '9'
+
+
+# ----------------------------------------------------------------------
+# Per-cell tables (a depositor's cell annotation)
+# ----------------------------------------------------------------------
+def _cell_table():
+    return pd.DataFrame({
+        'cell': ['c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c9'],
+        'genotype': ['WT', 'WT', '5xFAD', '5xFAD', 'WT', '5xFAD', 'WT'],
+        'mouse': ['m1', 'm1', 'm2', 'm2', 'm3', 'm4', 'm5'],
+    })
+
+
+def test_match_level_tells_a_cell_table_from_a_sample_table():
+    a = _adata()
+    assert match_level(_cell_table(), a.obs['sample'], a.obs_names) == ('cell', 'cell')
+    assert match_level(_table(), a.obs['sample'], a.obs_names) == ('Samples', 'sample')
+    assert match_level(pd.DataFrame({'x': ['q']}), a.obs['sample'], a.obs_names)[0] is None
+
+
+def test_a_cell_table_that_also_names_the_sample_is_per_cell():
+    """GSE148405: one row per cell with its plate, and the plates are the
+    imported samples. Every sample and every cell match; it is per cell."""
+    a = _adata()
+    t = pd.DataFrame({'cell': a.obs_names, 'plate': a.obs['sample'].to_numpy(),
+                      'mouse': [f'm{i // 2}' for i in range(a.n_obs)]})
+    assert match_level(t, a.obs['sample'], a.obs_names) == ('cell', 'cell')
+
+
+def test_apply_by_cell_writes_each_cells_own_row():
+    a = _adata()
+    written = apply_metadata(a, None, _cell_table(), 'cell', ['genotype', 'mouse'], by='cell')
+    assert written == {'genotype': 'genotype', 'mouse': 'mouse'}
+    assert a.obs['mouse'].astype(str).tolist() == ['m1', 'm1', 'm2', 'm2', 'm3', 'm4', '', '']
+    assert a.obs['genotype'].astype(str).tolist()[:3] == ['WT', 'WT', '5xFAD']
+
+
+def test_r_row_names_become_a_column(tmp_path):
+    path = tmp_path / 'meta.csv'
+    pd.DataFrame({'genotype': ['WT', '5xFAD']}, index=['c0', 'c1']).to_csv(path)
+    t = read_table(path)
+    assert list(t.columns) == [ROW_NAMES, 'genotype']
+    assert t[ROW_NAMES].tolist() == ['c0', 'c1']
+
+
+def test_read_table_reads_an_rds_data_frame(tmp_path):
+    import pyreadr
+    path = tmp_path / 'meta.rds'
+    pyreadr.write_rds(str(path), _cell_table())
+    t = read_table(path)
+    assert list(t.columns) == ['cell', 'genotype', 'mouse']   # default row names dropped
+    assert t['mouse'].tolist()[:2] == ['m1', 'm1']

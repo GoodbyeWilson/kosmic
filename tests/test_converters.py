@@ -234,3 +234,129 @@ def test_ensembl_indexed_h5ad_swaps_to_symbols_and_preserves_id(tmp_path):
     # raw slot mirrors the swap and retains its Ensembl IDs too
     assert 'HMGB2' in set(loaded.raw.var_names)
     assert 'ENSG00000164104' in set(loaded.raw.var['ensembl_id'])
+
+
+# ----------------------------------------------------------------------
+# Name files and headers written by R (GEO deposits)
+# ----------------------------------------------------------------------
+def _write_r_csv(path, values):
+    """A vector as R's write.csv writes it: '"","x"', then '"1","value"'."""
+    import gzip
+    with gzip.open(path, 'wt') as f:
+        f.write('"","x"\n' + ''.join(f'"{i}","{v}"\n' for i, v in enumerate(values, 1)))
+
+
+def _r_csv_deposit(tmp_path, prefix='GSE1_Brain_'):
+    """GSE198835's layout: one genes x cells matrix with R write.csv names."""
+    import gzip
+    genes = ['Xkr4', 'Gm1992', 'Rp1']
+    cells = ['453_AAACCTGAGAAACCAT-1', '453_AAACCTGCATTTGCTT-1', '465_AAACGGGAGTACGATA-1',
+             '468_AAACGGGTCAGCAACT-1']
+    X = csr_matrix(np.arange(1, 13, dtype=np.float32).reshape(3, 4))
+    with gzip.open(tmp_path / f'{prefix}All_RNAcounts.mtx.gz', 'wb') as f:
+        mmwrite(f, X)
+    _write_r_csv(tmp_path / f'{prefix}features.tsv.gz', genes)
+    _write_r_csv(tmp_path / f'{prefix}barcodes.tsv.gz', cells)
+    return genes, cells, X
+
+
+def test_read_name_file_reads_r_write_csv(tmp_path):
+    from kosmic.scrna.load.converters import read_name_file
+    _write_r_csv(tmp_path / 'b.tsv.gz', ['453_AAAC-1', '465_GGGT-1'])
+    names, ids = read_name_file(tmp_path / 'b.tsv.gz')
+    assert names == ids == ['453_AAAC-1', '465_GGGT-1']
+
+
+def test_read_name_file_reads_10x_features_and_plain_lists(tmp_path):
+    from kosmic.scrna.load.converters import read_name_file
+    (tmp_path / 'f.tsv').write_text('ENSMUSG1\tXkr4\tGene Expression\nENSMUSG2\t\tGene Expression\n')
+    assert read_name_file(tmp_path / 'f.tsv') == (['Xkr4', 'ENSMUSG2'], ['ENSMUSG1', 'ENSMUSG2'])
+    (tmp_path / 'g.txt').write_text('Xkr4\nRp1\n')
+    assert read_name_file(tmp_path / 'g.txt') == (['Xkr4', 'Rp1'], ['Xkr4', 'Rp1'])
+
+
+def test_mtx_with_r_csv_names_keeps_genes_and_cells(tmp_path):
+    from kosmic.scrna.load.converters import mtx_to_h5ad
+    genes, cells, X = _r_csv_deposit(tmp_path)
+    adata = mtx_to_h5ad(tmp_path / 'GSE1_Brain_All_RNAcounts.mtx.gz',
+                        genes_path=tmp_path / 'GSE1_Brain_features.tsv.gz',
+                        barcodes_path=tmp_path / 'GSE1_Brain_barcodes.tsv.gz')
+    assert list(adata.var_names) == genes
+    assert list(adata.obs_names) == cells
+    np.testing.assert_array_equal(adata.X.toarray(), X.toarray().T)
+
+
+def test_mtx_whose_names_do_not_fit_is_an_error(tmp_path):
+    from kosmic.scrna.load.converters import mtx_to_h5ad
+    _r_csv_deposit(tmp_path)
+    _write_r_csv(tmp_path / 'GSE1_Brain_features.tsv.gz', ['Xkr4', 'Rp1'])
+    with pytest.raises(ValueError, match='matrix is 3 x 4'):
+        mtx_to_h5ad(tmp_path / 'GSE1_Brain_All_RNAcounts.mtx.gz',
+                    genes_path=tmp_path / 'GSE1_Brain_features.tsv.gz',
+                    barcodes_path=tmp_path / 'GSE1_Brain_barcodes.tsv.gz')
+
+
+def test_find_10x_files_pairs_a_matrix_with_its_name_files(tmp_path):
+    from kosmic.scrna.load.converters import find_10x_files, load_prefixed_10x
+    genes, cells, _ = _r_csv_deposit(tmp_path)
+    _r_csv_deposit(tmp_path, prefix='GSE1_Adipose_Macrophages_')
+    found = {s['sample']: s for s in find_10x_files(tmp_path)}
+    assert set(found) == {'GSE1_Brain', 'GSE1_Adipose_Macrophages'}
+    brain = found['GSE1_Brain']
+    assert brain['barcodes'].name == 'GSE1_Brain_barcodes.tsv.gz'
+    adata = load_prefixed_10x(brain)
+    assert list(adata.var_names) == genes and list(adata.obs_names) == cells
+
+
+def _short_header_table(path, n_genes=3):
+    """GSE143758's layout: a header of cells only, then 'gene<TAB>counts'."""
+    import gzip
+    cells = ['EZ.B1_HipR-AD-G3-2w_AAACCTGAGAAACCAT', 'EZ.B1_HipR-WT-G3-2w_AAACCTGCATTTGCTT',
+             'NP40.B1_Wt-Hip-S2-R_AAACGGGAGTACGATA']
+    genes = [f'Gene{i}' for i in range(n_genes)]
+    counts = np.arange(n_genes * 3).reshape(n_genes, 3)
+    with gzip.open(path, 'wt') as f:
+        f.write('\t'.join(f'"{c}"' for c in cells) + '\n')
+        for g, row in zip(genes, counts):
+            f.write(f'"{g}"\t' + '\t'.join(map(str, row)) + '\n')
+    return genes, cells, counts
+
+
+def test_short_header_table_keeps_every_cell(tmp_path):
+    from kosmic.scrna.load.converters import tsv_to_h5ad
+    path = tmp_path / 'GSE1_UMIcounts.txt.gz'
+    genes, cells, counts = _short_header_table(path)
+    adata = tsv_to_h5ad(path)
+    assert list(adata.var_names) == genes
+    assert list(adata.obs_names) == cells
+    np.testing.assert_array_equal(adata.X.toarray(), counts.T)
+
+
+def test_short_header_table_read_in_chunks(tmp_path):
+    from kosmic.scrna.load.converters import _tsv_chunked_load
+    path = tmp_path / 'GSE1_UMIcounts.txt.gz'
+    genes, cells, counts = _short_header_table(path)
+    X, gene_names, cell_names = _tsv_chunked_load(path, '\t', 0, 'gzip')
+    assert gene_names == genes and cell_names == cells
+    np.testing.assert_array_equal(X.toarray(), counts.T)
+
+
+def test_short_header_dense_matrix_txt(tmp_path):
+    from kosmic.scrna.load.converters import convert_matrix_to_h5ad
+    path = tmp_path / 'GSM1_matrix.txt.gz'
+    genes, cells, counts = _short_header_table(path)
+    adata = convert_matrix_to_h5ad(path)
+    assert list(adata.var_names) == genes and list(adata.obs_names) == cells
+    np.testing.assert_array_equal(adata.X.toarray(), counts.T)
+
+
+@pytest.mark.parametrize('name, sample', [
+    ('GSM6705227_MCAM-WT_1-WT_1_raw.h5', 'MCAM-WT_1-WT_1'),
+    ('GSM6705228_MCAM-WT_2-WT_2_raw.h5', 'MCAM-WT_2-WT_2'),
+    ('GSM6568667_KO_1_RNA_filtered_feature_bc_matrix.h5', 'KO_1_RNA'),
+    ('GSM4173504_WT_1_matrix.txt.gz', 'WT_1'),
+])
+def test_gsm_file_names_keep_the_whole_sample_name(name, sample):
+    """Samples that differ only after the first '_' stay distinct (GSE213020)."""
+    from kosmic.scrna.load.converters import _extract_sample_name
+    assert _extract_sample_name(name) == sample

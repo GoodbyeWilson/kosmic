@@ -56,8 +56,8 @@ values, and changing one rewrites that column for every cell of that sample.
 
 Deposited objects often carry only the donor id and the arm; age, sex
 and aetiology live in the paper's supplementary table. **Add donor
-metadata from a table…** (under *Browse all columns…*) reads a CSV, TSV
-or Excel table with one row per donor, finds the column that holds the
+metadata from a table…** (under *Browse all columns…*) reads a CSV, TSV,
+Excel or R `.rds` table with one row per donor, finds the column that holds the
 study's sample ids, and reports the match — 38 of 38, or 34 of 38 with
 the missing four named. Samples not in the table get blank values; the
 import never fails on a missing id, because papers and deposits disagree
@@ -76,6 +76,18 @@ imported age or aetiology column is offered as a covariate in
 differential expression, and can be used to split off donors (see
 *Exclude* below). The import is recorded in the study's provenance with
 the table name, the key column and the columns added.
+
+The same dialog takes a table with **one row per cell**, such as a
+depositor's cell annotation with genotype, region and mouse for each
+cell. When a column matches at least as many of the cell names as
+another matches of the sample ids, the table is joined cell by cell, and
+the dialog reports how many cells matched. A per-cell table that also
+names each cell's sample (its plate, for example) is still joined cell
+by cell. An R data frame saved as `.rds` can be read directly;
+its row names become a column called `row_names`. To pool several
+libraries from one animal (two sorted fractions of one mouse, for
+example), add a column that names the animal and designate it as
+**Sample** under Dataset Mapping, so pseudobulk sums the libraries.
 
 ## What Exclude actually does
 

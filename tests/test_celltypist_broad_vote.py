@@ -49,3 +49,33 @@ def test_each_cluster_votes_on_its_own_cells_and_unclustered_cells_get_none():
 def test_without_grouping_the_vote_is_unchanged():
     labels = ['a', 'a', 'b'] * 3
     assert set(majority_vote(['0'] * 9, labels)) == {'a'}
+
+
+@pytest.mark.parametrize('fine, expected', [
+    ('006 L4/5 IT CTX Glut', 'Neuron'), ('052 Pvalb Gaba', 'Neuron'),
+    ('061 STR D1 Gaba', 'Neuron'), ('264 PRNc Otp Gly-Gaba', 'Neuron'),
+    ('215 SNc-VTA-RAmb Foxa1 Dopa', 'Neuron'), ('216 MB-MY Tph2 Glut-Sero', 'Neuron'),
+    ('045 OB-STR-CTX Inh IMN', 'Neuroblast'),
+    ('319 Astro-TE NN', 'Astrocyte'), ('316 Bergmann NN', 'Astrocyte'),
+    ('323 Ependymal NN', 'Ependymal Cell'), ('322 Tanycyte NN', 'Ependymal Cell'),
+    ('325 CHOR NN', 'Choroid Plexus Cell'),
+    ('326 OPC NN', 'Oligodendrocyte Precursor Cell'), ('327 Oligo NN', 'Oligodendrocyte'),
+    ('330 VLMC NN', 'Fibroblast'), ('329 ABC NN', 'Fibroblast'),
+    ('331 Peri NN', 'Pericyte'), ('332 SMC NN', 'Smooth Muscle Cell'),
+    ('333 Endo NN', 'Endothelial Cell'),
+    ('334 Microglia NN', 'Microglia'), ('335 BAM NN', 'Macrophage'),
+    ('336 Monocytes NN', 'Monocyte'), ('337 DC NN', 'Dendritic Cell'),
+    ('338 Lymphoid NN', 'Lymphoid Cell'),
+])
+def test_mouse_brain_model_labels_group_into_broad_types(fine, expected):
+    assert broad(fine) == expected
+
+
+def test_a_cluster_of_many_neuron_subclasses_is_voted_neuron():
+    """The Stroke atlas case: a neuron cluster whose commonest subclass
+    held 10% of its cells was named after that subclass."""
+    labels = (['061 STR D1 Gaba'] * 10 + ['006 L4/5 IT CTX Glut'] * 10
+              + ['007 L2/3 IT CTX Glut'] * 9 + ['052 Pvalb Gaba'] * 9
+              + ['030 L6 CT CTX Glut'] * 8 + ['333 Endo NN'] * 4)
+    voted = majority_vote(['0'] * len(labels), labels, broad)
+    assert {broad(v) for v in voted} == {'Neuron'}
