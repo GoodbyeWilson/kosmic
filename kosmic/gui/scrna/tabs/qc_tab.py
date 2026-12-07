@@ -781,6 +781,50 @@ class QCTab(SidebarPage):
                                 else "Apply filters (removes none)")
 
     # ------------------------------------------------------------------
+    # The background jobs of this step, by attribute, with the name the
+    # user knows each by.
+    _JOBS = (('_qc_plot_worker', 'the quality-control plots'),
+             ('_qc_filter_worker', 'the cell filter'),
+             ('scrublet_worker', 'Scrublet'),
+             ('_filter_doublets_worker', 'doublet removal'),
+             ('normalize_worker', 'normalisation'))
+
+    def running_jobs(self) -> list[str]:
+        """Names of this step's jobs still computing on the dataset.
+
+        Such a job cannot be stopped; releasing the dataset discards its
+        result (_if_still_current), so the workspace asks first.
+        """
+        return [name for attr, name in self._JOBS
+                if (w := getattr(self, attr, None)) is not None and w.isRunning()]
+
+    def _if_still_current(self, handler):
+        """Wrap a worker's completion handler so it runs only if the dataset
+        the job started on is still this tab's.
+
+        Releasing the dataset (Differential Expression loading a study, or
+        another study opened) resets this tab, but a job already computing
+        runs to the end. Its handler then pushed the old dataset back into
+        the workspace under the path 'None', and Scrublet's provenance was
+        written to a provenance.json in the folder KOSMIC was started from.
+        Such a result is discarded and said so.
+        """
+        started = self.h5ad_path
+
+        def finished(payload):
+            if self.adata is None or started is None or self.h5ad_path != started:
+                name = Path(started).name if started else 'the dataset'
+                self.log_message.emit(
+                    f"Discarded a quality-control result for {name}: the dataset "
+                    "was released or another study opened while it ran.")
+                if self.progress_bar:
+                    self.progress_bar.setRange(0, 100)
+                    self.progress_bar.setValue(0)
+                self._update_controls()
+                return
+            handler(payload)
+        return finished
+
     def _get_save_path(self) -> Path:
         """Return the current h5ad path — all saves overwrite the same file."""
         return self.h5ad_path
@@ -1043,9 +1087,7 @@ class QCTab(SidebarPage):
     def reset_state(self):
         """Clear all cached state (called on raw data reload)."""
         # Kill running workers
-        for attr in ('normalize_worker', 'scrublet_worker', '_qc_filter_worker',
-                     '_qc_plot_worker',
-                     '_filter_doublets_worker'):
+        for attr, _name in self._JOBS:
             w = getattr(self, attr, None)
             if w is not None and w.isRunning():
                 w.quit()
@@ -1169,7 +1211,8 @@ class QCTab(SidebarPage):
         self._qc_plot_worker = QCMetricsWorker(self.adata)
         run_worker(
             self._qc_plot_worker,
-            on_finished=lambda adata: self._on_qc_metrics_finished(adata, thresholds),
+            on_finished=self._if_still_current(
+                lambda adata: self._on_qc_metrics_finished(adata, thresholds)),
             on_progress=self.log_message,
         )
 
@@ -1623,7 +1666,7 @@ class QCTab(SidebarPage):
         )
         run_worker(
             self._qc_filter_worker,
-            on_finished=self._on_qc_filter_finished,
+            on_finished=self._if_still_current(self._on_qc_filter_finished),
             on_failed=self._on_qc_filter_failed,
             on_progress=self._on_status,
         )
@@ -1765,7 +1808,7 @@ class QCTab(SidebarPage):
         )
         run_worker(
             self.scrublet_worker,
-            on_finished=self._on_scrublet_finished,
+            on_finished=self._if_still_current(self._on_scrublet_finished),
             on_failed=self._on_scrublet_failed,
             on_progress=self._on_status,
             on_progress_pct=self._on_progress,
@@ -1857,7 +1900,7 @@ class QCTab(SidebarPage):
             self.adata, str(self.h5ad_path))
         run_worker(
             self._filter_doublets_worker,
-            on_finished=self._on_filter_doublets_finished,
+            on_finished=self._if_still_current(self._on_filter_doublets_finished),
             on_failed=self._on_filter_doublets_failed,
             on_progress=self._on_status,
             on_progress_pct=self._on_progress,
@@ -1959,7 +2002,7 @@ class QCTab(SidebarPage):
         self._pending_norm_path = save_path
         run_worker(
             self.normalize_worker,
-            on_finished=self._on_normalize_finished,
+            on_finished=self._if_still_current(self._on_normalize_finished),
             on_failed=self._on_normalize_failed,
             on_progress=self._on_status,
         )

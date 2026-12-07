@@ -74,3 +74,58 @@ def test_the_stage_has_a_title_in_the_methods():
         'stage': 'doublet_filter', 'timestamp': '2026-10-26T09:00:00+00:00',
         'params': {'n_removed': 3}}]})
     assert 'Doublet removal' in text
+
+
+# A QC job that finishes after its dataset has gone. Scrublet ran on, was
+# handed back to the workspace under the path 'None', and its provenance
+# went to a provenance.json in the folder KOSMIC was started from.
+
+def _tab_with_recorder(monkeypatch):
+    from pathlib import Path
+
+    from kosmic.gui.scrna.tabs import qc_tab
+    monkeypatch.setattr(qc_tab.dialogs, 'info', lambda *a, **k: None)
+    seen = []
+
+    class MW:
+        current_adata = None
+        current_h5ad_path = None
+        _adata_version = 1
+
+        def set_adata(self, adata, path=None, switch=False):
+            seen.append(('set_adata', path))
+
+        def record_provenance(self, stage, params, **kw):
+            seen.append(('record', stage))
+
+        def mark_step_complete(self, i):
+            pass
+
+    tab = qc_tab.QCTab(MW())
+    tab.adata, tab.h5ad_path = _study(), Path('A/processed_data/A.h5ad')
+    return tab, seen
+
+
+@pytest.mark.parametrize('then', ['released', 'other study'])
+def test_a_result_for_a_dataset_that_has_gone_is_discarded(app, monkeypatch, then):
+    from pathlib import Path
+    tab, seen = _tab_with_recorder(monkeypatch)
+    logged = []
+    tab.log_message.connect(logged.append)
+    handled = []
+    finished = tab._if_still_current(handled.append)        # the job starts on A
+    if then == 'released':
+        tab.reset_state()
+    else:
+        tab.set_data(_study(), 'B/processed_data/B.h5ad')
+    finished('result for A')
+    assert handled == [] and seen == []
+    assert 'Discarded' in logged[-1] and 'A.h5ad' in logged[-1]
+    assert then == 'released' or tab.h5ad_path == Path('B/processed_data/B.h5ad')
+
+
+def test_a_result_for_the_current_dataset_is_handled(app, monkeypatch):
+    tab, _ = _tab_with_recorder(monkeypatch)
+    handled = []
+    tab._if_still_current(handled.append)('result')
+    assert handled == ['result']

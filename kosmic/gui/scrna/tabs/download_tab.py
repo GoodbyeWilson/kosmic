@@ -1170,6 +1170,9 @@ class DownloadTab(SimplePage):
             "This will discard all processing (QC, clustering, annotation)\n"
             "and restore the originally imported file.\n\nContinue?"):
             return
+        if not self.main_window.confirm_discarding_jobs(
+                "Restore anyway", "its result is discarded"):
+            return
 
         self.main_window.reload_raw_data()
         self._reload_btn.hide()

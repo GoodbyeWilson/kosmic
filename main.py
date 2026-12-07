@@ -197,6 +197,14 @@ class AppWindow(QMainWindow):
         new = accession if accession else None
         if new == self.current_accession:
             return
+        # Opening another study releases the one single-cell analysis holds;
+        # a QC job still running on it would lose its result. (A study
+        # being removed, new None, is not asked about.)
+        scrna = self._scrna_workspace
+        if (new is not None and scrna is not None
+                and not scrna.confirm_discarding_jobs(
+                    f"Open {new} anyway", "its result is discarded")):
+            return
         self.current_accession = new
         self.study_changed.emit(self.current_study_path)
 
@@ -779,6 +787,11 @@ class AppWindow(QMainWindow):
                 f"{here} frees that copy, and going back to {there} reloads it "
                 f"from disk{', which takes a few minutes for a file this size' if big else ''}. "
                 "Results that were saved are kept.")
+        if holder == "scrna":
+            running = self._scrna_workspace.running_jobs_note(
+                f"loading in {here} discards its result")
+            if running:
+                text += f"\n\n{running}"
         unsaved = (holder == "scrna"
                    and self._scrna_workspace.inspect_tab._setup_is_dirty())
         if unsaved:
@@ -1761,6 +1774,11 @@ class AppWindow(QMainWindow):
         # An unapplied subclustering is applied, discarded or kept open.
         scrna = self._scrna_workspace
         if scrna is not None and not scrna.cluster_tab.settle_focus(allow_cancel=True):
+            event.ignore()
+            return
+        # A QC job still running is lost on quitting; ask first.
+        if scrna is not None and not scrna.confirm_discarding_jobs(
+                "Quit anyway", "its result is lost"):
             event.ignore()
             return
         self._resource_timer.stop()

@@ -25,6 +25,13 @@ go back to it, saying why. The one thing a switch can lose is a change
 to the sample and condition setup in Inspect that has not been saved;
 the question says so and offers to take you to Inspect first.
 
+A quality-control job that is still running (Scrublet, the cell
+filter, normalisation) cannot be stopped, and its result is discarded
+if the dataset is freed before it finishes. Opening another study,
+loading in Differential Expression, **Restore imported data…** and
+closing KOSMIC all name the running job first, so you can wait for
+it to finish; going on means running that step again.
+
 ![Load Data with a dataset loaded: the dataset's cells, genes and file size, then its checks](img/load_data.png)
 
 ## Reading the page
