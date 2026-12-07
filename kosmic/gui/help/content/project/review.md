@@ -1,7 +1,7 @@
 # Review
 
 Meta-analysis pools studies that have **DE results** and **pseudobulk
-counts**. The Overview shows who has them, and sends you on to
+counts**. The Project overview shows who has them, and sends you on to
 Meta-Analysis once two do.
 
 ## The table as a progress view
@@ -50,11 +50,12 @@ cells in each study, say. Differential Expression runs the contrast once
 per cell type within each study, and Meta-Analysis offers each cell type
 the studies share.
 
-## Continue to Meta-analysis
+## Meta-analysis
 
-At the foot of the page, once two or more rows are ready. It opens the
-Meta-Analysis workspace on this project; Load Data there offers
-every study with DE results, and you choose which to pool.
+Once two or more rows are ready, *Meta-analysis* is among the steps
+suggested at the foot of the page (the top bar's Meta-analysis tab works
+too). It opens the Meta-Analysis workspace on this project; Load Data
+there offers every study with DE results, and you choose which to pool.
 
-The foot and the status line at the bottom left say the same thing in
-one line — `4 of 9 ready for meta-analysis`.
+The status line at the bottom left gives the count in one line —
+`9 studies · 4 with differential expression results`.

@@ -1,5 +1,6 @@
-"""Project setup (ADR-002, ADR-020 section 5): stage rules, the next action,
-the atlas facts read from its files, and the one-page Project workspace."""
+"""Project setup (ADR-002, ADR-020 section 5): stage rules, the suggested
+next steps, the atlas facts read from its files, and the one-page Project
+overview."""
 from __future__ import annotations
 
 import json
@@ -9,8 +10,8 @@ import pytest
 
 from kosmic.paths import MASTER_ACCESSION, scaffold_study
 from kosmic.project_workflow import (
-    AtlasFacts, NextAction, next_action, project_progress, read_atlas_facts,
-    study_kind,
+    AtlasFacts, AtlasSummary, NextAction, project_progress, read_atlas_facts,
+    read_atlas_summary, study_kind, suggested_actions,
 )
 
 
@@ -29,14 +30,14 @@ def test_no_project_completes_nothing():
     p = project_progress(None)
     assert not p.project_open
     assert p.status[1] == "warning"
-    assert next_action(p) is None
+    assert suggested_actions(p) == []
 
 
 def test_open_empty_project_asks_for_studies():
     p = project_progress({})
     assert p.project_open and p.n_studies == 0
-    assert "add at least 2" in p.status[0]
-    assert next_action(p).key == "add_study"
+    assert p.status == ("No studies yet: add one to begin", "warning")
+    assert [a.key for a in suggested_actions(p)] == ["add_study"]
 
 
 def test_two_studies_without_data():
@@ -44,7 +45,7 @@ def test_two_studies_without_data():
     assert p.n_studies == 2
     assert p.missing_data == ["A", "B"]
     assert p.status == ("2 studies without data", "warning")
-    assert next_action(p) == NextAction("add_data", "Add data to A", "A")
+    assert suggested_actions(p) == [NextAction("add_data", "Add data to A", "A")]
 
 
 def test_data_stage_counts_real_studies_only():
@@ -67,8 +68,9 @@ def test_review_counts_studies_and_subsets_with_de_and_pseudobulk():
     p = project_progress(rows)
     assert p.n_ready == 2
     assert p.not_analysed == ["B"]
-    assert p.status == ("2 of 3 ready for meta-analysis", "success")
-    assert next_action(p).key == "continue_meta"
+    assert p.status == ("3 studies · 2 with differential expression results", "info")
+    # The atlas is built but not named: that is suggested too.
+    assert [a.key for a in suggested_actions(p)] == ["open_atlas", "open_de", "continue_meta"]
 
 
 def test_one_ready_is_not_enough_to_pool():
@@ -76,29 +78,69 @@ def test_one_ready_is_not_enough_to_pool():
             "B": _row(processed=True)}
     p = project_progress(rows)
     assert p.n_ready == 1
-    assert p.status == ("1 of 2 ready for meta-analysis", "info")
-    assert next_action(p) == NextAction("open_de", "Open B in DE", "B")
+    assert p.status == ("2 studies · 1 with differential expression results", "info")
+    # One ready study is not enough to pool: meta-analysis is not offered.
+    assert suggested_actions(p) == [NextAction("open_de", "Compare groups in B", "B")]
 
 
-def test_the_next_action_follows_the_project_through():
+def test_the_suggestions_follow_the_project_through():
     data = dict(processed=True)
-    # A study whose samples and conditions are not set: Inspect it first.
+    keys = lambda p: [a.key for a in suggested_actions(p)]  # noqa: E731
+    # A study whose samples and conditions are not set: set it up; the
+    # other can be compared meanwhile.
     p = project_progress({"A": _row(**data, configured=False), "B": _row(**data)})
-    assert next_action(p) == NextAction("open_scrna", "Open A in scRNA", "A")
+    assert suggested_actions(p) == [NextAction("open_scrna", "Set up A", "A"),
+                                    NextAction("open_de", "Compare groups in B", "B")]
     rows = {"A": _row(**data), "B": _row(**data),
             MASTER_ACCESSION: _row("atlas", processed=True)}
     # An atlas built but not annotated, then annotated but not propagated.
     p = project_progress(rows, atlas=AtlasFacts(annotated=False))
-    assert next_action(p).key == "open_atlas"
+    assert keys(p) == ["open_atlas", "open_de"]
     p = project_progress(rows, atlas=AtlasFacts(annotated=True, unlabelled=("B",)))
-    assert next_action(p).key == "propagate"
-    # Labels everywhere: on to DE.
+    assert keys(p) == ["propagate", "open_de", "open_atlas_de"]
+    # Labels everywhere: compare groups in a study, or on the atlas.
     p = project_progress(rows, atlas=AtlasFacts(annotated=True))
-    assert next_action(p).key == "open_de"
+    assert keys(p) == ["open_de", "open_atlas_de"]
     # Without an atlas it is optional and never asked for.
     p = project_progress({"A": _row(**data), "B": _row(**data)})
-    assert next_action(p).key == "open_de"
+    assert keys(p) == ["open_de"]
     assert not p.missing_data and not p.has_atlas
+
+
+def test_one_study_is_a_project_too():
+    """One analysed study: nothing pushes it towards meta-analysis."""
+    p = project_progress({"A": _row(processed=True, de=True, pb=True)})
+    assert p.status == ("1 study · 1 with differential expression results", "success")
+    assert suggested_actions(p) == []
+    ready = {"A": _row(processed=True, de=True, pb=True),
+             "B": _row(processed=True, de=True, pb=True)}
+    assert [a.key for a in suggested_actions(project_progress(ready))] == ["continue_meta"]
+
+
+def test_the_atlas_summary_comes_from_files_already_written(tmp_path, monkeypatch):
+    import kosmic.project_workflow as pw
+    from kosmic.scrna.load import h5ad_meta
+    assert read_atlas_summary(tmp_path) is None                 # no atlas
+    master = tmp_path / MASTER_ACCESSION
+    scaffold_study(master)
+    h5ad = master / "processed_data" / "master.h5ad"
+    h5ad.write_bytes(b"")
+    monkeypatch.setattr(h5ad_meta, "registered_h5ad", lambda d: h5ad)
+    monkeypatch.setattr(pw, "_obs_columns", lambda p: ("cell_type",))
+    monkeypatch.setattr(h5ad_meta, "read_obs_categories",
+                        lambda p, col: ["EC", "FB", "CM"])
+    record = {"fingerprint": {"n_obs": 10, "n_vars": 5},
+              "stages": [{"stage": "combine",
+                          "params": {"studies": ["A", "B"], "n_cells": 10,
+                                     "n_genes": 5}}]}
+    (master / "processed_data" / "provenance.json").write_text(json.dumps(record))
+    summary = read_atlas_summary(tmp_path)
+    assert summary == AtlasSummary(n_cells=10, n_genes=5, studies=("A", "B"),
+                                   n_cell_types=3, preview=None)
+    # A UMAP saved by Figures is shown; nothing is drawn for the page.
+    (master / "figures").mkdir(exist_ok=True)
+    (master / "figures" / "embedding_cell_type.png").write_bytes(b"png")
+    assert read_atlas_summary(tmp_path).preview.name == "embedding_cell_type.png"
 
 
 # ---------------------------------------------------------------------------
@@ -219,16 +261,19 @@ def test_the_page_shows_the_project_its_studies_and_the_next_action(qapp, projec
     assert ws._content_stack.currentIndex() == ws._CONTENT_STUDIES
     header = ws._page.page_header
     assert header.title.text() == project.name
-    assert header.purpose.text() == "2 studies · 1 subset · Shared atlas available" \
-        or header.purpose.text() == "2 studies · 1 subset"
+    assert header.purpose.text() == "2 studies · 1 subset"
     # The atlas is not a row; the subset follows its study.
     assert _rows(ws) == ["GSE1", "GSE2", "GSE2_ECs"]
     assert "subset of GSE2" in ws._study_table.item(2, 0).text()
     assert ws._studies_title.text() == "Studies (3)"
-    # Neither study has data: the foot names the first.
-    assert ws._next_btn.text() == "Add data to GSE1" and not ws._next_btn.isHidden()
-    assert ws._foot_title.text() == "Add data"
+    # Neither study has data: the first suggestion names the first; no
+    # button goes on to meta-analysis.
+    shown = [b.text() for b in ws._suggest_btns if not b.isHidden()]
+    assert shown == ["Add data to GSE1"]
     assert ws._page.action_bar.continue_btn.isHidden()
+    # Three rows: the table is as tall as them, not the whole page.
+    t = ws._study_table
+    assert t.maximumHeight() < 400
     ws.deleteLater()
 
 
@@ -292,6 +337,9 @@ def test_the_atlas_strip(qapp, project, tmp_path):
     # The fixture's _master has no processed data: no atlas yet.
     assert not ws._combine_btn.isHidden() and ws._manage_btn.isHidden()
     assert ws._atlas_chip.text() == "Optional"
+    assert ws._atlas_note.text().startswith("Not built.")
+    assert ws._atlas_preview.isHidden()
+    assert all(ws._atlas_values[k].isHidden() for k, _l in ws._ATLAS_FACTS)
     ws.deleteLater()
 
 
@@ -324,7 +372,8 @@ def test_with_no_project_the_overview_offers_new_open_and_home(qapp):
     asked = []
     ws.new_project_requested.connect(lambda: asked.append("new"))
     ws.home_requested.connect(lambda: asked.append("home"))
-    buttons = {b.text(): b for b in ws.findChildren(type(ws._next_btn).__mro__[1])}
+    from PyQt6.QtWidgets import QPushButton
+    buttons = {b.text(): b for b in ws.findChildren(QPushButton)}
     buttons["New project..."].click()
     buttons["Recent projects are on Home"].click()
     assert asked == ["new", "home"] and "Open project..." in buttons

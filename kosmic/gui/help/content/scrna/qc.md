@@ -23,7 +23,7 @@ Ambient RNA is corrected in one place: the **Decontaminate** step
 originals for DE to use.
 
 The study's methods record (what every processing step ran with) is in
-its **Details** on the Overview, under **Methods**.
+its **Details** on the Project overview, under **Methods**.
 
 The plot on the right is the thing to look at before you touch a
 number. It is a histogram of one QC metric per cell — genes per cell,

@@ -1,7 +1,7 @@
 # Load Data
 
 Shows the study's working dataset and its basic properties. Getting
-data *into* a study happens on the Overview ([Data](../project/data.md));
+data *into* a study happens on the Project overview ([Data](../project/data.md));
 this step is where you look at what arrived and confirm it is what you
 think it is.
 
@@ -9,7 +9,7 @@ When you open a study in this workspace, KOSMIC loads its working h5ad
 in the background. Until it is in, the page shows a spinner, the file's
 size and how long it has taken so far; then the dataset appears in the
 same place. A study activated while another workspace is in front
-(from the Overview, or from the study selector in Differential
+(from the Project overview, or from the study selector in Differential
 Expression) is not loaded here until you open this workspace, so only
 one dataset is held in memory at a time.
 
@@ -61,7 +61,7 @@ the working dataset has been processed.
   a 10x `.h5`, a text matrix, a tarball of per-sample archives — the
   page names the format and offers **Convert to h5ad**. The conversion
   runs in the background and the result becomes the working dataset.
-  Imports made from the Overview do this automatically; this
+  Imports made from the Project overview do this automatically; this
   button is for files that were dropped into `raw_data/` by hand.
 - **A 10x matrix with every barcode.** Some deposits contain every
   barcode of the 10x whitelist, not only the cells: an unfiltered

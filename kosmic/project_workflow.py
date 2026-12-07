@@ -1,4 +1,5 @@
-"""The Project page's rules: how ready a project is, and its next action.
+"""The Project overview's rules: where a project stands, the next steps
+it could take, and what the atlas's files say.
 
 Qt-free. The Project page renders these rules; this module owns them so
 they can be tested and so the documentation can state them exactly
@@ -73,22 +74,20 @@ class ProjectProgress:
 
     @property
     def status(self) -> tuple[str, str]:
-        """One line for the status bar: ``(text, state)``."""
+        """One line for the status bar: ``(text, state)``. Where the
+        project stands, with no route assumed: one study is a project too."""
         if not self.project_open:
             return "Open or create a project to begin", "warning"
-        if self.n_studies < MIN_STUDIES:
-            n = self.n_studies
-            return (f"{n} {'study' if n == 1 else 'studies'} — add at least "
-                    f"{MIN_STUDIES} to compare", "warning")
+        if self.n_studies == 0:
+            return "No studies yet: add one to begin", "warning"
         if self.missing_data:
             k = len(self.missing_data)
             return (f"{k} {'study' if k == 1 else 'studies'} without data",
                     "warning")
-        if self.n_ready < MIN_STUDIES:
-            return (f"{self.n_ready} of {self.n_rows} ready for "
-                    f"meta-analysis", "info")
-        return (f"{self.n_ready} of {self.n_rows} ready for meta-analysis",
-                "success")
+        n = self.n_rows
+        text = (f"{n} {'study' if n == 1 else 'studies'} · "
+                f"{self.n_ready} with differential expression results")
+        return text, "success" if self.n_ready == n else "info"
 
 
 def project_progress(rows: dict[str, dict] | None,
@@ -136,41 +135,49 @@ def project_progress(rows: dict[str, dict] | None,
 
 @dataclass(frozen=True)
 class NextAction:
-    """The one action the Project page recommends."""
+    """A step the Project overview suggests."""
 
     key: str            # what to do; the page maps it to a handler
     label: str          # the button's text
     accession: str | None = None   # the study it applies to, if one
 
 
-def next_action(p: ProjectProgress) -> NextAction | None:
-    """The recommended next action for the project's state (ADR-020
-    section 5), or None when no project is open.
+def suggested_actions(p: ProjectProgress, limit: int = 3) -> list[NextAction]:
+    """The next steps the project's state allows, most pressing first, at
+    most ``limit``; empty when no project is open.
 
-    Once two studies are ready they can be pooled, so that comes before
-    the atlas: the atlas is optional, and its labels only matter to DE
-    that has not been run yet."""
+    Suggestions, not a route: what is missing (data, a study's setup)
+    comes first, then what each part of the project can go on to. No step
+    is required by another that the project does not need: one study is
+    a project, the atlas is optional, and meta-analysis is offered only
+    once two studies can be pooled."""
     if not p.project_open:
-        return None
-    if p.n_studies < MIN_STUDIES:
-        return NextAction("add_study", "Add study")
+        return []
+    if p.n_studies == 0:
+        return [NextAction("add_study", "Add a study")]
+    out: list[NextAction] = []
     if p.missing_data:
         a = p.missing_data[0]
-        return NextAction("add_data", f"Add data to {a}", a)
+        out.append(NextAction("add_data", f"Add data to {a}", a))
     if p.unconfigured:
         a = p.unconfigured[0]
-        return NextAction("open_scrna", f"Open {a} in scRNA", a)
-    # Two ready studies can be pooled; the table shows any still behind.
-    if p.n_ready >= MIN_STUDIES:
-        return NextAction("continue_meta", "Continue to Meta-analysis")
+        out.append(NextAction("open_scrna", f"Set up {a}", a))
     if p.has_atlas and not p.atlas.annotated:
-        return NextAction("open_atlas", "Open atlas in scRNA", MASTER_ACCESSION)
-    if p.has_atlas and p.atlas.unlabelled:
-        return NextAction("propagate", "Propagate atlas labels", MASTER_ACCESSION)
-    if p.not_analysed:
-        a = p.not_analysed[0]
-        return NextAction("open_de", f"Open {a} in DE", a)
-    return None
+        out.append(NextAction("open_atlas", "Name the atlas's cell types",
+                              MASTER_ACCESSION))
+    elif p.has_atlas and p.atlas.unlabelled:
+        out.append(NextAction("propagate", "Copy the atlas's labels to the studies",
+                              MASTER_ACCESSION))
+    behind = [a for a in p.not_analysed if a not in p.unconfigured]
+    if behind:
+        a = behind[0]
+        out.append(NextAction("open_de", f"Compare groups in {a}", a))
+    if p.has_atlas and p.atlas.annotated:
+        out.append(NextAction("open_atlas_de", "Compare groups on the atlas",
+                              MASTER_ACCESSION))
+    if p.n_ready >= MIN_STUDIES:
+        out.append(NextAction("continue_meta", "Meta-analysis"))
+    return out[:limit]
 
 
 # -- The atlas's facts, read from its files -----------------------------------
@@ -216,3 +223,74 @@ def read_atlas_facts(project_dir, studies) -> AtlasFacts:
         a for a in studies
         if PROPAGATED_LABEL_COL not in _obs_columns(registered_h5ad(project / a)))
     return AtlasFacts(annotated=True, unlabelled=unlabelled)
+
+
+# -- The atlas's summary, for the overview -------------------------------------
+
+@dataclass(frozen=True)
+class AtlasSummary:
+    """What the overview shows about the atlas, from files already written:
+    nothing here is computed for the page."""
+
+    n_cells: int | None = None
+    n_genes: int | None = None
+    studies: tuple[str, ...] = ()       # the studies it was combined from
+    n_cell_types: int | None = None     # None until it is annotated
+    preview: Path | None = None         # a UMAP picture saved by Figures
+
+
+# path -> (mtime_ns, number of cell types)
+_TYPE_CACHE: dict[str, tuple[int, int | None]] = {}
+
+
+def _n_cell_types(h5ad: Path | None) -> int | None:
+    if h5ad is None or ATLAS_LABEL_COL not in _obs_columns(h5ad):
+        return None
+    try:
+        mtime = h5ad.stat().st_mtime_ns
+    except OSError:
+        return None
+    hit = _TYPE_CACHE.get(str(h5ad))
+    if hit and hit[0] == mtime:
+        return hit[1]
+    from kosmic.scrna.load.h5ad_meta import read_obs_categories
+    try:
+        n = len(read_obs_categories(h5ad, ATLAS_LABEL_COL))
+    except Exception:
+        n = None
+    _TYPE_CACHE[str(h5ad)] = (mtime, n)
+    return n
+
+
+def _atlas_preview(master: Path) -> Path | None:
+    """The UMAP Figures saved for the atlas, coloured by cell type if there
+    is one, else the newest; None when none was saved."""
+    figures = master / "figures"
+    by_type = figures / "embedding_cell_type.png"
+    if by_type.is_file():
+        return by_type
+    saved = sorted(figures.glob("embedding_*.png"), key=lambda p: p.stat().st_mtime)
+    return saved[-1] if saved else None
+
+
+def read_atlas_summary(project_dir) -> AtlasSummary | None:
+    """The atlas's size, its studies, its number of cell types and a saved
+    UMAP picture; None when the project has no atlas. Reads the provenance
+    record, the obs categories of the label column (not the cells) and the
+    figures folder."""
+    from kosmic.scrna.load.h5ad_meta import registered_h5ad
+    master = Path(project_dir) / MASTER_ACCESSION
+    h5ad = registered_h5ad(master) if master.is_dir() else None
+    if h5ad is None:
+        return None
+    record = provenance.load(processed_data_dir(master)) or {}
+    combine = provenance.last_stage(record, "combine") or {}
+    params = combine.get("params") or {}
+    fingerprint = record.get("fingerprint") or {}
+    return AtlasSummary(
+        n_cells=params.get("n_cells") or fingerprint.get("n_obs"),
+        n_genes=params.get("n_genes") or fingerprint.get("n_vars"),
+        studies=tuple(params.get("studies") or ()),
+        n_cell_types=_n_cell_types(h5ad),
+        preview=_atlas_preview(master),
+    )
