@@ -8,6 +8,7 @@ sex- and age-like columns are the ones suggested by default.
 import anndata as ad
 import numpy as np
 import pandas as pd
+import pytest
 
 from kosmic.scrna.inspect.donor_metadata import (
     ROW_NAMES, apply_metadata, column_summary, match_column, match_level, match_report,
@@ -140,7 +141,7 @@ def test_r_row_names_become_a_column(tmp_path):
 
 
 def test_read_table_reads_an_rds_data_frame(tmp_path):
-    import pyreadr
+    pyreadr = pytest.importorskip('pyreadr')     # optional: RDS files only
     path = tmp_path / 'meta.rds'
     pyreadr.write_rds(str(path), _cell_table())
     t = read_table(path)
