@@ -79,9 +79,11 @@ the table name, the key column and the columns added.
 
 The same dialog takes a table with **one row per cell**, such as a
 depositor's cell annotation with genotype, region and mouse for each
-cell. When the chosen column matches more of the cell names than of the
-sample ids, the table is joined cell by cell, and the dialog reports how
-many cells matched. An R data frame saved as `.rds` can be read directly;
+cell. When a column matches at least as many of the cell names as
+another matches of the sample ids, the table is joined cell by cell, and
+the dialog reports how many cells matched. A per-cell table that also
+names each cell's sample (its plate, for example) is still joined cell
+by cell. An R data frame saved as `.rds` can be read directly;
 its row names become a column called `row_names`. To pool several
 libraries from one animal (two sorted fractions of one mouse, for
 example), add a column that names the animal and designate it as

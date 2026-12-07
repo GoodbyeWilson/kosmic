@@ -152,8 +152,11 @@ def match_level(table: pd.DataFrame, sample_ids: Sequence[str],
 
     The best column against the sample ids and the best against the cell
     names are compared by the fraction of ids each matches; a table that
-    covers more of the cells than of the samples is a per-cell table.
-    A tie goes to 'sample'. The column is None when nothing matches.
+    covers at least as much of the cells as of the samples is a per-cell
+    table. A per-sample table holds no cell names, so a per-cell table
+    that also carries the sample id (GSE148405: each cell's plate, which
+    is the imported sample) is still per-cell. The column is None when
+    nothing matches.
     """
     sample_ids = [str(s) for s in pd.unique(pd.Series(list(sample_ids)))]
     cell_names = list(map(str, cell_names))
@@ -165,7 +168,8 @@ def match_level(table: pd.DataFrame, sample_ids: Sequence[str],
             return 0.0
         return len(set(ids) & set(table[col].dropna().astype(str))) / len(ids)
 
-    if coverage(c_col, cell_names) > coverage(s_col, sample_ids):
+    cells = coverage(c_col, cell_names)
+    if cells > 0 and cells >= coverage(s_col, sample_ids):
         return c_col, 'cell'
     return s_col, 'sample'
 

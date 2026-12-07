@@ -114,6 +114,15 @@ def test_match_level_tells_a_cell_table_from_a_sample_table():
     assert match_level(pd.DataFrame({'x': ['q']}), a.obs['sample'], a.obs_names)[0] is None
 
 
+def test_a_cell_table_that_also_names_the_sample_is_per_cell():
+    """GSE148405: one row per cell with its plate, and the plates are the
+    imported samples. Every sample and every cell match; it is per cell."""
+    a = _adata()
+    t = pd.DataFrame({'cell': a.obs_names, 'plate': a.obs['sample'].to_numpy(),
+                      'mouse': [f'm{i // 2}' for i in range(a.n_obs)]})
+    assert match_level(t, a.obs['sample'], a.obs_names) == ('cell', 'cell')
+
+
 def test_apply_by_cell_writes_each_cells_own_row():
     a = _adata()
     written = apply_metadata(a, None, _cell_table(), 'cell', ['genotype', 'mouse'], by='cell')
