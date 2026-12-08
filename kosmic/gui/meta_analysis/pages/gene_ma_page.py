@@ -16,7 +16,7 @@ from pathlib import Path
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QSplitter, QGridLayout, QSpinBox, QComboBox,
-    QCheckBox, QLineEdit,
+    QCheckBox, QLineEdit, QSizePolicy,
     QStackedWidget,
 )
 from PyQt6.QtCore import Qt, pyqtSignal
@@ -242,7 +242,12 @@ class GeneMAPage(SidebarTabbedPage):
         self._sumrank_top_spin.setSingleStep(10)
         self._sumrank_top_spin.setValue(100)
         self._sumrank_top_spin.setPrefix("best ")
-        self._sumrank_top_spin.setSuffix("% of studies")
+        # "best 100%", not "best 100% of studies": the longer text made the
+        # box, and with it the panel, wider than the settings card. It may
+        # also shrink to the column rather than set the panel's width.
+        self._sumrank_top_spin.setSuffix("%")
+        self._sumrank_top_spin.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self._sumrank_top_spin.setToolTip(
             "SumRank sums each gene's ranks over its best-ranked share of "
             "studies: 100% sums every study; 50% the best half (the best 3 of "
@@ -357,6 +362,13 @@ class GeneMAPage(SidebarTabbedPage):
             "Analytical",
             "CC permutation (fast)",
             "CC permutation (exact, slow)"])
+        # As wide as the panel allows, not as its longest item: sized to
+        # "CC permutation (exact, slow)" it made the panel wider than its
+        # card, which cut off the right edge of every row. The open list
+        # still shows each item in full.
+        self._cal_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._cal_combo.setMinimumContentsLength(10)
         self._cal_combo.setToolTip(
             "Analytical: each method's own p-value.\n"
             "Both permutations shuffle the disease/control labels within each "
