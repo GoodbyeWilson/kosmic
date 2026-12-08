@@ -128,3 +128,21 @@ def test_the_saved_file_name_tags_the_engine_that_made_the_run(page):
         page._last_consensus_params = {'de_method': engine}
         assert page._cal_tag() == tag
 
+
+
+def test_the_box_and_sumranks_setting_do_not_set_the_panels_width(page):
+    """Sized to their longest text ("CC permutation (exact, slow)", "best 100%
+    of studies"), the two controls made the settings panel wider than its card,
+    which cut off the right edge of every row. Each may now be narrower than
+    its text."""
+    from PyQt6.QtWidgets import QSizePolicy
+    combo = page._cal_combo
+    longest = max(combo.fontMetrics().horizontalAdvance(combo.itemText(i))
+                  for i in range(combo.count()))
+    assert combo.minimumSizeHint().width() < longest
+    spin = page._sumrank_top_spin
+    assert spin.suffix() == "%"
+    # Minimum, Fixed and MinimumExpanding never go below the size hint.
+    assert spin.sizePolicy().horizontalPolicy() not in (
+        QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed,
+        QSizePolicy.Policy.MinimumExpanding)
