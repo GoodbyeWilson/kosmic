@@ -159,8 +159,32 @@ def test_preview_styles_axes_like_the_export():
     from kosmic.gui.figure_export.pages._base import _fig_to_png_bytes
     fig, ax = plt.subplots()
     ax.spines['left'].set_edgecolor('#333333')
+    label = ax.set_xlabel('x', color='#333333')
     _fig_to_png_bytes(fig)
     assert matplotlib.colors.to_hex(ax.spines['left'].get_edgecolor()) == '#000000'
+    assert matplotlib.colors.to_hex(label.get_color()) == '#000000'
+
+
+def test_grey_text_exports_black_and_white_or_coloured_text_keeps_its_colour(tmp_path):
+    from kosmic.visualisation.style import FG, FG_SECONDARY, NS_COLOR, UP_COLOR
+    fig, ax = plt.subplots()
+    title = ax.set_title('Title', color=FG)
+    note = fig.text(0.1, 0.02, 'Footnote', color=FG_SECONDARY)
+    ticks = ax.tick_params(labelcolor=FG)
+    on_bar = ax.text(0.5, 0.5, '1,234', color='white')
+    coloured = ax.text(0.2, 0.2, 'Up', color=UP_COLOR)
+    light = ax.text(0.8, 0.8, 'ns', color=NS_COLOR)
+    legend = ax.legend(handles=[matplotlib.patches.Patch(label='Key')], labelcolor=FG)
+    del ticks
+    save_figure(fig, tmp_path / 'fig.svg', dpi=72, close=False)
+    hexes = matplotlib.colors.to_hex
+    assert hexes(title.get_color()) == hexes(note.get_color()) == '#000000'
+    assert hexes(legend.get_texts()[0].get_color()) == '#000000'
+    assert {hexes(t.get_color()) for t in ax.get_xticklabels()} == {'#000000'}
+    assert hexes(on_bar.get_color()) == '#ffffff'
+    assert hexes(coloured.get_color()) == UP_COLOR.lower()
+    assert hexes(light.get_color()) == NS_COLOR.lower()
+    plt.close(fig)
 
 
 @pytest.mark.parametrize('fmt', ['pdf', 'svg'])
@@ -180,6 +204,27 @@ def test_scatter_points_export_without_a_clip_per_point(tmp_path, fmt):
         assert svg.count('clip-path=') <= 1
         assert svg.count('<use') == 0
         assert svg.count('<path') >= n
+
+
+@pytest.mark.parametrize('fmt', ['pdf', 'svg'])
+def test_tick_marks_export_as_a_stroke_without_a_fill(tmp_path, fmt):
+    # Matplotlib fills and strokes a tick mark; a vector editor then shows
+    # an empty filled shape inside each tick. Closed markers stay filled.
+    import re
+    fig, ax = plt.subplots(figsize=(2, 2))
+    ax.plot([0.7], [0.2], 'o')
+    ax.set_xticks([0.5])
+    ax.set_yticks([])
+    out = save_figure(fig, tmp_path / f'fig.{fmt}', dpi=72)
+    if fmt == 'pdf':
+        content = _pdf_content(out)
+        ticks = re.findall(rb'([\d.]+) ([\d.]+) m\s+\1 [\d.]+ l\s+(\w+)', content)
+        assert ticks and all(op == b'S' for *_, op in ticks)
+        assert re.search(rb'\bh\s+B\b', content)              # the dot: filled
+    else:
+        svg = out.read_text(encoding='utf-8')
+        tick = re.search(r'id="xtick_1">\s*<g[^>]*>\s*<path[^>]*style="([^"]*)"', svg)
+        assert 'fill: none' in tick.group(1)
 
 
 def test_artists_reaching_past_the_axes_stay_clipped():

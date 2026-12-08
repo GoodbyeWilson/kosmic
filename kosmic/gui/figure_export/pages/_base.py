@@ -54,11 +54,13 @@ class PreviewPNG(bytes):
 
 def _fig_to_png_bytes(fig, dpi: int = 150) -> PreviewPNG:
     """Serialise a matplotlib Figure to PNG bytes and close it. Axis lines
-    are styled as on export ('style_axes'), so the preview matches it."""
+    and text are styled as on export ('style_axes', 'black_text'), so the
+    preview matches it."""
     import matplotlib.pyplot as plt
 
-    from kosmic.visualisation.style import style_axes
+    from kosmic.visualisation.style import black_text, style_axes
     style_axes(fig)
+    black_text(fig)
     size = tuple(float(v) for v in fig.get_size_inches())
     buf = io.BytesIO()
     fig.savefig(buf, format='png', dpi=dpi, bbox_inches='tight',

@@ -31,7 +31,8 @@ FORMATS = ('png', 'pdf', 'svg')
 
 # House palette for exported figures, fixed so a figure looks the same
 # whichever app theme it was exported under: up / down in the disease
-# group, not significant, and text and lines.
+# group, not significant, and lines and marks. Text may be drawn in FG or
+# FG_SECONDARY; it is made black on preview and export (black_text).
 UP_COLOR = '#E06666'
 DOWN_COLOR = '#6D9EEB'
 NS_COLOR = '#B0B0B0'
@@ -104,6 +105,43 @@ def style_axes(fig) -> None:
             spine.set_edgecolor(AXIS_COLOR)
             spine.set_linewidth(AXIS_LINEWIDTH)
         ax.tick_params(which='both', color=AXIS_COLOR, width=AXIS_LINEWIDTH)
+
+
+#: Text in an exported figure is black. Plot code may draw text in FG or
+#: FG_SECONDARY; 'black_text' turns any dark or mid grey text black when the
+#: figure is previewed or saved.
+TEXT_COLOR = '#000000'
+#: Greys at or below this lightness (0 black, 1 white) count as text greys;
+#: FG_SECONDARY is 0.4. Lighter greys and white are left as drawn.
+_TEXT_GREY_MAX = 0.5
+
+
+def black_text(fig) -> int:
+    """Draw every grey text of *fig* (titles, labels, tick labels, legends,
+    numbers) in TEXT_COLOR. White text (numbers on dark bars or cells),
+    light grey text and coloured text keep their colour. Returns the number
+    of texts changed."""
+    from matplotlib.colors import to_rgb
+    from matplotlib.text import Text
+
+    def grey(colour) -> bool:
+        r, g, b = to_rgb(colour)
+        return max(r, g, b) - min(r, g, b) < 0.02 and max(r, g, b) <= _TEXT_GREY_MAX
+
+    changed = 0
+    # Tick labels are made again when the figure is drawn, in the axis's
+    # tick label colour, so that colour is set rather than the labels'.
+    for ax in fig.get_axes():
+        for axis, name in ((ax.xaxis, 'x'), (ax.yaxis, 'y')):
+            for which in ('major', 'minor'):
+                colour = axis.get_tick_params(which=which).get('labelcolor')
+                if colour is not None and grey(colour):
+                    ax.tick_params(axis=name, which=which, labelcolor=TEXT_COLOR)
+    for text in fig.findobj(Text):
+        if text.get_text() and grey(text.get_color()):
+            text.set_color(TEXT_COLOR)
+            changed += 1
+    return changed
 
 
 def _display_points(artist, renderer):
@@ -180,16 +218,30 @@ def _markers_as_paths():
     PDF form object, an SVG <use>), which a vector editor imports as one
     group with its own clipping mask per point. The base renderer draws
     each as an ordinary path instead: same picture, slightly larger file.
+    Open markers such as tick marks are drawn as a stroke only.
     """
     from matplotlib.backend_bases import RendererBase
     from matplotlib.backends.backend_pdf import RendererPdf
     from matplotlib.backends.backend_svg import RendererSVG
 
+    from matplotlib.path import Path as MplPath
+
+    def draw_markers(self, gc, marker_path, marker_trans, path, trans, rgbFace=None):
+        # An open marker (a tick mark is a two-point line) has no area to
+        # fill; matplotlib fills it anyway, and a vector editor then shows
+        # a stroked line with an empty filled shape inside it.
+        codes = marker_path.codes
+        if codes is None or MplPath.CLOSEPOLY not in codes:
+            rgbFace = None
+        RendererBase.draw_markers(self, gc, marker_path, marker_trans, path, trans, rgbFace)
+
+    replacements = {'draw_path_collection': RendererBase.draw_path_collection,
+                    'draw_markers': draw_markers}
     saved = []
     for cls in (RendererPdf, RendererSVG):
-        for name in ('draw_path_collection', 'draw_markers'):
+        for name, method in replacements.items():
             saved.append((cls, name, cls.__dict__.get(name)))
-            setattr(cls, name, getattr(RendererBase, name))
+            setattr(cls, name, method)
     try:
         yield
     finally:
@@ -229,7 +281,8 @@ def save_figure(fig, path, dpi: int, close: bool = True) -> Path:
 
     The background is always white, so a figure drawn under the dark GUI
     theme does not export with a dark background. Axis lines and tick marks
-    are drawn black at 1 pt ('style_axes'). In PDF and SVG, artists wholly
+    are drawn black at 1 pt ('style_axes'), and grey text black
+    ('black_text'). In PDF and SVG, artists wholly
     inside their axes are not clipped and scatter points are plain paths,
     so a vector editor opens them without a clipping mask per point. *dpi*
     sets the PNG resolution and the resolution of rasterised parts of a
@@ -246,6 +299,7 @@ def save_figure(fig, path, dpi: int, close: bool = True) -> Path:
     rasterize_dense_collections(fig)
     disable_ligatures(fig)
     style_axes(fig)
+    black_text(fig)
     vector = fmt in ('pdf', 'svg')
     if vector:
         unclip_contained(fig)
