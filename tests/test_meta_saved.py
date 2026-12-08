@@ -270,15 +270,18 @@ def test_study_agreement_draws_every_cell_type(app, project, tmp_path):
         assert page._default_export_basename().endswith('_by_cell_type')
 
 
-def test_a_missing_study_greys_only_the_forest_figures(app, project):
+def test_a_missing_study_greys_only_the_figures_drawn_from_every_study(app, project):
     from kosmic.gui.figure_export.pages.meta_figures import (
-        LeaveOneOutPage, MetaVolcanoPage, StudyForestPage,
+        LeaveOneOutPage, MetaVolcanoPage, ReplicatedGenesPage, StudyDECountsPage,
+        StudyForestPage,
     )
     shutil.rmtree(project / 'StudyB' / 'results' / 'de_analysis' / 'statistics')
     ws = _workspace(app, project)
     pages = {type(p): p for p in ws._pages}
     assert ws._available(pages[MetaVolcanoPage])
-    for cls in (StudyForestPage, LeaveOneOutPage):
+    # DE Genes by Study counts the studies whose tables are there.
+    assert ws._available(pages[StudyDECountsPage])
+    for cls in (StudyForestPage, LeaveOneOutPage, ReplicatedGenesPage):
         assert not ws._available(pages[cls])
         assert 'StudyB_Endothelial' in pages[cls].unavailable_reason()
 

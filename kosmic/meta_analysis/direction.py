@@ -21,6 +21,8 @@
 # 'direction_agreement' takes the genes significant in one study only and
 # counts how many of the other studies change them in the same direction,
 # significant or not (the Study Agreement figure's second view).
+# 'study_call_sets' gives each study's significant genes, by direction,
+# for the Study UpSet figure.
 from __future__ import annotations
 
 from typing import List, Optional, Sequence
@@ -235,3 +237,44 @@ def count_significant_conflicts(meta_df: pd.DataFrame,
         return int(sig.sum()), None
     conflict = meta_df['direction_conflict'].fillna(False).astype(bool)
     return int(sig.sum()), int((sig & conflict).sum())
+
+
+def study_call_sets(meta_df: pd.DataFrame, studies: Sequence[tuple],
+                    direction: str = 'any', fdr: float = DEFAULT_FDR) -> dict:
+    """``{study label: set}`` of the run's genes each study calls significant,
+    for the Study UpSet figure.
+
+    A study calls a gene as 'annotate_direction' counts it: study FDR below
+    'fdr', in the direction of its log2 fold change. 'up' and 'down' give
+    the genes called in that direction. 'any' gives the pairs
+    ``(gene, 'up')`` and ``(gene, 'down')``: a gene called up in some studies
+    and down in others is counted once in each direction, so an
+    intersection never mixes the two.
+
+    Parameters
+    ----------
+    meta_df : DataFrame
+        Pooled result with a 'names' column: the genes of the run.
+    studies : sequence of (label, DataFrame)
+        The per-study tables, each with 'names', 'logfoldchanges' and
+        'pvals_adj'; a table without 'pvals_adj' calls no gene.
+    direction : 'any', 'up' or 'down'
+    fdr : float
+        Study-level FDR threshold.
+    """
+    if direction not in ('any', 'up', 'down'):
+        raise ValueError(f"direction must be 'any', 'up' or 'down', not {direction!r}")
+    names = set(meta_df['names'])
+    out = {}
+    for label, df in studies:
+        d = df.drop_duplicates('names', keep='last')
+        d = d[d['names'].isin(names)]
+        lfc = pd.to_numeric(d['logfoldchanges'], errors='coerce')
+        padj = (pd.to_numeric(d['pvals_adj'], errors='coerce') if 'pvals_adj' in d
+                else pd.Series(np.nan, index=d.index))
+        sig = padj < fdr
+        up = set(d.loc[sig & (lfc > 0), 'names'])
+        down = set(d.loc[sig & (lfc < 0), 'names'])
+        out[label] = (up if direction == 'up' else down if direction == 'down'
+                      else {(g, 'up') for g in up} | {(g, 'down') for g in down})
+    return out

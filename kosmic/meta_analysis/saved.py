@@ -210,19 +210,29 @@ def nuclei_analysed(run: MetaRun) -> Optional[int]:
     """The cells (nuclei) the run's study results were made from: the sum,
     over its studies, of the cells in each DE table's pseudobulk donors.
     None when a study's donors file is missing."""
-    from kosmic.paths import pseudobulk_donors_path
     paths, missing = run_study_paths(run)
     if missing or not paths:
         return None
     total = 0
     for path in paths.values():
-        stem = path.name.rsplit('_DE_', 1)[0]
-        donors = pseudobulk_donors_path(path.with_name(f'{stem}_pseudobulk.csv'))
-        try:
-            total += int(pd.read_csv(donors, usecols=['n_cells'])['n_cells'].sum())
-        except (OSError, ValueError, KeyError):
+        cells = de_table_cells(path)
+        if cells is None:
             return None
+        total += cells
     return total
+
+
+def de_table_cells(path) -> Optional[int]:
+    """The cells (nuclei) one DE table was made from: the sum of 'n_cells'
+    in its pseudobulk donors file. None when that file is missing."""
+    from kosmic.paths import pseudobulk_donors_path
+    path = Path(path)
+    stem = path.name.rsplit('_DE_', 1)[0]
+    donors = pseudobulk_donors_path(path.with_name(f'{stem}_pseudobulk.csv'))
+    try:
+        return int(pd.read_csv(donors, usecols=['n_cells'])['n_cells'].sum())
+    except (OSError, ValueError, KeyError):
+        return None
 
 
 def runs_by_cell_type(run: MetaRun) -> list[MetaRun]:

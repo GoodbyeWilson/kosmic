@@ -48,9 +48,10 @@ from kosmic.gui.figure_export.pages.leading_edge import LeadingEdgeHeatmapPage
 from kosmic.gui.figure_export.pages.library_gsea import LibraryGseaPage
 from kosmic.gui.figure_export.pages.library_gsea_mountain import LibraryGseaMountainPage
 from kosmic.gui.figure_export.pages.methods_comparison import MethodsVennPage
+from kosmic.gui.figure_export.pages.upset import MethodsUpSetPage, StudyUpSetPage
 from kosmic.gui.figure_export.pages.meta_figures import (
-    LeaveOneOutPage, MetaVolcanoPage,
-    StudyForestPage, VoteLevelsPage,
+    LeaveOneOutPage, MetaVolcanoPage, ReplicatedGenesPage,
+    StudyDECountsPage, StudyForestPage, VoteLevelsPage,
 )
 from kosmic.gui.figure_export.pages.patient_dotplot import PatientDotplotPage
 from kosmic.gui.figure_export.pages.pathway_bubble import PathwayBubblePage
@@ -92,13 +93,17 @@ _PAGE_REGISTRY: list[tuple[str, type[FigurePage]]] = [
     ("Meta-Analysis", MetaVolcanoPage),
     ("Meta-Analysis", StudyForestPage),
     ("Meta-Analysis", LeaveOneOutPage),
+    ("Meta-Analysis", StudyUpSetPage),
     ("Meta-Analysis", VoteLevelsPage),
+    ("Meta-Analysis", StudyDECountsPage),
+    ("Meta-Analysis", ReplicatedGenesPage),
     # The same enrichment figures, drawing the pooled run
     ("Pooled Enrichment", LibraryGseaPage),
     ("Pooled Enrichment", LibraryGseaMountainPage),
     ("Pooled Enrichment", LeadingEdgeHeatmapPage),
     # Methods Comparison (ADR-017)
     ("Methods Comparison", MethodsVennPage),
+    ("Methods Comparison", MethodsUpSetPage),
 ]
 
 # Sections of the figure list: (key, switch label, groups). Each group is
