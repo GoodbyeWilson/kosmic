@@ -23,7 +23,7 @@ A figure whose results are not available is greyed in the list, and its tooltip 
 | Group | Figures | Draws on |
 |---|---|---|
 | Embeddings | [UMAP / t-SNE](umap.md) | The study's dataset, with an embedding |
-| Cell Types | [Marker Dot Plot](marker_dotplot.md), [Marker Score UMAPs](marker_scores.md), [Cell-Type Composition](composition.md) | The study's dataset and its cell-type labels |
+| Cell Types | [Marker Dot Plot](marker_dotplot.md), [Marker Score UMAPs](marker_scores.md), [Cell-Type Composition](composition.md), [Label Agreement](label_agreement.md) | The study's dataset and its cell-type labels; Label Agreement also needs a second label column |
 | Single-cell QC | [QC Violins](qc_violins.md), [Variable Genes](variable_genes.md) | The study's dataset; QC Violins also reads the QC limits from the study's provenance record |
 | Single-cell QC | [Cell Filtering](cell_filtering.md) | The study's provenance record, which holds the cells removed at each step |
 | Clustering | [PCA Elbow](elbow.md) | The study's dataset, after PCA |

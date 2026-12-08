@@ -43,6 +43,7 @@ from kosmic.gui.figure_export.pages.cell_types import (
 from kosmic.gui.figure_export.pages.dataset_summary import DatasetSummaryPage
 from kosmic.gui.figure_export.pages.elbow import PCAElbowPage
 from kosmic.gui.figure_export.pages.fgsea import FgseaPage
+from kosmic.gui.figure_export.pages.label_agreement import LabelAgreementPage
 from kosmic.gui.figure_export.pages.gene_heatmap import GeneHeatmapPage
 from kosmic.gui.figure_export.pages.leading_edge import LeadingEdgeHeatmapPage
 from kosmic.gui.figure_export.pages.library_gsea import LibraryGseaPage
@@ -70,6 +71,7 @@ _PAGE_REGISTRY: list[tuple[str, type[FigurePage]]] = [
     ("Cell Types", MarkerDotPlotPage),
     ("Cell Types", MarkerScoreUMAPPage),
     ("Cell Types", CompositionPage),
+    ("Cell Types", LabelAgreementPage),
     # Single-cell QC
     ("Single-cell QC", QCViolinsPage),
     ("Single-cell QC", CellFilteringPage),

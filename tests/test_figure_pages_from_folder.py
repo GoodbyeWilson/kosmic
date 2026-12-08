@@ -79,7 +79,8 @@ def test_every_scrna_and_de_figure_draws_from_the_folder(app, study):
         assert _draw(app, page), (page.TITLE, page._status_lbl.text())
         drawn.append(page.TITLE)
     assert unavailable == [], unavailable
-    assert len(drawn) == 18          # the two over-representation figures are gone
+    # The two over-representation figures are gone; Label Agreement was added.
+    assert len(drawn) == 19
 
 
 def test_a_figure_whose_input_was_not_saved_says_what_to_run(app, tmp_path):
