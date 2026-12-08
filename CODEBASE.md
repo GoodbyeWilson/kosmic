@@ -229,7 +229,11 @@ current selection and the Enrichment step's last runs on the pooled gene
 list. When that workspace holds no run, `kosmic/meta_analysis/saved.py`
 builds the same keys from a run saved under `meta_analysis/`, loading
 each pooled study's table with the workspace's own loader
-(`load_study_de`). Figures loads no matrix whole and starts no load in
+(`load_study_de`). The DE Genes by Study figure also reads every
+study's saved per-cell-type DESeq2 table on the selection's counts
+directly from the project (`kosmic/meta_analysis/across_studies.py`), so
+it covers cell types that have no meta-analysis run.
+Figures loads no matrix whole and starts no load in
 another workspace, and it never writes a study's dataset file.
 
 **Methods Comparison** operates on the project (ADR-017). For one counts
