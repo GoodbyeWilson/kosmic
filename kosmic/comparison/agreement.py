@@ -118,9 +118,20 @@ def apply_rule(results: pd.DataFrame, rule: Rule, methods=None) -> pd.DataFrame:
     return out
 
 
-def call_sets(table: pd.DataFrame) -> dict:
-    """``{method: set of genes}`` called in a table from :func:`apply_rule`."""
-    return {m: set(table.loc[(table['method'] == m) & table['significant'], 'gene'])
+def call_sets(table: pd.DataFrame, direction: str = 'any') -> dict:
+    """``{method: set of genes}`` called in a table from :func:`apply_rule`.
+
+    ``direction`` 'up' or 'down' keeps the genes a method calls with that
+    direction (its ``direction`` 1 or -1); 'any' keeps every call.
+    """
+    keep = table['significant']
+    if direction == 'up':
+        keep = keep & (table['direction'] > 0)
+    elif direction == 'down':
+        keep = keep & (table['direction'] < 0)
+    elif direction != 'any':
+        raise ValueError(f"direction must be 'any', 'up' or 'down', not {direction!r}")
+    return {m: set(table.loc[(table['method'] == m) & keep, 'gene'])
             for m in methods_in(table)}
 
 

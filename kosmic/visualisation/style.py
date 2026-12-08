@@ -42,6 +42,12 @@ MISSING_COLOR = '#E6E6E6'
 # Condition groups: the disease group takes the up colour, control the down.
 DISEASE_COLOR = UP_COLOR
 CONTROL_COLOR = DOWN_COLOR
+# Genes called by merged pseudobulk and a meta-analysis method (both), by
+# merged pseudobulk only, and by meta-analysis only (FG), in the Methods
+# Comparison's figures.
+BOTH_METHODS_COLOR = '#A3703F'
+MERGED_ONLY_COLOR = '#E8913A'
+META_ONLY_COLOR = FG
 # Categories that carry no direction (e.g. enriched terms): soft colours
 # with no red, blue or grey, so they never read as up, down or ns.
 CATEGORY_COLORS = ['#8DD3C7', '#BEBADA', '#FDB462', '#B3DE69',
