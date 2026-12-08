@@ -2147,7 +2147,11 @@ class GeneDEPage(SidebarTabbedPage):
         done.clicked.connect(dlg.accept)
         foot.addWidget(done)
         outer.addLayout(foot)
-        dlg.setFixedWidth(500)
+        # At least as wide as its widest row: a fixed width narrower than
+        # the gene filter line ("Test a gene with at least ...") cut the
+        # label short.
+        dlg.ensurePolished()
+        dlg.setFixedWidth(max(500, outer.totalMinimumSize().width()))
 
         def _live(_=None):
             # Only where the plain line cannot say it: a pooled dataset

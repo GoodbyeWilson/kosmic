@@ -122,3 +122,17 @@ def test_ambient_check_offers_only_contamination_measures(ws):
     names = [page.spill_metric_combo.itemText(i)
              for i in range(page.spill_metric_combo.count())]
     assert names == ["Cardiomyocyte (cardiac snRNA)", "DecontX estimate"]
+
+
+def test_advanced_settings_is_wide_enough_for_its_rows(ws):
+    """The dialog had a fixed width narrower than the gene filter line, which
+    cut "Test a gene with at least" short. Every label gets its full width."""
+    from PyQt6.QtWidgets import QLabel
+    dlg = ws.gene_de_page._advanced_dialog
+    dlg.adjustSize()
+    dlg.layout().activate()
+    assert dlg.width() >= dlg.layout().totalMinimumSize().width()
+    short = [lab.text() for lab in dlg.findChildren(QLabel)
+             if lab.isVisibleTo(dlg) and not lab.wordWrap()
+             and lab.width() < lab.sizeHint().width()]
+    assert short == []
