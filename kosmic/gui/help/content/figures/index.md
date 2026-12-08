@@ -31,12 +31,12 @@ A figure whose results are not available is greyed in the list, and its tooltip 
 | Pathway Activity | [Pathway Bubble](pathway_bubble.md), [Patient Dotplot](patient_dotplot.md) | The study's pathway DE (scoring) |
 | Enrichment | Pathway Enrichment (GSEA) | Preranked GSEA on the Pathway DE page of the DE workspace |
 | Enrichment | Library Enrichment (GSEA), Library GSEA (running enrichment), [Leading-Edge Heatmap](leading_edge.md) | A preranked GSEA run of the study against a library, from the DE workspace's Enrichment page |
-| Meta-Analysis | [Gene Meta-Analysis Volcano](meta_volcano.md), [Gene Forest Plot](meta_forest.md), [Leave-One-Out Sensitivity](meta_loo.md), [Study Agreement](meta_vote_levels.md) | A gene meta-analysis, in the Meta-Analysis workspace or saved in the project |
+| Meta-Analysis | [Gene Meta-Analysis Volcano](meta_volcano.md), [Gene Forest Plot](meta_forest.md), [Leave-One-Out Sensitivity](meta_loo.md), [Study Agreement](meta_vote_levels.md), [DE Genes by Study](meta_de_counts.md), [Replicated Genes](meta_replicated_genes.md) | A gene meta-analysis, in the Meta-Analysis workspace or saved in the project |
 | Meta-Analysis | [Study UpSet](meta_study_upset.md) | A gene meta-analysis whose studies' DE tables are in the project |
 | Pooled Enrichment | Library Enrichment (GSEA), Library GSEA (running enrichment), Leading-Edge Heatmap | A preranked GSEA run of the Meta-Analysis Enrichment step on the pooled genes, in the Meta-Analysis workspace or saved in the project |
 | Methods Comparison | [Genes Called (Venn)](methods_venn.md), [Genes Called (UpSet)](methods_upset.md) | A comparison of merged pseudobulk with meta-analysis, in the Methods Comparison workspace or saved in the project |
 
-The forest and leave-one-out figures of a saved meta-analysis run read each pooled study's DE table from the project. When one of those tables is no longer in the project, these two figures are greyed and the tooltip names the study.
+The forest, leave-one-out, replicated-genes and Study UpSet figures of a saved meta-analysis run read each pooled study's DE table from the project. When one of those tables is no longer in the project, these figures are greyed and the tooltip names the study.
 
 ## Making figures on another computer
 
