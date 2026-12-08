@@ -9,7 +9,8 @@ columns of :data:`COLUMNS`:
 - ``direction``: -1, 0 or 1;
 - ``stat``: the method's statistic (DESeq2 Wald statistic, pooled Z,
   SumRank rank sum, vote counting's signed number of votes);
-- ``pvalue``, ``padj``: raw and BH-adjusted p-values (NA for vote counting);
+- ``pvalue``, ``padj``: the raw p-value and the adjusted p-value the method
+  saved (NA for vote counting); none is computed here;
 - ``tested``: whether the method produced a result for the gene (an
   adjusted p-value, or for vote counting a vote result);
 - ``called``: the method's own call under the default rule
@@ -75,12 +76,11 @@ def merged_to_standard(df: pd.DataFrame, alpha: float = None) -> pd.DataFrame:
 
 
 def _pooled_p(df, method, alpha):
+    """The raw p-value and the FDR the run saved (``fdr``); no FDR is
+    computed here (ADR-017 §9), so a table without one tests no gene."""
     from kosmic import DEFAULT_FDR
-    from kosmic.numerical import bh_fdr
     pvalue = _num(df, 'pvals_pooled')
-    padj = _num(df, 'fdr') if 'fdr' in df.columns else pd.Series(
-        bh_fdr(pvalue.values), index=df.index)
-    padj = padj.where(np.isfinite(pvalue))
+    padj = _num(df, 'fdr').where(np.isfinite(pvalue))
     return pvalue, padj, DEFAULT_FDR if alpha is None else alpha
 
 

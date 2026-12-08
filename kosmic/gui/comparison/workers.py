@@ -5,7 +5,7 @@ from kosmic.gui.shared.widgets import BaseWorker
 
 
 class CheckWorker(BaseWorker):
-    """Resolve the merged design and find the saved merged run.
+    """Resolve the merged design and find every method's saved result.
     Emits 'finished_ok' with a ``kosmic.comparison.run.Check``."""
 
     def __init__(self, project, selection):

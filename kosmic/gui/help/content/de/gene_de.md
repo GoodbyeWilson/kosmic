@@ -68,7 +68,7 @@ the whole transcriptome -- and the study's own expression filter still
 applies within the list. The methods text records the choice.
 
 The meta-analysis may test fewer genes than the atlas holds, when its
-gene-set settings are used (see [Gene Meta-Analysis](../meta/gene_ma.md#gene-set)).
+gene-set settings are used (see [Gene Meta-Analysis](../meta/gene_ma.md#genes-pooled)).
 For the merged analysis to test the same genes, tick **Per cell type: only
 the genes its meta-analysis tested** and run within each cell type on the
 atlas. Each cell type is then corrected and reported over the genes its
