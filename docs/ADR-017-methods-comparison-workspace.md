@@ -1,6 +1,6 @@
 # ADR-017: A Methods Comparison workspace for merged pseudobulk and meta-analysis
 
-- Status: Accepted (Kirk, 2026-11-26)
+- Status: Accepted (Kirk, 2026-11-26); amended 2026-12-08 (§9)
 - Extends: ADR-010 (Figures reads a workspace through `figure_inputs()`),
   ADR-015 (DE outputs per counts and cell type)
 
@@ -257,13 +257,53 @@ was made with and compares every method over the same genes.
   characteristics. Both are saved (`genes.csv`, `method_groups.csv`) and
   shown on the page. REML is pooled for them when it is not compared.
 
+### 9. Amendment (2026-12-08): saved results only
+
+The comparison must not produce numbers of its own. Every result it
+compares is one the DE or Meta-Analysis workspace saved, so each number
+in a comparison can be traced to a saved KOSMIC output. This replaces the
+parts of §3, §4 and §8 that computed results:
+
+- **Meta-analysis methods.** Each method is read from a saved
+  single-method run with the selection's settings (§3), with the FDR that
+  run saved (`fdr_<key>`, else `fdr`). No method is pooled again. A
+  method with no such run, or whose run saved no FDR, is reported as
+  missing.
+- **Merged pseudobulk.** The atlas's saved run is read. It is never
+  fitted or refitted here: *Resolve* is removed from the mismatch dialog
+  (§4), which offers *Run anyway* and *Cancel*. A missing run is reported
+  as missing.
+- **FDR.** `fdr_over` is removed from the rule (§8): every call uses the
+  adjusted p-value the method saved, and the genes compared are those with
+  one in every p-value method. Merged pseudobulk's FDR has the
+  meta-analysis methods' denominator when its run corrected over the
+  meta-analysis genes (the Gene DE option for a per-cell-type run, ADR-016).
+  When the saved merged run corrected over every gene, the page and the
+  comparison's parameters say so.
+- **Per-gene summaries (§8).** REML's columns come from its saved run.
+  Without one they are empty, and the log says where to make it.
+- **Missing results.** Before a run, the page lists each chosen method with
+  no usable saved result, why, and where to make it: Gene DE on the atlas
+  with the studies' design for merged pseudobulk, Gene Meta-Analysis with
+  that method on its own for a meta-analysis method. A run leaves those
+  methods out and records them (`missing` in `params.json`). With fewer
+  than two methods left, nothing runs.
+- **Comparisons saved earlier.** A comparison saved with
+  `fdr_over='compared'`, or with a method pooled here, is shown as saved
+  with a note that an earlier KOSMIC computed it. Re-cutting it under
+  another rule uses each method's saved FDR.
+
+The cost is that a comparison needs the merged and meta-analysis runs made
+first in their own workspaces. In exchange, the comparison never reports a
+result that differs from the one the user sees in those workspaces.
+
 ## Consequences
 
 - Users can compare merged pseudobulk with meta-analysis, and export the
   figure, within KOSMIC rather than in separate scripts.
 - A project gains a `methods_comparison/` folder beside `meta_analysis/`.
-- Fitting the merged model reads `master.h5ad`, which can take minutes
-  for a large atlas. This happens only when no matching saved run exists.
+- The merged and meta-analysis runs are made in their own workspaces
+  before a comparison (§9); the comparison itself only reads files.
 - The covariate mapping in §4 handles only sex columns. A future
   covariate that Combine renames would need its own rule; until then, it
   is reported as missing.

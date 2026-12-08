@@ -1,14 +1,16 @@
-"""Merged pseudobulk: finding the atlas's saved run and fitting it (ADR-017 §3)."""
+"""Merged pseudobulk: finding the atlas's saved run, and saying where to make one
+(ADR-017 §3, §9)."""
 import json
 
-import numpy as np
 import pandas as pd
 import pytest
 
 anndata = pytest.importorskip("anndata")
 
 from kosmic.comparison.design import Design  # noqa: E402
-from kosmic.comparison.merged import find_saved_merged, run_merged  # noqa: E402
+from kosmic.comparison.merged import (  # noqa: E402
+    fdr_scope_note, find_saved_merged, where_to_fit,
+)
 
 CT = 'Ventricular Cardiomyocyte'
 
@@ -55,56 +57,15 @@ def test_no_atlas_folder_means_no_saved_run(tmp_path):
     assert find_saved_merged(tmp_path, _design()) is None
 
 
-def _write_atlas(project, seed=0):
-    """Two studies, 3 disease and 3 control donors each, both sexes in each arm."""
-    rng = np.random.default_rng(seed)
-    rows = []
-    for study in ('S1', 'S2'):
-        for role in ('disease', 'control'):
-            for i in range(3):
-                for _ in range(20):
-                    rows.append((study, f'{study}_{role}{i}', role, ('female', 'male')[i % 2], CT))
-    obs = pd.DataFrame(rows, columns=['study', 'sample', '_role', 'sex', 'cell_type'])
-    obs.index = [f'c{i}' for i in range(len(obs))]
-    X = rng.poisson(8, size=(len(obs), 60)).astype(np.float32)
-    X[obs['_role'].values == 'disease', 0] *= 4   # one clearly changed gene
-    a = anndata.AnnData(X=X, obs=obs, var=pd.DataFrame(index=[f'G{i}' for i in range(60)]))
-    path = project / '_master/processed_data/master.h5ad'
-    path.parent.mkdir(parents=True)
-    a.write_h5ad(path)
+def test_where_to_fit_names_the_screen_and_the_design():
+    text = where_to_fit(_design())
+    assert 'Gene DE on the atlas (_master)' in text and 'Run per cell type' in text
+    assert CT in text and 'original counts' in text and '~sex + study + condition' in text
+    assert 'only the genes its meta-analysis tested' in text
 
 
-def test_run_merged_fits_the_design_and_saves_it_for_the_atlas(tmp_path):
-    _write_atlas(tmp_path)
-    saved = run_merged(tmp_path, _design())
-    assert saved.matches
-    assert saved.record['design'] == '~sex + study + condition'
-    table = saved.read()
-    assert 'G0' in set(table['names']) and len(table) > 10
-    assert saved.path.parent.name == 'Ventricular_Cardiomyocyte'
-
-
-def test_run_merged_refuses_a_covariate_the_atlas_lacks(tmp_path):
-    _write_atlas(tmp_path)
-    with pytest.raises(ValueError, match='batch'):
-        run_merged(tmp_path, _design(unresolved=['batch']))
-
-
-def test_run_merged_refuses_counts_the_atlas_does_not_hold(tmp_path):
-    _write_atlas(tmp_path)
-    with pytest.raises(ValueError, match='decontX counts'):
-        run_merged(tmp_path, _design(counts='decontX_counts'))
-
-
-def test_run_merged_uses_and_records_the_studies_filters(tmp_path):
-    _write_atlas(tmp_path)
-    filters = {'detection_min_pct': 0.0, 'detection_min_donor_frac': 0.5,
-               'detection_study_col': None, 'deseq2_independent_filter': False,
-               'deseq2_cooks_filter': True, 'filter_min_count': 10, 'filter_min_samples': 0,
-               'exclude_gene_groups': []}
-    saved = run_merged(tmp_path, _design(filters=filters, fdr_scope='genome'))
-    assert saved.matches
-    assert saved.record['filters'] == {**filters, 'detection_study_col': 'study'}
-    assert saved.record['fdr_scope'] == 'genome'
-    # Independent filtering off: no gene is marked as removed by it.
-    assert 'independent_filter' not in set(saved.read().get('filter_status', []))
+def test_a_merged_fdr_over_the_meta_analysis_genes_needs_no_note():
+    assert fdr_scope_note({'fdr_scope': 'meta_genes'}) == ''
+    assert fdr_scope_note({'fdr_scope': 'gene_sets_and_meta_genes'}) == ''
+    assert 'every gene' in fdr_scope_note({'fdr_scope': 'genome'})
+    assert 'every gene' in fdr_scope_note({})

@@ -81,7 +81,7 @@ def _comparison(window, cell_type: str = 'Ventricular Cardiomyocyte'):
     """Methods Comparison on the first selection of 'cell_type'. When the
     project has no saved comparison for it, one is run (and saved in the
     project's methods_comparison/ folder); a saved merged run whose design
-    differs is left alone, since that would ask Resolve or Run anyway."""
+    differs is left alone, since that would ask Run anyway or Cancel."""
     window._top_bar.set_active("compare")
     window._on_mode_selected("compare")
     page = window._comparison_workspace.compare_page

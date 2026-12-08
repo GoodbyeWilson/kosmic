@@ -16,18 +16,9 @@ the Jaccard index, the fraction of the shared calls with the same
 direction, and the Spearman correlation of the two methods' ranks over
 the shared genes. The last two are reported under every rule.
 
-Where each method's FDR is corrected is part of the rule (``fdr_over``):
-
-- ``compared`` (default): every p-value method is corrected again, with
-  Benjamini-Hochberg, over the genes compared, from its raw p-values, so
-  every method's FDR has the same denominator. A p-value method has tested
-  a gene when it gave a raw p-value; DESeq2's independent filter withholds
-  only the adjusted p-value, and the correction is made again here, as
-  the DE workspace's committed-gene FDR does. Merged pseudobulk fitted
-  genome-wide is then corrected over the same genes as the meta-analysis
-  without refitting: the fit, and so the raw p-values, do not depend on it.
-- ``own``: each method's adjusted p-value as the method gave it, and the
-  genes compared are those with one in every method.
+Every call uses the adjusted p-value the method saved: merged pseudobulk's
+DESeq2 FDR over the scope its run recorded, each meta-analysis method's
+FDR from its saved run (ADR-017 §9). No FDR is computed again here.
 
 :func:`gene_characteristics` and :func:`method_groups` describe the genes
 each group of methods calls, from the studies' own results and the REML
@@ -44,7 +35,6 @@ import numpy as np
 import pandas as pd
 
 RULES = ('significance', 'top_n', 'significance_and_direction')
-FDR_SCOPES = ('compared', 'own')
 
 RULE_LABELS = {'significance': 'Adjusted p-value below the threshold (vote counting: vote pass)',
                'top_n': 'The top N genes by rank',
@@ -59,14 +49,10 @@ class Rule:
     rule: str = 'significance'
     alpha: float = 0.05
     top_n: int = 100
-    fdr_over: str = 'compared'
 
     def __post_init__(self):
         if self.rule not in RULES:
             raise ValueError(f"Unknown rule '{self.rule}'; expected one of {RULES}.")
-        if self.fdr_over not in FDR_SCOPES:
-            raise ValueError(f"Unknown FDR scope '{self.fdr_over}'; expected one of "
-                             f"{FDR_SCOPES}.")
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -78,9 +64,7 @@ class Rule:
         text = f"adjusted p < {self.alpha:g} (vote counting: vote pass)"
         text += (", same direction in every method"
                  if self.rule == 'significance_and_direction' else '')
-        return text + ("; each method's FDR corrected over the genes compared"
-                       if self.fdr_over == 'compared' else
-                       "; each method's FDR as the method gave it")
+        return text + "; each method's FDR as the method saved it"
 
 
 def methods_in(results: pd.DataFrame) -> list:
@@ -88,22 +72,10 @@ def methods_in(results: pd.DataFrame) -> list:
     return list(dict.fromkeys(results['method']))
 
 
-def _testable(results: pd.DataFrame, fdr_over: str = 'own') -> pd.Series:
-    """Whether each row's method tested its gene: under ``own``, the
-    standard table's ``tested``; under ``compared``, a raw p-value for a
-    p-value method (vote counting keeps ``tested``)."""
-    tested = results['tested'].astype(bool)
-    if fdr_over != 'compared':
-        return tested
-    p = pd.to_numeric(results['pvalue'], errors='coerce')
-    vote = results['method'] == 'ma_vote'
-    return (vote & tested) | (~vote & np.isfinite(p))
-
-
-def shared_universe(results: pd.DataFrame, methods=None, fdr_over: str = 'own') -> set:
+def shared_universe(results: pd.DataFrame, methods=None) -> set:
     """The genes every one of ``methods`` tested."""
     methods = list(methods or methods_in(results))
-    tested = results[_testable(results, fdr_over) & results['method'].isin(methods)]
+    tested = results[results['tested'].astype(bool) & results['method'].isin(methods)]
     counts = tested.groupby('gene')['method'].nunique()
     return set(counts.index[counts == len(methods)])
 
@@ -114,26 +86,14 @@ def apply_rule(results: pd.DataFrame, rule: Rule, methods=None) -> pd.DataFrame:
 
     Every gene of the input is kept, so the table can be re-cut under
     another rule; ``significant`` is False outside the shared genes.
-    ``padj_used`` is the adjusted p-value the call uses: under
-    ``fdr_over='compared'`` the method's raw p-values corrected over the
-    shared genes (NA outside them), else the method's own.
+    ``padj_used`` is the adjusted p-value the call uses, the method's own.
     """
-    from kosmic.numerical import bh_fdr
-
     methods = list(methods or methods_in(results))
     out = results[results['method'].isin(methods)].copy()
-    universe = shared_universe(out, methods, rule.fdr_over)
+    universe = shared_universe(out, methods)
     out['in_universe'] = out['gene'].isin(universe)
     vote = out['method'] == 'ma_vote'
-    if rule.fdr_over == 'compared':
-        used = pd.Series(np.nan, index=out.index, dtype=float)
-        for m in methods:
-            rows = out.index[(out['method'] == m) & out['in_universe'] & ~vote]
-            if len(rows):
-                used[rows] = bh_fdr(pd.to_numeric(out.loc[rows, 'pvalue']).to_numpy(float))
-        out['padj_used'] = used
-    else:
-        out['padj_used'] = pd.to_numeric(out['padj'], errors='coerce')
+    out['padj_used'] = pd.to_numeric(out['padj'], errors='coerce')
     if rule.rule == 'top_n':
         # Within the shared genes, in the method's own order: p-value, then
         # larger |effect| (vote counting: its rank, by votes).

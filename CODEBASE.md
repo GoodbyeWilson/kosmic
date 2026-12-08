@@ -237,17 +237,17 @@ source and cell type, it compares the genes called by merged pseudobulk
 with the genes called by REML, SumRank, Stouffer and vote counting.
 Merged pseudobulk is a single DESeq2 model on the shared atlas (`_master`).
 
-- **Merged pseudobulk input.** The workspace reads `_master`'s saved DE
-  run when its recorded design matches the per-study designs, plus
-  `study`. It compares covariates after mapping each study's sex column
-  to the atlas's `sex` (`kosmic/comparison/design.py`). With no saved
-  run, it fits the model with `run_de_by_cell_type` and saves the run in
-  `_master`'s statistics folder. When the designs differ, a dialog lets
-  the user refit with the matched design (Resolve), use the saved run
-  and record the mismatch (Run anyway), or cancel.
-- **Meta-analysis input.** It reads a saved single-method run under
-  `meta_analysis/`. Otherwise it pools the method again from the saved
-  per-study tables.
+- **Saved results only.** The workspace reads results the DE and
+  Meta-Analysis workspaces saved; it fits, pools and corrects nothing
+  (ADR-017 §9). A method with no usable saved result is left out, and the
+  page says where to make it.
+- **Merged pseudobulk input.** `_master`'s saved DE run for the counts
+  and cell type. Its design is compared with the per-study designs plus
+  `study`, after mapping each study's sex column to the atlas's `sex`
+  (`kosmic/comparison/design.py`). When they differ, a dialog lets the
+  user use the saved run and record the mismatch (Run anyway) or cancel.
+- **Meta-analysis input.** A saved single-method run under
+  `meta_analysis/` with the selection's settings, with the FDR it saved.
 - **Output.** It writes the comparison to
   `methods_comparison/<counts>/<selection>/` (`results.csv`,
   `pairwise.csv`, `params.json` and `provenance.json`).

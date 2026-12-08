@@ -1,6 +1,6 @@
-"""The Methods Comparison's FDR over the genes compared, the meta-analysis
-gene-set settings it pools with, and the genes each group of methods calls
-(kosmic.comparison.agreement, .ma, .bundle)."""
+"""The Methods Comparison's calls from each method's saved FDR (ADR-017 §9),
+the meta-analysis settings it reads runs by, and the genes each group of
+methods calls (kosmic.comparison.agreement, .ma, .bundle)."""
 import numpy as np
 import pandas as pd
 import pytest
@@ -9,9 +9,8 @@ from kosmic.comparison import bundle as B
 from kosmic.comparison.agreement import (
     Rule, apply_rule, call_sets, gene_characteristics, method_groups, shared_universe,
 )
-from kosmic.comparison.ma import MASettings, _settings_from, pool
+from kosmic.comparison.ma import _settings_from
 from kosmic.comparison.standard import COLUMNS
-from kosmic.numerical import bh_fdr
 
 
 def _rows(method, genes, p, direction, padj=None, tested=None, called=None):
@@ -40,36 +39,24 @@ def table():
     return pd.concat([merged, reml], ignore_index=True)
 
 
-def test_compared_genes_are_those_every_method_gave_a_raw_p_value(table):
-    assert shared_universe(table) == set('ABCDE')                      # own: padj needed
-    assert shared_universe(table, fdr_over='compared') == set('ABCDEF')
+def test_compared_genes_are_those_every_method_saved_an_fdr_for(table):
+    assert shared_universe(table) == set('ABCDE')
 
 
-def test_each_method_is_corrected_again_over_the_genes_compared(table):
+def test_each_method_is_called_with_its_saved_fdr(table, monkeypatch):
+    import kosmic.numerical
+    monkeypatch.setattr(kosmic.numerical, 'bh_fdr',
+                        lambda *a, **k: pytest.fail('no FDR is computed here'))
     out = apply_rule(table, Rule())
-    assert Rule().fdr_over == 'compared'
-    m = out[(out.method == 'pb_merged') & out.in_universe].set_index('gene')
-    expected = bh_fdr(np.array([.001, .004, .01, .2, .5, .002]))
-    assert m.loc[list('ABCDEF'), 'padj_used'].to_numpy() == pytest.approx(expected)
-    assert out.loc[out.gene == 'G', 'padj_used'].isna().all()          # outside
-    assert call_sets(out)['pb_merged'] == set('ABCF')
-
-
-def test_own_keeps_each_methods_adjusted_p_values(table):
-    out = apply_rule(table, Rule(fdr_over='own'))
     m = out[(out.method == 'pb_merged') & out.in_universe].set_index('gene')
     assert list(m['padj_used']) == [.004, .01, .02, .3, .6]
     assert call_sets(out)['pb_merged'] == set('ABC')
 
 
-def test_an_unknown_fdr_scope_is_refused():
-    with pytest.raises(ValueError):
-        Rule(fdr_over='genome')
-
-
-def test_the_rule_text_says_where_fdr_is_corrected():
-    assert 'over the genes compared' in Rule().text
-    assert 'as the method gave it' in Rule(fdr_over='own').text
+def test_the_rule_has_no_fdr_scope():
+    with pytest.raises(TypeError):
+        Rule(fdr_over='compared')
+    assert 'as the method saved it' in Rule().text
 
 
 # --- per gene, and by the methods calling it --------------------------------
@@ -104,7 +91,7 @@ def test_method_groups_summarise_the_genes_each_group_calls():
     t = pd.concat([_rows('pb_merged', list('ABC'), [.001, .001, .9], [1, -1, 1]),
                    _rows('ma_reml', list('ABC'), [.001, .9, .9], [1, -1, 1])],
                   ignore_index=True)
-    groups = method_groups(apply_rule(t, Rule(fdr_over='own')),
+    groups = method_groups(apply_rule(t, Rule()),
                            gene_characteristics(STUDIES, REML)).set_index('methods')
     assert list(groups.index) == ['pb_merged + ma_reml', 'pb_merged']
     assert groups.at['pb_merged + ma_reml', 'genes'] == 1
@@ -121,31 +108,38 @@ def test_a_saved_comparison_keeps_its_genes_and_groups(tmp_path):
     folder = bundle.save(tmp_path, 'decontX_counts/Endothelial_Cell')
     assert (folder / B.GROUPS_FILE).is_file() and (folder / B.GENES_FILE).is_file()
     again = B.load(folder)
-    assert again.rule.fdr_over == 'compared'
+    assert 'earlier_note' not in again.params
     pd.testing.assert_frame_equal(again.method_groups, bundle.method_groups,
                                   check_dtype=False)
-    assert again.recut(Rule(fdr_over='own')).genes is not None
+    assert again.recut(Rule('top_n', top_n=1)).genes is not None
 
 
-def test_a_comparison_saved_before_the_fdr_scope_reads_as_own(tmp_path):
-    t = _rows('pb_merged', list('AB'), [.01, .9], [1, 1])
-    folder = B.ComparisonBundle.build(t, Rule(fdr_over='own'), {}).save(tmp_path, 'c/x')
+def _resave(folder, change):
     import json
     params = json.loads((folder / B.PARAMS_FILE).read_text())
-    params['rule'].pop('fdr_over')
+    change(params)
     (folder / B.PARAMS_FILE).write_text(json.dumps(params))
-    assert B.load(folder).rule.fdr_over == 'own'
 
 
-# --- the meta-analysis gene set ----------------------------------------------
+def test_a_comparison_that_recomputed_fdr_loads_as_saved_and_is_labelled(tmp_path):
+    t = _rows('pb_merged', list('AB'), [.01, .9], [1, 1])
+    folder = B.ComparisonBundle.build(t, Rule(), {}).save(tmp_path, 'c/x')
+    _resave(folder, lambda p: p['rule'].update(fdr_over='compared'))
+    old = B.load(folder)
+    assert old.rule == Rule() and 'corrected each method' in old.params['earlier_note']
+    assert 'earlier_note' not in old.recut(Rule()).params      # re-cut: saved FDRs
 
-def _de(names, seed):
-    rng = np.random.default_rng(seed)
-    n = len(names)
-    return pd.DataFrame({'names': names, 'logfoldchanges': rng.normal(0, 1, n),
-                         'se': rng.uniform(.1, .3, n), 'pvals': rng.uniform(.001, .9, n),
-                         'pct_disease': .5, 'pct_control': .5})
 
+def test_a_comparison_that_pooled_a_method_stays_labelled_after_a_recut(tmp_path):
+    t = _rows('pb_merged', list('AB'), [.01, .9], [1, 1])
+    folder = B.ComparisonBundle.build(
+        t, Rule(), {'sources': {'ma_reml': {'source': 'pooled'}}}).save(tmp_path, 'c/x')
+    old = B.load(folder)
+    assert 'pooled REML itself' in old.params['earlier_note']
+    assert 'pooled REML itself' in old.recut(Rule()).params['earlier_note']
+
+
+# --- the meta-analysis settings saved runs are read by ------------------------
 
 def test_the_saved_runs_gene_set_settings_are_read():
     s = _settings_from({'min_studies': 3, 'current_symbols_only': True,
@@ -153,15 +147,3 @@ def test_the_saved_runs_gene_set_settings_are_read():
     assert s.current_symbols_only and s.drop_inconsistent_merges
     old = _settings_from({'min_studies': 3}, 'old.csv')
     assert not old.current_symbols_only and not old.drop_inconsistent_merges
-
-
-def test_pooling_uses_the_gene_set_settings():
-    names = ['TTN', 'NPPA', 'HNRNPU', 'ENSG00000000001']
-    tables = [(f'S{i}', _de(names, i)) for i in range(3)]
-    plain = MASettings(min_studies=3, filter_active=False, filter_threshold=None,
-                       filter_stat=None)
-    assert set(pool(tables, 'reml', plain)['names']) == set(names)
-    rules = MASettings(min_studies=3, filter_active=False, filter_threshold=None,
-                       filter_stat=None, current_symbols_only=True,
-                       drop_inconsistent_merges=True)
-    assert set(pool(tables, 'reml', rules, exclude={'HNRNPU'})['names']) == {'TTN', 'NPPA'}

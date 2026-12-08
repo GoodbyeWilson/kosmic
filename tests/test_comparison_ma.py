@@ -1,4 +1,5 @@
-"""The meta-analysis methods of the comparison and the standard table (ADR-017 §3, §5)."""
+"""The meta-analysis methods of the comparison and the standard table (ADR-017 §3, §5,
+§9: saved runs are read; nothing is pooled)."""
 import json
 
 import numpy as np
@@ -44,12 +45,20 @@ PARAMS = {'min_studies': 5, 'independent_filter': {'active': True, 'threshold': 
                                                    'stat': 'mean_pct'}}
 
 
+def _as_saved(tables, key):
+    """A table as the Meta-Analysis workspace saves it: pooled, with its FDR."""
+    from kosmic.meta_analysis.pooling_dispatch import RULE_METHODS, get_analytical_pool_fn
+    from kosmic.numerical import bh_fdr
+    df = get_analytical_pool_fn(key, 5)([t for _n, t in tables], min_studies=5)
+    if key not in RULE_METHODS:
+        df['fdr'] = bh_fdr(df['pvals_pooled'].values)
+    return df
+
+
 @pytest.mark.parametrize('key', ['reml', 'sumrank', 'stouffer', 'vote_count'])
-def test_each_method_pools_and_converts_to_the_standard_table(tables, key):
-    settings = ma.MASettings(min_studies=5, filter_active=False, filter_threshold=None,
-                             filter_stat=None)
+def test_each_methods_saved_table_converts_to_the_standard_table(tables, key):
     mid = {v: k for k, v in ma.MA_METHODS.items()}[key]
-    std = to_standard(mid, ma.pool(tables, key, settings))
+    std = to_standard(mid, _as_saved(tables, key))
     assert list(std.columns) == COLUMNS and (std['method'] == mid).all()
     assert std['gene'].is_unique and std['tested'].all()
     top = std.sort_values('rank').head(8)
@@ -94,10 +103,10 @@ def test_a_saved_single_method_run_with_the_same_settings_is_read(tmp_path, monk
     assert out['ma_reml'].table['fdr'].tolist() == [2e-5, 0.7]
 
 
-def test_a_saved_run_of_other_studies_or_settings_is_pooled_again(tmp_path, tables,
-                                                                   monkeypatch):
+def test_a_saved_run_of_other_settings_is_missing_and_says_where_to_run_it(tmp_path,
+                                                                           monkeypatch):
     monkeypatch.setattr('kosmic.meta_analysis.saved.study_tables',
-                        lambda *a, **k: (tables, []))
+                        lambda *a, **k: pytest.fail('should not pool'))
     _save_run(tmp_path, ['reml'], {**PARAMS, 'min_studies': 3})        # older: other settings
     _save_run(tmp_path, ['reml', 'sumrank'], PARAMS)                    # newest: the settings
     import os
@@ -106,8 +115,12 @@ def test_a_saved_run_of_other_studies_or_settings_is_pooled_again(tmp_path, tabl
     os.utime(tmp_path / 'meta_analysis' / SEL / 'consensus_reml_sumrank_analytical.csv',
              (later, later))
     out = ma.load_ma(tmp_path, SEL, NAMES, ['ma_reml', 'ma_sumrank'])
-    assert out['ma_reml'].source == 'pooled' and 'other settings' in out['ma_reml'].note
-    assert out['ma_sumrank'].source == 'pooled'
+    assert out['ma_reml'].source == 'missing' and 'other settings' in out['ma_reml'].note
+    assert out['ma_reml'].table is None
+    assert 'Gene Meta-Analysis' in out['ma_reml'].note and 'REML ticked on its own' in \
+        out['ma_reml'].note
+    assert out['ma_sumrank'].source == 'missing'
+    assert 'No saved single-method run' in out['ma_sumrank'].note
     assert out['ma_reml'].settings['min_studies'] == 5
     # A run of other studies is not one of this selection's.
     assert ma.saved_runs(tmp_path, SEL, NAMES[:4]) == []
@@ -124,8 +137,24 @@ def test_no_minimum_votes_equals_every_study(tmp_path, monkeypatch):
     assert to_standard('ma_vote', out['ma_vote'].table)['called'].tolist() == [True]
 
 
-def test_a_missing_study_table_is_an_error(tmp_path, monkeypatch):
-    monkeypatch.setattr('kosmic.meta_analysis.saved.study_tables',
-                        lambda *a, **k: ([], ['S1_Ventricular_Cardiomyocyte']))
-    with pytest.raises(ValueError, match='S1_Ventricular'):
-        ma.load_ma(tmp_path, SEL, NAMES, ['ma_reml'])
+def test_a_saved_run_without_its_fdr_is_missing_not_corrected_here(tmp_path):
+    _save_run(tmp_path, ['reml'], PARAMS,
+              pd.DataFrame({'names': ['G0'], 'pvals_pooled': [0.01]}))
+    out = ma.load_ma(tmp_path, SEL, NAMES, ['ma_reml'])
+    assert out['ma_reml'].source == 'missing' and 'no FDR column' in out['ma_reml'].note
+
+
+def test_a_table_without_an_fdr_tests_no_gene():
+    df = pd.DataFrame({'names': ['A'], 'logfoldchanges': [1.0], 'z_stat': [5.0],
+                       'pvals_pooled': [1e-8]})
+    std = to_standard('ma_reml', df)
+    assert not std['tested'].any() and std['padj'].isna().all()
+
+
+def test_locating_reads_no_table(tmp_path, monkeypatch):
+    path = _save_run(tmp_path, ['reml'], PARAMS,
+                     pd.DataFrame({'names': ['G0'], 'pvals_pooled': [0.01], 'fdr_reml': [.02]}))
+    out = ma.locate_ma(tmp_path, SEL, NAMES, ['ma_reml', 'ma_stouffer'])
+    assert out['ma_reml'].source == 'saved' and out['ma_reml'].path == path
+    assert out['ma_reml'].table is None
+    assert out['ma_stouffer'].source == 'missing'

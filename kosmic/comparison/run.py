@@ -3,22 +3,25 @@
 :func:`available_selections` lists the project's counts and cell types
 with a per-study DESeq2 run in at least two studies, the shared atlas
 excluded. :func:`check` resolves the merged design for one of them and
-finds the atlas's saved merged run. :func:`run_comparison` collects every
-method's result, builds the comparison and saves it.
+finds the saved results every method would be read from: the atlas's
+merged run and the meta-analysis runs. :func:`run_comparison` reads them,
+builds the comparison and saves it.
 
-What happens to merged pseudobulk is chosen by ``merged_action``:
+Nothing is fitted, pooled or corrected here (ADR-017 §9). A method with no
+usable saved result is left out of the comparison, and its note says where
+to make it; at least two methods must remain.
 
-- ``'auto'``: the saved run when it matches the design, a new fit when
-  there is no saved run; a saved run that does not match is an error,
-  because the user has to choose (the page asks first);
-- ``'refit'``: fit again with the matched design (Resolve), replacing the
-  saved run;
+What happens to a saved merged run is chosen by ``merged_action``:
+
+- ``'auto'``: the saved run when it matches the design; a saved run that
+  does not match is an error, because the user has to choose (the page
+  asks first);
 - ``'saved'``: use the saved run as it is (Run anyway); the differences
   are recorded in the comparison's parameters.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 import pandas as pd
@@ -26,14 +29,14 @@ import pandas as pd
 from kosmic.comparison.agreement import Rule, gene_characteristics
 from kosmic.comparison.bundle import ComparisonBundle
 from kosmic.comparison.design import Design, load_design
-from kosmic.comparison.ma import MA_METHODS, load_ma
+from kosmic.comparison.ma import MA_METHODS, load_ma, locate_ma
 from kosmic.comparison.merged import (
-    DEFAULT_FILTERS_NOTE, SavedMerged, find_saved_merged, run_merged,
+    DEFAULT_FILTERS_NOTE, SavedMerged, fdr_scope_note, find_saved_merged, where_to_fit,
 )
 from kosmic.comparison.standard import METHOD_LABELS, to_standard
 
 ALL_METHODS = ('pb_merged', *MA_METHODS)
-MERGED_ACTIONS = ('auto', 'refit', 'saved')
+MERGED_ACTIONS = ('auto', 'saved')
 
 
 @dataclass(frozen=True)
@@ -106,28 +109,49 @@ def available_selections(project, method: str = 'deseq2') -> list:
 
 @dataclass
 class Check:
-    """The merged design for a selection and the atlas's saved run."""
+    """The merged design for a selection, the atlas's saved run and where
+    each meta-analysis method's saved run is (``ma.locate_ma``)."""
 
     design: Design
     saved: Optional[SavedMerged]
+    ma: dict = field(default_factory=dict)
 
     @property
     def needs_choice(self) -> bool:
-        """Whether the user has to choose between Resolve and Run anyway."""
+        """Whether the user has to choose between Run anyway and Cancel."""
         return self.saved is not None and not self.saved.matches
+
+    def missing(self, methods=ALL_METHODS) -> dict:
+        """``{method: note}`` for the methods with no usable saved result,
+        each note saying where to make it."""
+        out = {}
+        if 'pb_merged' in methods and self.saved is None:
+            out['pb_merged'] = ("No saved merged pseudobulk run on the atlas for this "
+                                "counts source and cell type. " + where_to_fit(self.design))
+        for mid in methods:
+            res = self.ma.get(mid)
+            if res is not None and res.source != 'saved':
+                out[mid] = res.note
+        return out
 
 
 def check(project, selection: Selection) -> Check:
-    """Resolve the merged design and find the saved merged run."""
+    """Resolve the merged design and find every method's saved result."""
     design = load_design(project, selection.de_paths)
-    return Check(design, find_saved_merged(project, design))
+    return Check(design, find_saved_merged(project, design),
+                 locate_ma(project, selection.path, list(selection.names), list(MA_METHODS)))
 
 
 def run_comparison(project, selection: Selection, methods, rule: Rule, *,
                    merged_action: str = 'auto', checked: Optional[Check] = None,
                    de_method: str = 'deseq2',
                    progress: Optional[Callable[[str], None]] = None) -> ComparisonBundle:
-    """Collect the methods' results, compare them and save the comparison."""
+    """Read the methods' saved results, compare them and save the comparison.
+
+    Methods without a usable saved result are left out and recorded in the
+    parameters (``missing``); a ValueError is raised when fewer than two
+    remain, naming where each missing result is made.
+    """
     if merged_action not in MERGED_ACTIONS:
         raise ValueError(f"merged_action must be one of {MERGED_ACTIONS}")
     methods = [m for m in ALL_METHODS if m in set(methods)]
@@ -136,44 +160,45 @@ def run_comparison(project, selection: Selection, methods, rule: Rule, *,
     say = progress or (lambda _m: None)
     checked = checked or check(project, selection)
     design = checked.design
+    missing = checked.missing(methods)
+    for mid, note in missing.items():
+        say(f"{METHOD_LABELS[mid]} left out: {note}")
+    methods = [m for m in methods if m not in missing]
+    if len(methods) < 2:
+        raise ValueError("Fewer than two methods have saved results to compare.\n"
+                         + '\n'.join(f"{METHOD_LABELS[m]}: {n}" for m, n in missing.items()))
     tables, sources = [], {}
     merged_info: dict = {}
 
     if 'pb_merged' in methods:
         saved = checked.saved
-        if merged_action == 'refit' or saved is None:
-            if saved is None:
-                say("No saved merged pseudobulk run for this selection: fitting it.")
-            merged = run_merged(project, design, progress=say)
-            sources['pb_merged'] = {'source': 'fitted', 'path': str(merged.path),
-                                    'note': ('Fitted with the matched design, replacing '
-                                             'the saved run.' if saved is not None else
-                                             'Fitted: there was no saved run.')}
-        elif saved.matches:
-            merged = saved
+        if saved.matches:
             sources['pb_merged'] = {'source': 'saved', 'path': str(saved.path),
                                     'note': 'Read from the saved run; its design matches.'}
         elif merged_action == 'saved':
-            merged = saved
             sources['pb_merged'] = {'source': 'saved', 'path': str(saved.path),
                                     'note': 'Read from the saved run although its design '
                                             'differs (Run anyway).'}
             merged_info['design_differences'] = list(saved.differences)
         else:
             raise ValueError("The saved merged run's design differs from the studies'; "
-                             "choose to refit it or to use it anyway.")
-        merged_info['saved_design'] = (merged.record or {}).get('design')
+                             "choose to use it anyway, or run it again in Gene DE. "
+                             + where_to_fit(design))
+        merged_info['saved_design'] = (saved.record or {}).get('design')
+        scope = fdr_scope_note(saved.record)
+        if scope:
+            merged_info['fdr_scope_note'] = scope
+            say(scope)
         if design.filters is None:
             merged_info['filters_note'] = DEFAULT_FILTERS_NOTE
-        tables.append(to_standard('pb_merged', merged.read(), rule.alpha))
+        tables.append(to_standard('pb_merged', saved.read(), rule.alpha))
 
     ma_ids = [m for m in methods if m in MA_METHODS]
     ma_settings = {}
     reml = None
     if ma_ids:
         results = load_ma(project, selection.path, list(selection.names), ma_ids,
-                          de_method=de_method, counts=selection.counts,
-                          studies=selection.studies, progress=say)
+                          progress=say)
         for mid, res in results.items():
             sources[mid] = {'source': res.source, 'note': res.note,
                             'path': str(res.path) if res.path else None}
@@ -187,7 +212,7 @@ def run_comparison(project, selection: Selection, methods, rule: Rule, *,
               'studies': selection.studies, 'dataset_names': list(selection.names),
               'design_formula': design.formula, 'design_mapping': design.mapping,
               'design_warnings': list(design.warnings), 'merged_action': merged_action,
-              'sources': sources, 'meta_analysis_settings': ma_settings,
+              'sources': sources, 'missing': missing, 'meta_analysis_settings': ma_settings,
               'method_labels': {m: METHOD_LABELS[m] for m in methods}, **merged_info}
     bundle = ComparisonBundle.build(pd.concat(tables, ignore_index=True), rule, params,
                                     methods, genes=genes)
@@ -199,9 +224,9 @@ def run_comparison(project, selection: Selection, methods, rule: Rule, *,
 def _gene_characteristics(project, selection: Selection, de_method: str, reml, rule: Rule,
                           say) -> Optional[pd.DataFrame]:
     """Per gene, from the studies' own DE tables and REML
-    (``agreement.gene_characteristics``). REML is pooled with the comparison's
-    meta-analysis settings when it was not among the methods compared; None
-    when the studies' tables cannot be read."""
+    (``agreement.gene_characteristics``). When REML was not compared, its
+    saved run is read; without one the REML columns are empty and the log
+    says where to make it. None when the studies' tables cannot be read."""
     from kosmic.meta_analysis.saved import study_tables
 
     tables, missing = study_tables(project, list(selection.names), de_method=de_method,
@@ -211,7 +236,9 @@ def _gene_characteristics(project, selection: Selection, de_method: str, reml, r
             + ', '.join(missing or ['any study']) + '.')
         return None
     if reml is None:
-        reml = load_ma(project, selection.path, list(selection.names), ['ma_reml'],
-                       de_method=de_method, counts=selection.counts,
-                       studies=selection.studies)['ma_reml'].table
+        res = load_ma(project, selection.path, list(selection.names), ['ma_reml'])['ma_reml']
+        reml = res.table
+        if reml is None:
+            say("REML's effect, I\u00b2 and prediction interval are left out of the "
+                "per-gene summaries: " + res.note)
     return gene_characteristics(tables, reml, rule.alpha)

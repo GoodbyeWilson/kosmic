@@ -7,7 +7,7 @@ and the parameters. It is saved in
 ``methods_comparison/<counts>/<selection>/`` (``paths.comparison_output_dir``):
 
 - ``results.csv``: the long table, every gene of every method, so the
-  comparison can be cut under another rule without refitting;
+  comparison can be cut under another rule;
 - ``pairwise.csv``: :func:`kosmic.comparison.agreement.pairwise`;
 - ``genes.csv``: per gene, what the studies and REML say about it
   (:func:`kosmic.comparison.agreement.gene_characteristics`), when known;
@@ -42,6 +42,31 @@ GROUPS_FILE = 'method_groups.csv'
 PARAMS_FILE = 'params.json'
 PROVENANCE_STAGE = 'methods_comparison'
 
+#: Shown with a comparison saved by an earlier KOSMIC that computed
+#: results itself (ADR-017 §9).
+EARLIER_FDR_NOTE = (
+    "Saved by an earlier KOSMIC, which corrected each method's p-values again over "
+    "the genes compared, so its calls do not use the FDRs the methods saved.")
+EARLIER_POOL_NOTE = (
+    "Saved by an earlier KOSMIC, which pooled {methods} itself because no saved "
+    "meta-analysis run matched.")
+EARLIER_HINT = "Run the comparison again to replace it."
+
+
+def earlier_note(params: dict, rule: Optional[dict] = None) -> str:
+    """What a comparison saved before ADR-017 §9 computed itself, or ''.
+    ``rule`` is the saved rule, given when its FDR scope still applies (not
+    after a re-cut, which uses each method's saved FDR)."""
+    from kosmic.comparison.standard import METHOD_LABELS
+    parts = []
+    if (rule or {}).get('fdr_over') == 'compared':
+        parts.append(EARLIER_FDR_NOTE)
+    pooled = [METHOD_LABELS.get(m, m) for m, src in (params.get('sources') or {}).items()
+              if (src or {}).get('source') == 'pooled']
+    if pooled:
+        parts.append(EARLIER_POOL_NOTE.format(methods=', '.join(pooled)))
+    return ' '.join(parts + [EARLIER_HINT]) if parts else ''
+
 
 def _kosmic_version() -> Optional[str]:
     from importlib.metadata import PackageNotFoundError, version
@@ -70,10 +95,15 @@ class ComparisonBundle:
                    genes=genes)
 
     def recut(self, rule: Rule, methods=None) -> 'ComparisonBundle':
-        """The same results under another rule or set of methods."""
+        """The same results under another rule or set of methods, called with
+        each method's saved FDR (``padj``)."""
         base = self.results.drop(columns=['in_universe', 'significant', 'padj_used'],
                                  errors='ignore')
-        return ComparisonBundle(apply_rule(base, rule, methods), rule, dict(self.params),
+        params = {k: v for k, v in self.params.items() if k != 'earlier_note'}
+        note = earlier_note(params)
+        if note:
+            params['earlier_note'] = note
+        return ComparisonBundle(apply_rule(base, rule, methods), rule, params,
                                 self.folder, self.genes)
 
     @property
@@ -140,12 +170,13 @@ def load(folder) -> Optional[ComparisonBundle]:
         if col in results.columns:
             results[col] = results[col].astype(str).str.lower().isin(['true', '1'])
     results['rank'] = pd.to_numeric(results['rank'], errors='coerce').astype('Int64')
-    # A comparison saved before the FDR scope was part of the rule used each
-    # method's own adjusted p-values.
-    rule_params = {k: v for k, v in (params.get('rule') or {}).items()
-                   if k in ('rule', 'alpha', 'top_n', 'fdr_over')}
-    rule_params.setdefault('fdr_over', 'own')
-    rule = Rule(**rule_params)
+    saved_rule = params.get('rule') or {}
+    rule = Rule(**{k: v for k, v in saved_rule.items() if k in ('rule', 'alpha', 'top_n')})
+    # Saved before ADR-017 §9: shown as saved, and labelled.
+    params = {k: v for k, v in params.items() if k != 'earlier_note'}
+    note = earlier_note(params, saved_rule)
+    if note:
+        params['earlier_note'] = note
     genes = None
     if (folder / GENES_FILE).is_file():
         try:

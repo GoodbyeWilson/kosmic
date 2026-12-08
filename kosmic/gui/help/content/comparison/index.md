@@ -21,10 +21,10 @@ studies, made on the same counts.
 | Control | What it does |
 |---|---|
 | **Selection** | A cell type and counts source with a DESeq2 run in two or more studies, for example *Ventricular Cardiomyocyte, decontX counts (5 studies)*. |
-| Studies | The studies of the selection, all ticked. Untick a study to leave it out of the meta-analysis methods. Merged pseudobulk is fitted to every study in the atlas, so the page warns when the atlas holds a study that is not ticked. |
+| Studies | The studies of the selection, all ticked. Untick a study to leave it out of the meta-analysis methods. A merged pseudobulk run on the atlas includes every study in the atlas, so the page warns when the atlas holds a study that is not ticked. |
 | **Methods** | The methods compared. At least two must be ticked. |
-| **Calls** | The rule that decides which genes each method calls (below), with its threshold, and **FDR over the genes compared** (ticked by default; below). |
-| **Run comparison** | Collects each method's result, compares them and saves the comparison. |
+| **Calls** | The rule that decides which genes each method calls (below), with its threshold. |
+| **Run comparison** | Reads each method's saved result, compares them and saves the comparison. |
 
 ## The merged pseudobulk design
 
@@ -56,8 +56,8 @@ removed from the design because of a warning.
   counts per donor.
 - The atlas holds donors of studies that the meta-analysis methods do not
   pool (an unticked study, or a study with no run for this cell type), or a
-  pooled study has no donors of the cell type in the atlas. Merged
-  pseudobulk is fitted to the atlas's studies, so the two sides then do not
+  pooled study has no donors of the cell type in the atlas. A merged
+  pseudobulk run includes the atlas's studies, so the two sides then do not
   compare the same studies.
 
 The page also says whether the atlas has a saved merged pseudobulk run for
@@ -70,53 +70,50 @@ so.
 
 ## Running the comparison
 
-**Run comparison** reads or computes each method's result:
+The Methods Comparison reads saved results only. It does not fit merged
+pseudobulk, pool a meta-analysis method or correct a p-value itself, so
+every number it shows is one that the DE or Meta-Analysis workspace saved.
 
-| Method | Read from | Computed when |
+| Method | Read from | Where to make it when it is missing |
 |---|---|---|
-| Merged pseudobulk | The atlas's saved DESeq2 run for the selection, when its design matches | There is no saved run, or you choose **Resolve** (below). It is fitted with the DE workspace's per-cell-type run and saved in the atlas's DE results, so the DE workspace lists it. |
-| REML, SumRank, Stouffer, vote counting | A run of that method alone, saved by the Meta-Analysis workspace for the same studies with the same settings | There is no such run. The method is pooled again from the studies' saved DE tables with the settings of the selection's latest meta-analysis run, or the Meta-Analysis defaults: the minimum number of studies, the expression filter, and the gene-set settings **Current gene symbols only** and **Leave out genes merged inconsistently across studies** (see [Gene Meta-Analysis](../meta/gene_ma.md#gene-set)). |
+| Merged pseudobulk | The atlas's saved DESeq2 run for the selection's counts and cell type | **Differential expression** → **Gene DE** on the atlas (`_master`), **Run per cell type...**, with the covariates of the studies' design plus study, and **Per cell type: only the genes its meta-analysis tested** ticked. |
+| REML, SumRank, Stouffer, vote counting | A run of that method alone, saved by the Meta-Analysis workspace for the same studies with the same settings, with the FDR that run saved | **Meta-analysis** → **Gene Meta-Analysis**, with the same studies, that method ticked on its own and analytical p-values. |
+
+The settings a meta-analysis run must match are those of the selection's
+latest meta-analysis run (or the Meta-Analysis defaults when there is
+none): the minimum number of studies, the expression filter, the gene-set
+settings **Current gene symbols only** and **Leave out genes merged
+unevenly** (see [Gene Meta-Analysis](../meta/gene_ma.md#genes-pooled)) and,
+for vote counting, the minimum number of votes.
+
+Under the design, **Saved results** lists each ticked method that has no
+saved result to read, why (no run, a run with other settings, or a run
+saved by an earlier KOSMIC without its FDR), and where to make it. Those
+methods are left out of the comparison and named under the results. When
+fewer than two ticked methods have a saved result, **Run comparison** shows
+the list and runs nothing.
 
 When the atlas's saved merged run does not match the design, a dialog
-opens before anything runs. It shows the two designs and their differences,
-and offers three choices:
+opens before anything runs. It shows the two designs, their differences
+and where to make a matching run, and offers two choices:
 
-- **Resolve** fits merged pseudobulk again with the matched design and
-  replaces the saved merged run for this counts source and cell type.
-  Resolve is not offered when a per-study covariate has no column in the
-  atlas.
 - **Run anyway** uses the saved merged run as it is. The differences are
   recorded with the comparison and listed under the results.
 - **Cancel** runs nothing.
 
 ## Calls and the summary
 
-The comparison uses only the genes that every selected method tested. A
-gene that DESeq2 filtering removed from one method's results is therefore
-not counted as a gene that method did not call.
+The comparison uses only the genes that every selected method tested: those
+with an adjusted p-value in every p-value method, and a vote result for
+vote counting. A gene that DESeq2 filtering removed from one method's
+results is therefore not counted as a gene that method did not call.
 
-**FDR over the genes compared** (ticked by default) corrects every method
-again, with Benjamini-Hochberg, from its raw p-values, over the genes
-compared. Every method's FDR then has the same denominator, so a
-difference between two methods' calls is not a difference in how many
-genes each corrected over. A method has tested a gene when it gave a raw
-p-value for it: DESeq2's independent filter withholds only the adjusted
-p-value, and the correction is made again here, as the DE workspace does
-when it corrects over a committed gene list. Merged pseudobulk fitted over
-every gene is then corrected over the same genes as the meta-analysis
-without fitting it again; the fit, and so its raw p-values, do not depend
-on the genes corrected over. Unticked, each method's adjusted p-value is
-used as the method gave it, and the genes compared are those with one in
-every method. Vote counting has no p-value and is not affected.
-
-Unticked, the comparison gives what you get by comparing the tables
-yourself, when merged pseudobulk was run on the DE page with **Cell-type
-batch: each cell type's meta-analysis genes only** (see
-[Gene DE](../de/gene_de.md#one-gene-universe-for-both-arms)): merged
-pseudobulk corrected over the meta-analysis genes it tested, each
-meta-analysis method over its own genes. The two settings differ only when
-one method tests genes another does not, for example a gene the merged
-model's expression filter removes.
+Each method's call uses the adjusted p-value the method saved. Merged
+pseudobulk's FDR has the same denominator as the meta-analysis methods'
+when its run corrected over the meta-analysis genes (the Gene DE option
+above). When the saved merged run corrected over every gene it tested, the
+page shows a warning: the merged FDR then has a larger denominator, and the
+warning says how to run it again over the meta-analysis genes.
 
 | Rule | A method calls a gene when |
 |---|---|
@@ -125,8 +122,7 @@ model's expression filter removes.
 | **Adjusted p-value, same direction** | it is called under the first rule, and the gene changes in the same direction in every method compared. |
 
 Changing the rule, its threshold or the methods after a run updates the
-tables and the saved comparison from the results already collected; nothing
-is fitted again.
+tables and the saved comparison from the results already read.
 
 **Genes called** gives, for each method, where its result came from, the
 genes compared, and the genes called, split into up and down in disease.
