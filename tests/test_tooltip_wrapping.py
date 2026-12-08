@@ -41,5 +41,13 @@ def test_short_and_rich_tooltips_are_left_alone(app, text):
     assert cb.toolTip() == text
 
 
+def test_a_long_path_is_left_as_plain_text(app):
+    # It has no space to wrap at; Home shows a recent project's folder so.
+    path = "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\" + "pytest-of-runneradmin\\" * 4 + "Heart"
+    cb = QCheckBox("x")
+    cb.setToolTip(path)
+    assert cb.toolTip() == path
+
+
 def test_single_line_breaks_are_kept():
     assert wrapped_tooltip(LONG + "\nnext line") == f"<p>{LONG}<br>next line</p>"
