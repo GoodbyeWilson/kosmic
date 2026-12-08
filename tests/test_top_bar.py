@@ -40,6 +40,26 @@ def test_a_click_selects_one_tab(bar):
     assert seen == ['home']
 
 
+def test_a_dropped_bar_is_deleted_at_once_not_by_the_garbage_collector(app):
+    """A bar in a reference cycle (a connected lambda that refers to it) is
+    deleted by the garbage collector at an arbitrary allocation, which can
+    be inside the paint event of one of its own buttons: the process then
+    crashes with an access violation."""
+    import gc
+    from PyQt6 import sip
+    from kosmic.gui.shared.top_bar import TopBar
+    gc.collect()
+    gc.disable()
+    try:
+        bar = TopBar()
+        bar.show()
+        button = bar._project_btn
+        del bar
+        assert sip.isdeleted(button)
+    finally:
+        gc.enable()
+
+
 def test_the_logo_opens_home(bar):
     seen = []
     bar.home_clicked.connect(lambda: seen.append(True))

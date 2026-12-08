@@ -368,10 +368,19 @@ class TopBar(QWidget):
 
     def _add_tab(self, lay, mode: str, icon: str, label: str) -> _Tab:
         tab = _Tab(icon, label)
-        tab.clicked.connect(lambda m=mode: self._select(m))
+        # A bound method, not a lambda that refers to self: PyQt keeps a
+        # connected lambda alive, which puts the bar in a reference cycle.
+        # A dropped bar is then deleted by the garbage collector at an
+        # arbitrary allocation, which can be inside the paint event of one
+        # of its own buttons, and the process crashes.
+        tab.clicked.connect(self._on_tab_clicked)
         self._tabs[mode] = tab
         lay.addWidget(tab)
         return tab
+
+    def _on_tab_clicked(self):
+        tab = self.sender()
+        self._select(next(m for m, t in self._tabs.items() if t is tab))
 
     def _menu_button(self, text: str, menu: QMenu,
                      cls=QToolButton) -> QToolButton:

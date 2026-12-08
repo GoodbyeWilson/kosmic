@@ -181,6 +181,15 @@ traceback. Every widget needs a parent or a layout. In tests, hold the
 QApplication([])` as a bare statement collects it immediately and
 crashes mid-test.
 
+**Do not connect a lambda that refers to its own widget.** PyQt keeps a
+connected lambda alive, so `btn.clicked.connect(lambda: self._go(x))`
+puts `self` in a reference cycle. When the widget is dropped, Python's
+garbage collector deletes it later, at an arbitrary allocation; if that
+allocation is inside one of the widget's own paint events, the process
+crashes with an access violation. Connect a bound method instead, which
+PyQt holds weakly, and use `self.sender()` or a signal argument to tell
+the senders apart (`TopBar._on_tab_clicked`).
+
 **A running `QThread` must not be destroyed.** Qt aborts the whole
 process ("QThread: Destroyed while thread is still running") when a
 worker is deleted mid-run, for example with the page that owns it when
