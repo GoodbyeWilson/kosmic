@@ -102,3 +102,32 @@ def test_the_selection_is_worded_by_the_methods_run(studies):
     assert describe_selection(['reml'], vote, 4) == ('significant genes', 'FDR < 0.05')
     assert describe_selection(['reml', 'vote_count'], vote, 4) == (
         'consensus genes', 'FDR < 0.05 and at least 3 of 4 studies agreeing')
+
+
+def test_direction_agreement_counts_genes_significant_in_one_study():
+    """Genes significant in one study only, by how many of the other
+    studies change them in the same direction (below significance)."""
+    from kosmic.meta_analysis.direction import direction_agreement
+    studies = [
+        _study('A', {'ALL': (1.0, 0.001), 'NONE': (-1.0, 0.001), 'TWO': (1.0, 0.5),
+                     'GAP': (1.0, 0.001), 'BOTH': (1.0, 0.001)}),
+        _study('B', {'ALL': (0.2, 0.6), 'NONE': (0.3, 0.6), 'TWO': (-0.5, 0.01),
+                     'BOTH': (0.9, 0.01)}),
+        _study('C', {'ALL': (0.1, 0.9), 'NONE': (0.2, 0.9), 'TWO': (-0.1, 0.9),
+                     'GAP': (0.4, 0.9), 'BOTH': (0.2, 0.9)}),
+    ]
+    pooled = pd.DataFrame({'names': ['ALL', 'NONE', 'TWO', 'GAP', 'BOTH']})
+    out = direction_agreement(pooled, studies)
+    assert list(out.index) == ['0/2', '1/2', '2/2']
+    # ALL: up in A, up in B and C -> 2/2. NONE: down in A, up in B and C -> 0/2.
+    # TWO: down in B, up in A, down in C -> 1/2. BOTH is significant twice and
+    # GAP has no fold change in B: neither is counted; GAP is reported.
+    assert out['total'].tolist() == [1, 1, 1]
+    assert out.loc['2/2', ['up', 'down']].tolist() == [1, 0]
+    assert out.loc['0/2', ['up', 'down']].tolist() == [0, 1]
+    assert out.loc['1/2', ['up', 'down']].tolist() == [0, 1]
+    assert out.attrs['not_in_every_study'] == 1
+    # The genes counted are vote counting's one-study level.
+    from kosmic.meta_analysis.direction import annotate_direction
+    levels = vote_levels(annotate_direction(pooled, studies), 3)
+    assert levels.loc['1/3', 'total'] == out['total'].sum() + out.attrs['not_in_every_study']

@@ -204,6 +204,40 @@ def test_vote_levels_page_hatches_a_chosen_method_and_exports_the_counts(qapp, t
     assert counts.loc['conflict', 'total'] == 1
 
 
+def test_vote_levels_page_shows_direction_agreement(qapp, tmp_path):
+    from kosmic.gui.figure_export.pages.meta_figures import VoteLevelsPage
+    from kosmic.meta_analysis.saved import DIRECTION
+
+    def study(lfc, padj):
+        return pd.DataFrame({'names': list('AB'), 'logfoldchanges': lfc, 'se': 0.2,
+                             'pvals': padj, 'pvals_adj': padj})
+    tables = [('S1', study([1.0, -1.0], [0.01, 0.01])),
+              ('S2', study([0.5, 0.5], [0.5, 0.5])),
+              ('S3', study([0.5, -0.5], [0.5, 0.5]))]
+    results = pd.DataFrame({'names': list('AB'), 'n_up': [1, 0], 'n_down': [0, 1],
+                            'fdr': [0.5, 0.5]})
+    inputs = {'gene_results': results, 'gene_studies': tables,
+              'selection': 'Cardiomyocyte', 'project_folder': None}
+    page = VoteLevelsPage(SimpleNamespace(
+        meta_ws=SimpleNamespace(figure_inputs=lambda: inputs), data_version=lambda: 0))
+    controls = page._controls
+    controls.show.blockSignals(True)
+    controls.show.setCurrentIndex(controls.show.findData(DIRECTION))
+    controls.sync_enabled()
+    assert page.dependencies_met() and not controls.overlay.isEnabled()
+    plt.close(page._make_render_func()())
+    (csv,) = page._export_companions(tmp_path / 'direction.png')
+    counts = pd.read_csv(csv, index_col='level')
+    assert counts['total'].tolist() == [0, 1, 1]        # A: both others up; B: one down
+    assert page._default_export_basename() == 'study_agreement_direction'
+
+    # All cell types need saved runs: the workspace's run is not one.
+    controls.scope.blockSignals(True)
+    controls.scope.setCurrentIndex(1)
+    assert not page.dependencies_met()
+    assert 'saved runs' in page.unavailable_reason()
+
+
 def test_a_page_discarded_while_its_preview_renders_does_not_abort(qapp):
     """The render thread was a Qt child of the page, so discarding the page
     mid-render (a test ending, a window closing) destroyed the running

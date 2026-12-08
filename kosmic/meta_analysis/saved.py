@@ -61,11 +61,20 @@ class MetaRun:
     @property
     def label(self) -> str:
         """'Endothelial Cell, decontX counts: reml + vote count (analytical)'."""
+        return f"{self.cell_type_label}: {self.analysis_label}"
+
+    @property
+    def cell_type_label(self) -> str:
+        """The selection the run pooled: 'Endothelial Cell, decontX counts'."""
         from kosmic.meta_analysis.io import selection_label
-        sel = selection_label(self.selection)
+        return selection_label(self.selection)
+
+    @property
+    def analysis_label(self) -> str:
+        """The run's methods and calibration: 'reml + vote count (analytical)'."""
         m = _GENE_RUN.match(self.gene_path.name)
         methods = m.group(1).replace('vote_count', 'vote count').replace('_', ' + ')
-        return f"{sel}: {methods} ({_CALIBRATION_TEXT[m.group(2)]})"
+        return f"{methods} ({_CALIBRATION_TEXT[m.group(2)]})"
 
 
 def _newest(paths) -> Optional[Path]:
@@ -145,24 +154,152 @@ def study_tables(project_folder, names, *,
     return tables, missing
 
 
-def _study_loaders(project_folder, names, de_method, counts=_ANY_COUNTS):
-    """({name: function loading its table}, names without a table), from
-    the project's file listing only; gene tables on 'counts' only, unless
-    it is left out."""
-    from kosmic.meta_analysis.io import (
-        discover_de_results, load_study_de, select_de_entries,
-    )
+def _study_paths(project_folder, names, de_method, counts=_ANY_COUNTS) -> dict:
+    """{name: its DE table's path} for the names with one in the project,
+    from the project's file listing only; gene tables on 'counts' only,
+    unless it is left out."""
+    from kosmic.meta_analysis.io import discover_de_results, select_de_entries
     discovered = discover_de_results(Path(project_folder))
     if counts is not _ANY_COUNTS:
         discovered = [e for e in discovered if e['file_type'] != 'de_results'
                       or e.get('counts') == counts]
-    found: dict = {}
     chosen, _missing, _skipped = select_de_entries(
         discovered, [de_method or 'deseq2'], allowed=names)
-    for entry in chosen:
-        found[entry['accession']] = (
-            lambda e=entry: load_study_de(e['path']))
+    return {entry['accession']: Path(entry['path']) for entry in chosen}
+
+
+def _study_loaders(project_folder, names, de_method, counts=_ANY_COUNTS):
+    """({name: function loading its table}, names without a table)."""
+    from kosmic.meta_analysis.io import load_study_de
+    paths = _study_paths(project_folder, names, de_method, counts)
+    found = {name: (lambda p=path: load_study_de(p)) for name, path in paths.items()}
     return found, [n for n in names if n not in found]
+
+
+def _run_counts(run: MetaRun, params: dict):
+    """The counts folder of the study tables a run pooled (ADR-015); a run
+    saved before they were recorded takes any."""
+    counts = params['counts'] if 'counts' in params else _ANY_COUNTS
+    if counts is None:
+        # Runs saved before a fix to the Gene Meta-Analysis step's reload
+        # recorded None although the run's folder names its counts.
+        from kosmic.meta_analysis.io import UNSPECIFIED_COUNTS, split_selection
+        folder_counts = split_selection(run.selection)[0]
+        if folder_counts and folder_counts != UNSPECIFIED_COUNTS:
+            counts = folder_counts
+    return counts
+
+
+def run_study_paths(run: MetaRun) -> tuple[dict, list]:
+    """({study name: its DE table's path}, names without one) for a run.
+
+    The meta-analysis pools DESeq2 tables only (the workspace's rescan). A
+    run's 'de_method' is the permutation engine ('analytical' unless
+    calibrated by permutation), not the studies' DE method, so it is not
+    read here.
+    """
+    params = read_parameters(run.gene_path) if run.gene_path is not None else {}
+    names = [str(n) for n in params.get('study_names') or []]
+    if not names:
+        return {}, []
+    paths = _study_paths(run.project, names, 'deseq2', _run_counts(run, params))
+    return paths, [n for n in names if n not in paths]
+
+
+def nuclei_analysed(run: MetaRun) -> Optional[int]:
+    """The cells (nuclei) the run's study results were made from: the sum,
+    over its studies, of the cells in each DE table's pseudobulk donors.
+    None when a study's donors file is missing."""
+    from kosmic.paths import pseudobulk_donors_path
+    paths, missing = run_study_paths(run)
+    if missing or not paths:
+        return None
+    total = 0
+    for path in paths.values():
+        stem = path.name.rsplit('_DE_', 1)[0]
+        donors = pseudobulk_donors_path(path.with_name(f'{stem}_pseudobulk.csv'))
+        try:
+            total += int(pd.read_csv(donors, usecols=['n_cells'])['n_cells'].sum())
+        except (OSError, ValueError, KeyError):
+            return None
+    return total
+
+
+def runs_by_cell_type(run: MetaRun) -> list[MetaRun]:
+    """The project's saved runs like 'run', one per cell type: the same
+    file (methods and calibration) in each selection on the same counts,
+    the mixed selection left out. Ordered by the nuclei each analysed,
+    most first (runs without that number last, by name)."""
+    from kosmic.meta_analysis.io import MIXED, split_selection
+    if run.gene_path is None:
+        return []
+    counts = split_selection(run.selection)[0]
+    runs = [r for r in list_meta_runs(run.project)
+            if r.gene_path is not None and r.gene_path.name == run.gene_path.name
+            and split_selection(r.selection)[0] == counts
+            and split_selection(r.selection)[1] != MIXED]
+    nuclei = {r: nuclei_analysed(r) for r in runs}
+    return sorted(runs, key=lambda r: (nuclei[r] is None, -(nuclei[r] or 0), r.selection))
+
+
+#: The two Study Agreement views.
+VOTES, DIRECTION = 'votes', 'direction'
+
+
+def agreement_by_cell_type(runs: list[MetaRun], view: str,
+                           n_studies: int) -> pd.DataFrame:
+    """The Study Agreement counts of several saved runs, one row per cell type.
+
+    Parameters
+    ----------
+    runs : list of MetaRun
+        From :func:`runs_by_cell_type`, in the order to show.
+    view : 'votes' or 'direction'
+        'votes': the genes significant in at least one study
+        ('significant'), by vote level: 'conflict', then '1/k' ... 'k/k'
+        (:func:`~kosmic.meta_analysis.pooling.vote_count.vote_levels`).
+        'direction': the genes significant in one study only
+        ('significant'), by how many of the other studies change them in the
+        same direction, '0/m' ... 'm/m'
+        (:func:`~kosmic.meta_analysis.direction.direction_agreement`).
+    n_studies : int
+        Only runs that pooled this many studies are counted, so that every
+        row has the same levels; ``attrs['left_out']`` names the others.
+
+    Returns
+    -------
+    DataFrame
+        Indexed by cell type, with 'genes' (the run's genes), 'significant'
+        and one column per level.
+    """
+    from kosmic.meta_analysis.direction import direction_agreement
+    from kosmic.meta_analysis.io import split_selection
+    from kosmic.meta_analysis.pooling.vote_count import vote_levels
+    rows, left_out = [], []
+    for run in runs:
+        cell_type = split_selection(run.selection)[1].replace('_', ' ')
+        inputs = MetaFigureInputs(run)
+        names = read_parameters(run.gene_path).get('study_names') or []
+        results = inputs['gene_results']
+        if len(names) != n_studies or results is None:
+            left_out.append(cell_type)
+            continue
+        if view == DIRECTION:
+            tables, missing = inputs._studies()
+            if missing:
+                left_out.append(cell_type)
+                continue
+            counts = direction_agreement(results, [t for _, t in tables])['total']
+            row = {'significant': int(counts.sum()), **counts.to_dict()}
+        else:
+            counts = vote_levels(results, n_studies)['total']
+            row = {'significant': int(counts.sum() - counts[f'0/{n_studies}']),
+                   'conflict': int(counts['conflict']),
+                   **{lv: int(counts[lv]) for lv in counts.index[1:-1]}}
+        rows.append({'cell_type': cell_type, 'genes': len(results), **row})
+    out = pd.DataFrame(rows).set_index('cell_type') if rows else pd.DataFrame()
+    out.attrs['left_out'] = left_out
+    return out
 
 
 class MetaFigureInputs(Mapping):
@@ -230,22 +367,12 @@ class MetaFigureInputs(Mapping):
         """({name: loader}, missing names, names) of the run's studies, from
         the run's sidecar and the project's file listing."""
         if 'gene' not in self._loader_cache:
+            from kosmic.meta_analysis.io import load_study_de
             path = self.run.gene_path
             params = read_parameters(path) if path is not None else {}
             names = [str(n) for n in params.get('study_names') or []]
-            # The study tables on the counts the run pooled (ADR-015); a
-            # run saved before they were recorded takes any.
-            counts = params['counts'] if 'counts' in params else _ANY_COUNTS
-            if counts is None:
-                # Runs saved before a fix to the Gene Meta-Analysis step's reload
-                # recorded None although the run's folder names its counts.
-                from kosmic.meta_analysis.io import UNSPECIFIED_COUNTS, split_selection
-                folder_counts = split_selection(self.run.selection)[0]
-                if folder_counts and folder_counts != UNSPECIFIED_COUNTS:
-                    counts = folder_counts
-            loaders, missing = (_study_loaders(self.run.project, names,
-                                               params.get('de_method'), counts)
-                                if names else ({}, []))
+            paths, missing = run_study_paths(self.run)
+            loaders = {name: (lambda p=p: load_study_de(p)) for name, p in paths.items()}
             self._loader_cache['gene'] = (names, loaders, missing)
         names, loaders, missing = self._loader_cache['gene']
         return loaders, missing, names

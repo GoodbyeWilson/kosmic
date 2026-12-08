@@ -17,6 +17,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import matplotlib  # noqa: E402
 matplotlib.use('Agg')
+import matplotlib.pyplot as plt  # noqa: E402
 
 from kosmic.de import saved as de_saved  # noqa: E402
 from kosmic.meta_analysis import saved  # noqa: E402
@@ -69,13 +70,15 @@ def make_project(root, *, gsea_details=True):
     genes = list(pd.read_csv(found[0]['path'])['names'])
     sel = meta_output_dir(project, SELECTION)
     _write_run(meta_output_dir(project, 'original_counts/mixed'), 'consensus_reml_analytical',
-               _pooled(genes, seed=5), {'de_method': 'deseq2', 'study_names': gene_names})
+               _pooled(genes, seed=5), {'de_method': 'analytical', 'study_names': gene_names})
     time.sleep(0.02)
     _write_run(sel, 'consensus_reml_cc', _pooled(genes, seed=2),
-               {'de_method': 'deseq2', 'study_names': gene_names})
+               {'de_method': 'deseq2_vec', 'study_names': gene_names})
     time.sleep(0.02)
+    # A run records its permutation engine as 'de_method' ('analytical' here),
+    # not the studies' DE method: the studies' tables are still found.
     _write_run(sel, 'consensus_reml_stouffer_vote_count_analytical', _pooled(genes),
-               {'de_method': 'deseq2', 'study_names': gene_names})
+               {'de_method': 'analytical', 'study_names': gene_names})
     # The Enrichment step's GSEA of the newest run, named after the run it ranked.
     gsea = sel / 'consensus_reml_stouffer_vote_count_analytical_gsea_Hallmark.csv'
     pd.DataFrame({'names': ['HALLMARK_A', 'HALLMARK_B'], 'nes': [1.8, -1.2], 'es': [0.5, -0.3],
@@ -198,15 +201,31 @@ def test_the_run_picker_chooses_the_meta_run(app, project):
     ws = _workspace(app, project)
     ws.show_section('meta')
     runs = saved.list_meta_runs(project)
-    combo = ws._run_combo
-    assert [combo.itemText(i) for i in range(combo.count())] == [r.label for r in runs]
-    assert not ws._run_row.isHidden()
+    cell_types, analyses = ws._run_combo, ws._analysis_combo
+    # Two lists: the cell type (each selection with a saved run), then that
+    # cell type's analyses (methods and calibration), newest first.
+    assert [cell_types.itemText(i) for i in range(cell_types.count())] == [
+        'Endothelial, original counts', 'mixed, original counts']
+    assert not ws._run_row.isHidden() and not ws._analysis_row.isHidden()
+    first = runs[0]
+    assert cell_types.currentText() == first.cell_type_label
+    assert [analyses.itemText(i) for i in range(analyses.count())] == [
+        r.analysis_label for r in runs if r.selection == first.selection]
     page = next(p for p in ws._pages if isinstance(p, MetaVolcanoPage))
-    pd.testing.assert_frame_equal(page._results(), pd.read_csv(runs[0].gene_path))
+    pd.testing.assert_frame_equal(page._results(), pd.read_csv(first.gene_path))
+
+    # Another analysis of the same cell type.
+    other = next(r for r in runs if r.selection == first.selection and r != first)
     before = ws.data_version()
-    combo.setCurrentIndex(2)
+    analyses.setCurrentIndex(analyses.findText(other.analysis_label))
     assert ws.data_version() > before
-    pd.testing.assert_frame_equal(page._results(), pd.read_csv(runs[2].gene_path))
+    pd.testing.assert_frame_equal(page._results(), pd.read_csv(other.gene_path))
+
+    # Another cell type: its run, the analysis list refilled.
+    mixed = next(r for r in runs if r.selection == 'original_counts/mixed')
+    cell_types.setCurrentIndex(cell_types.findText(mixed.cell_type_label))
+    pd.testing.assert_frame_equal(page._results(), pd.read_csv(mixed.gene_path))
+    assert [analyses.itemText(i) for i in range(analyses.count())] == [mixed.analysis_label]
     assert page._default_export_dir() == meta_output_dir(project, 'original_counts/mixed')
 
 
@@ -222,6 +241,33 @@ def test_the_meta_workspaces_run_comes_first(app, project):
     assert ws.meta_inputs() is held
     ws._run_combo.setCurrentIndex(1)
     assert ws.meta_inputs() is not held
+
+
+def test_study_agreement_draws_every_cell_type(app, project, tmp_path):
+    """Every cell type: the saved runs like the one shown, one per cell type
+    (the mixed selection left out), in both views."""
+    from kosmic.gui.figure_export.pages.meta_figures import VoteLevelsPage
+    from kosmic.meta_analysis.saved import DIRECTION, VOTES
+    run = saved.list_meta_runs(project)[0]
+    assert [r.selection for r in saved.runs_by_cell_type(run)] == [SELECTION]
+    assert saved.nuclei_analysed(run) is None or saved.nuclei_analysed(run) > 0
+    ws = _workspace(app, project)
+    ws.show_section('meta')
+    page = next(p for p in ws._pages if isinstance(p, VoteLevelsPage))
+    controls = page._controls
+    for view in (VOTES, DIRECTION):
+        for box in (controls.show, controls.scope):
+            box.blockSignals(True)
+        controls.show.setCurrentIndex(controls.show.findData(view))
+        controls.scope.setCurrentIndex(1)
+        assert page.dependencies_met(), page.unavailable_reason()
+        fig = page._make_render_func()()
+        assert fig is not None
+        plt.close(fig)
+        (csv,) = page._export_companions(tmp_path / f'{view}.png')
+        table = pd.read_csv(csv, index_col='cell_type')
+        assert list(table.index) == ['Endothelial'] and table.loc['Endothelial', 'significant'] >= 0
+        assert page._default_export_basename().endswith('_by_cell_type')
 
 
 def test_a_missing_study_greys_only_the_forest_figures(app, project):
