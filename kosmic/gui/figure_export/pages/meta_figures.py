@@ -1,6 +1,9 @@
 # Meta-analysis figure pages: pooled volcano, per-study forest,
 # leave-one-out sensitivity and the study agreement (vote levels) of a
-# gene meta-analysis.
+# gene meta-analysis, and two heatmaps of the studies' own DE results:
+# the DE genes of every study and cell type on the selection's counts,
+# and each study's fold change for the genes most studies call
+# (kosmic.meta_analysis.across_studies).
 #
 # Read the Meta figures' inputs (FigurePage._meta_inputs): the Meta-Analysis
 # workspace's figure_inputs() (ADR-010) -- the pooled tables of the latest
@@ -15,7 +18,7 @@ from pathlib import Path
 from typing import Optional
 
 import pandas as pd
-from PyQt6.QtWidgets import QComboBox, QDoubleSpinBox, QSpinBox
+from PyQt6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QLineEdit, QSpinBox
 
 from kosmic import DEFAULT_FDR
 from kosmic.gui.figure_export.pages._base import FigurePage
@@ -538,3 +541,259 @@ class VoteLevelsPage(MetaFigurePage):
         name = ("study_agreement_direction" if self._view() == DIRECTION
                 else "study_agreement_vote_levels")
         return name + ("_by_cell_type" if self._every_cell_type() else "")
+
+
+# -- DE genes by study ---------------------------------------------------------
+
+#: What the DE Genes by Study heatmap counts: (value, label, colour bar).
+_COUNT_VIEWS = (
+    ('significant', "Significant genes", f"DE genes (FDR < {DEFAULT_FDR:g})"),
+    ('up', "Up-regulated", f"Up-regulated genes (FDR < {DEFAULT_FDR:g})"),
+    ('down', "Down-regulated", f"Down-regulated genes (FDR < {DEFAULT_FDR:g})"),
+    ('tested', "Genes tested", "Genes tested"),
+)
+
+
+class _StudyCountsControls(FigureControls):
+    def __init__(self):
+        super().__init__(7, 6)
+        self.value = QComboBox()
+        for key, label, _bar in _COUNT_VIEWS:
+            self.value.addItem(label, key)
+        self.value.setToolTip(
+            "Genes each study calls significant (FDR < 0.05), only those up or\n"
+            "down in the disease group, or the genes it tested (those with an\n"
+            "adjusted p-value).")
+        self.value.currentIndexChanged.connect(self.changed)
+        self.add_row("Show:", self.value)
+
+        self.annotate = QCheckBox("Write the number in each cell")
+        self.annotate.setChecked(True)
+        self.annotate.toggled.connect(self.changed)
+        self.add_row("", self.annotate)
+
+
+class StudyDECountsPage(MetaFigurePage):
+    """Genes each study calls DE, per cell type: every study's saved DESeq2
+    tables on the chosen selection's counts, whether or not a cell type has
+    a meta-analysis run (``across_studies.de_counts_by_study``)."""
+
+    TITLE = "DE Genes by Study"
+    PURPOSE = "How many genes each study calls DE in each cell type."
+    UNAVAILABLE_MESSAGE = ("Choose a cell type of a meta-analysis (run or saved) to "
+                           "count each study's DE genes on its counts.")
+
+    def __init__(self, workspace):
+        self._table_cache = (None, None)
+        super().__init__(workspace)
+
+    def _build_controls(self):
+        return _StudyCountsControls()
+
+    def _project_and_counts(self):
+        """(project folder, counts folder) of the chosen selection, or (None, None)."""
+        from kosmic.meta_analysis.io import UNSPECIFIED_COUNTS, split_selection
+        inputs = self._inputs() or {}
+        project = inputs.get('project_folder')
+        counts = split_selection(inputs.get('selection'))[0]
+        if not project or not counts:
+            return None, None
+        return Path(project), (None if counts == UNSPECIFIED_COUNTS else counts)
+
+    def dependencies_met(self) -> bool:
+        return self._project_and_counts()[0] is not None
+
+    def _study_order(self) -> list:
+        """The chosen run's studies, as the Meta figures label them."""
+        from kosmic.meta_analysis.io import study_labels
+        inputs = self._inputs() or {}
+        run = getattr(inputs, 'run', None)
+        if run is not None and run.gene_path is not None:
+            from kosmic.meta_analysis.saved import read_parameters
+            names = read_parameters(run.gene_path).get('study_names') or []
+        else:
+            names = [n for n, _ in inputs.get('gene_studies') or []]
+        return study_labels(names, inputs.get('selection'))
+
+    def _table(self, key=None):
+        """Every study's counts. Read once per project, counts and data
+        version: the render and the export use the same table."""
+        from kosmic.meta_analysis.across_studies import de_counts_by_study
+        key = key or self._table_key()
+        cached_key, table = self._table_cache
+        if cached_key != key:
+            project, counts, order, _version = key
+            table = de_counts_by_study(project, counts, study_order=order)
+            self._table_cache = (key, table)
+        return table
+
+    def _table_key(self):
+        project, counts = self._project_and_counts()
+        return (project, counts, tuple(self._study_order()), self.workspace.data_version())
+
+    def _make_render_func(self):
+        if not self.dependencies_met():
+            return None
+        from kosmic.meta_analysis.io import counts_text
+        key = self._table_key()
+        value = self._controls.value.currentData()
+        bar = next(b for k, _l, b in _COUNT_VIEWS if k == value)
+        title = f"DE Genes by Study ({counts_text(key[1])})"
+        annotate = self._controls.annotate.isChecked()
+        figsize = self._controls.figsize.get_figsize()
+        font_sizes = self._font_sizes()
+
+        def _render(key=key, value=value, bar=bar, title=title, annotate=annotate,
+                    sz=figsize, f=font_sizes):
+            from kosmic.meta_analysis.across_studies import counts_matrix
+            from kosmic.visualisation.meta.study_heatmaps import create_de_counts_heatmap
+            return create_de_counts_heatmap(
+                counts_matrix(self._table(key), value), value_label=bar, title=title,
+                annotate=annotate, figsize=sz, font_sizes=f)
+        return _render
+
+    def _export_companions(self, fig_path: Path) -> list[Path]:
+        """Every count, per study and cell type."""
+        if not self.dependencies_met():
+            return []
+        out = Path(fig_path).with_suffix('.csv')
+        self._table().to_csv(out, index=False)
+        return [out]
+
+    def _default_export_basename(self) -> str:
+        return f"de_genes_by_study_{self._controls.value.currentData()}"
+
+
+# -- Replicated genes ----------------------------------------------------------
+
+class _ReplicatedControls(FigureControls):
+    def __init__(self):
+        super().__init__(5, 6)
+        self._k = None
+        self.min_studies = QSpinBox()
+        self.min_studies.setRange(1, 99)
+        self.min_studies.setSuffix(" studies")
+        self.min_studies.setToolTip(
+            "A gene is on the list when at least this many studies call it\n"
+            "significant (FDR < 0.05) in one direction and none in the other.")
+        self.min_studies.valueChanged.connect(self.changed)
+        self.add_row("Significant in at least:", self.min_studies)
+
+        self.per_direction = QSpinBox()
+        self.per_direction.setRange(1, 100)
+        self.per_direction.setValue(5)
+        self.per_direction.setToolTip(
+            "The genes shown: this many up and this many down, most studies\n"
+            "first, then the largest median log2 fold change across the studies.")
+        self.per_direction.valueChanged.connect(self.changed)
+        self.add_row("Genes per direction:", self.per_direction)
+
+        self.genes = QLineEdit()
+        self.genes.setPlaceholderText("Or type genes, e.g. MYH6, NPPA")
+        self.genes.setToolTip("Show these genes, in this order, instead of the top genes.\n"
+                              "Genes not on the list are named under the heatmap.")
+        self.genes.editingFinished.connect(self.changed)
+        self.add_row("Genes:", self.genes)
+
+        # 0 = the largest |log2FC| shown, rounded up.
+        self.limit = QDoubleSpinBox()
+        self.limit.setRange(0.0, 20.0)
+        self.limit.setSingleStep(0.5)
+        self.limit.setDecimals(1)
+        self.limit.setSpecialValueText("Auto")
+        self.limit.valueChanged.connect(self.changed)
+        self.add_row("Colour limit (+/- log2FC):", self.limit)
+
+    def typed_genes(self) -> list[str]:
+        import re
+        return [g for g in re.split(r'[\s,;]+', self.genes.text().strip()) if g]
+
+    def set_studies(self, k: int):
+        """Allow 1 to k studies. A run of another number of studies starts
+        at all but one (all of them for two studies or fewer)."""
+        if k == self._k:
+            return
+        self._k = k
+        self.min_studies.blockSignals(True)
+        self.min_studies.setRange(1, max(k, 1))
+        self.min_studies.setValue(k - 1 if k >= 3 else max(k, 1))
+        self.min_studies.blockSignals(False)
+
+
+class ReplicatedGenesPage(MetaFigurePage):
+    """Each study's log2 fold change for the genes that most studies call
+    significant in the same direction (the vote-counting rule), from the
+    studies' own DE tables of the chosen run (``across_studies``)."""
+
+    TITLE = "Replicated Genes"
+    PURPOSE = "Each study's fold change for the genes the studies call in common."
+
+    def _build_controls(self):
+        return _ReplicatedControls()
+
+    def _missing_studies(self) -> list:
+        inputs = self._inputs() or {}
+        return list(inputs.get('missing_gene_studies') or [])
+
+    def dependencies_met(self) -> bool:
+        return super().dependencies_met() and not self._missing_studies()
+
+    def unavailable_reason(self) -> str:
+        missing = self._missing_studies()
+        if missing:
+            return ("The DE tables of studies this run pooled are not in the "
+                    f"project: {', '.join(missing)}.")
+        return super().unavailable_reason()
+
+    def on_activated(self):
+        if self._results() is not None:
+            self._controls.set_studies(len(self._studies()))
+        super().on_activated()
+
+    def _list(self):
+        """(every gene on the list, the rows shown, typed genes not on it)."""
+        from kosmic.meta_analysis.across_studies import pick_genes, replicated_genes
+        studies = self._labelled_studies()
+        table = replicated_genes(self._results(), studies,
+                                 self._controls.min_studies.value())
+        shown, missing = pick_genes(table, self._controls.per_direction.value(),
+                                    self._controls.typed_genes())
+        return table, shown, missing
+
+    def _make_render_func(self):
+        if not self.dependencies_met():
+            return None
+        table, shown, missing = self._list()
+        labels = [label for label, _ in self._labelled_studies()]
+        k, m = len(labels), self._controls.min_studies.value()
+        subtitle = (f"{len(table):,} genes significant (FDR < {DEFAULT_FDR:g}) in at least "
+                    f"{m} of {k} studies in one direction, none in the other")
+        if missing:
+            subtitle += f"\nNot on the list: {', '.join(missing)}"
+        title = f"Replicated Genes: {self._selection_label()}"
+        lfc = shown[labels]
+        vmax = self._controls.limit.value() or None
+        figsize = self._controls.figsize.get_figsize()
+        font_sizes = self._font_sizes()
+
+        def _render(lfc=lfc, title=title, subtitle=subtitle, vmax=vmax,
+                    sz=figsize, f=font_sizes):
+            from kosmic.visualisation.meta.study_heatmaps import (
+                create_replicated_genes_heatmap,
+            )
+            return create_replicated_genes_heatmap(lfc, title=title, subtitle=subtitle,
+                                                   vmax=vmax, figsize=sz, font_sizes=f)
+        return _render
+
+    def _export_companions(self, fig_path: Path) -> list[Path]:
+        """Every gene on the list with each study's log2 fold change, and
+        whether the figure shows it."""
+        if not self.dependencies_met():
+            return []
+        table, shown, _missing = self._list()
+        out = Path(fig_path).with_suffix('.csv')
+        table.assign(shown=table.index.isin(shown.index)).to_csv(out)
+        return [out]
+
+    def _default_export_basename(self) -> str:
+        return "replicated_genes"
