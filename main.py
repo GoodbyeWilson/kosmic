@@ -533,7 +533,12 @@ class AppWindow(QMainWindow):
     _REQUIRES_PROJECT = {"meta", "compare"}              # needs project dir
     _REQUIRES_ACTIVE_STUDY = {"scrna", "de", "figures"}  # needs active study
 
-    def _on_mode_selected(self, mode: str):
+    def _on_mode_selected(self, mode: str, adopt_selection: bool = True):
+        """Open workspace 'mode'. 'adopt_selection' off: a study was just
+        opened by name ('Open in...', the atlas's menu), so the study
+        highlighted in the Project table does not replace it. The atlas is
+        not a row there, so adopting the selection opened the study
+        highlighted last instead of the atlas."""
         spec = self._MODE_DISPATCH.get(mode)
         if spec is None:
             return
@@ -558,7 +563,8 @@ class AppWindow(QMainWindow):
             ws = self._project_workspace
             selected = ws.selected_accession if ws is not None else None
             on_project = self._stack.currentIndex() == PAGE_PROJECT
-            if selected and (on_project or self.current_study_path is None):
+            if (adopt_selection and selected
+                    and (on_project or self.current_study_path is None)):
                 self.set_active_study(selected)
             elif self.current_study_path is None:
                 dialogs.warning(
@@ -1162,7 +1168,7 @@ class AppWindow(QMainWindow):
         """Set _master as the active study and jump to the scRNA workspace."""
         from kosmic.paths import MASTER_ACCESSION
         self.set_active_study(MASTER_ACCESSION)
-        self._on_mode_selected("scrna")
+        self._on_mode_selected("scrna", adopt_selection=False)
 
     def _load_meta_mode(self):
         try:
@@ -1464,7 +1470,7 @@ class AppWindow(QMainWindow):
                 return
             self._figures_study_request = self.current_project_dir / accession
         self._top_bar.set_active(mode)
-        self._on_mode_selected(mode)
+        self._on_mode_selected(mode, adopt_selection=mode not in ("scrna", "de"))
         if inspect and self._scrna_workspace is not None:
             self._scrna_workspace.switch_tab(2)   # Inspect
 

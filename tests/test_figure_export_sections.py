@@ -161,3 +161,60 @@ def test_open_in_figures_loads_nothing_and_keeps_the_active_study(tmp_path):
     result = subprocess.run([sys.executable, '-c', script], capture_output=True, text=True,
                             timeout=120, cwd=root)
     assert 'OPEN_OK' in result.stdout, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+
+
+_OPEN_ATLAS = '''
+import os, sys
+from pathlib import Path
+os.environ['QT_QPA_PLATFORM'] = 'offscreen'
+sys.path.insert(0, {root!r})
+from PyQt6.QtCore import QSettings
+from PyQt6.QtWidgets import QApplication
+app = QApplication(sys.argv[:1])
+import main
+from kosmic.paths import MASTER_ACCESSION
+from tests.study_folder import make_study_folder
+
+project = Path({project!r})
+for name in ('StudyA', 'StudyB', MASTER_ACCESSION):
+    make_study_folder(project, name=name)
+# Hidden: nothing loads, and the study each workspace is pointed at is
+# what is checked.
+window = main.AppWindow()
+window.settings = QSettings(str(project / 'settings.ini'), QSettings.Format.IniFormat)
+window._on_project_open_requested(str(project))
+pw = window._project_workspace
+menu = {{a.text(): a for a in pw._atlas_menu.actions()}}
+for item, mode in (('Open in single-cell analysis', 'scrna'),
+                   ('Open in differential expression', 'de')):
+    window._on_mode_selected('project')
+    pw._select_study_row('StudyA')              # highlighted in the table
+    app.processEvents()
+    assert pw.selected_accession == 'StudyA'
+    menu[item].trigger()
+    app.processEvents()
+    assert window.current_accession == MASTER_ACCESSION, (item, window.current_accession)
+    ws = window._scrna_workspace if mode == 'scrna' else window._de_workspace
+    folder = ws.current_project_dir if mode == 'scrna' else ws.project_dir
+    assert Path(folder).name == MASTER_ACCESSION, (item, folder)
+# A study's own Open in... still opens that study.
+window._on_mode_selected('project')
+pw._select_study_row('StudyB')
+window._on_open_study_in('StudyB', 'scrna')
+assert window.current_accession == 'StudyB', window.current_accession
+print('ATLAS_OK', flush=True)
+os._exit(0)
+'''
+
+
+def test_open_atlas_opens_the_atlas_not_the_highlighted_study(tmp_path):
+    """The atlas is not a row in the Project table. Leaving the Project page
+    adopted the highlighted study, so the atlas's Open in single-cell
+    analysis opened the study highlighted last."""
+    import subprocess
+    import sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    script = _OPEN_ATLAS.format(root=root, project=str(tmp_path / 'Project'))
+    result = subprocess.run([sys.executable, '-c', script], capture_output=True, text=True,
+                            timeout=120, cwd=root)
+    assert 'ATLAS_OK' in result.stdout, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
