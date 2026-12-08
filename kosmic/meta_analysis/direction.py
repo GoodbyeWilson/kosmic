@@ -17,6 +17,10 @@
 # the effect-size methods the adjusted one). A study is counted only if
 # its table has a 'pvals_adj' column; 'studies_without_adjusted_p' lists
 # the studies that do not, so that the caller can report them.
+#
+# 'direction_agreement' takes the genes significant in one study only and
+# counts how many of the other studies change them in the same direction,
+# significant or not (the Study Agreement figure's second view).
 from __future__ import annotations
 
 from typing import List, Optional, Sequence
@@ -129,6 +133,74 @@ def annotate_direction(meta_df: pd.DataFrame,
     out['n_up'] = n_up
     out['n_down'] = n_down
     out['direction_conflict'] = (n_up > 0) & (n_down > 0)
+    return out
+
+
+def direction_agreement(meta_df: pd.DataFrame,
+                        datasets: Sequence[pd.DataFrame],
+                        fdr: float = DEFAULT_FDR) -> pd.DataFrame:
+    """Genes significant in one study only, by how many of the other
+    studies change them in the same direction.
+
+    A gene's change in a study where it is not significant is still a
+    direction: this asks whether a single study's finding is a direction
+    the other studies share, below their significance threshold, or one
+    they do not. A study calls a gene as 'annotate_direction' counts it
+    (study FDR < 'fdr' and a non-zero log2 fold change), so the genes
+    counted here are the 1/k level of 'vote_levels'. Only genes with a log2
+    fold change in every study are counted, so each has the same number of
+    other studies; the others are reported, not counted.
+
+    Parameters
+    ----------
+    meta_df : DataFrame
+        Pooled result with a 'names' column: the genes of the run.
+    datasets : sequence of DataFrame
+        The per-study tables that were pooled, each with 'names',
+        'logfoldchanges' and 'pvals_adj'; a table without 'pvals_adj' is
+        not counted.
+    fdr : float
+        Study-level FDR threshold.
+
+    Returns
+    -------
+    DataFrame
+        One row per level, '0/m' ... 'm/m' (m, the other studies: one fewer
+        than the studies counted), with columns 'up', 'down' (the direction
+        in the study where the gene is significant) and 'total'. Its
+        ``attrs['not_in_every_study']`` is the number of genes significant
+        in one study only that some other study has no fold change for.
+        Empty when fewer than two studies can be counted.
+    """
+    counted = [df for df in datasets
+               if 'pvals_adj' in df.columns and 'logfoldchanges' in df.columns]
+    if 'names' not in meta_df.columns or len(counted) < 2:
+        return pd.DataFrame(columns=['up', 'down', 'total'])
+
+    names = pd.Index(meta_df['names'])
+    lfc, sig = [], []
+    for df in counted:
+        study = df.drop_duplicates('names', keep='last').set_index('names')
+        effect = pd.to_numeric(study['logfoldchanges'], errors='coerce').reindex(names)
+        padj = pd.to_numeric(study['pvals_adj'], errors='coerce').reindex(names)
+        lfc.append(effect.to_numpy(float))
+        sig.append((padj < fdr).to_numpy() & (effect != 0).to_numpy())
+    lfc, sig = np.column_stack(lfc), np.column_stack(sig)
+
+    one = sig.sum(axis=1) == 1
+    complete = np.isfinite(lfc).all(axis=1)
+    keep = one & complete
+    sign = np.sign(lfc[keep])
+    own = (sign * sig[keep]).sum(axis=1)               # the significant study's sign
+    same = (sign == own[:, None]).sum(axis=1) - 1      # the other studies sharing it
+
+    others = len(counted) - 1
+    rows = [{'level': f'{v}/{others}',
+             'up': int(((same == v) & (own > 0)).sum()),
+             'down': int(((same == v) & (own < 0)).sum()),
+             'total': int((same == v).sum())} for v in range(others + 1)]
+    out = pd.DataFrame(rows).set_index('level')
+    out.attrs['not_in_every_study'] = int((one & ~complete).sum())
     return out
 
 

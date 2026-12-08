@@ -340,16 +340,32 @@ class FigureExportWorkspace(QWidget):
             row.addStretch(1)
         nav_lay.addLayout(switch)
 
-        # The run the DE or Meta figures draw (two runs or more).
+        # The run the DE or Meta figures draw (two runs or more). For the
+        # Meta figures this row chooses the cell type, and a second row the
+        # analysis (the methods and calibration) of that cell type.
         self._run_row = QWidget()
         run_lay = borderless(QHBoxLayout, self._run_row)
         run_lay.setSpacing(6)
-        run_lay.addWidget(QLabel("Run:"))
+        self._run_label = QLabel("Run:")
+        run_lay.addWidget(self._run_label)
         self._run_combo = QComboBox()
         self._run_combo.currentIndexChanged.connect(self._on_run_chosen)
         run_lay.addWidget(self._run_combo, 1)
         self._run_row.setVisible(False)
         nav_lay.addWidget(self._run_row)
+
+        self._analysis_row = QWidget()
+        analysis_lay = borderless(QHBoxLayout, self._analysis_row)
+        analysis_lay.setSpacing(6)
+        analysis_lay.addWidget(QLabel("Analysis:"))
+        self._analysis_combo = QComboBox()
+        self._analysis_combo.setToolTip(
+            "The pooling methods and calibration of the saved run, for the\n"
+            "cell type chosen above.")
+        self._analysis_combo.currentIndexChanged.connect(self._on_analysis_chosen)
+        analysis_lay.addWidget(self._analysis_combo, 1)
+        self._analysis_row.setVisible(False)
+        nav_lay.addWidget(self._analysis_row)
 
         self._available_only = QCheckBox("Show available only")
         self._available_only.setToolTip(
@@ -411,13 +427,8 @@ class FigureExportWorkspace(QWidget):
             tip = ("The comparison the Methods Comparison figures draw: the one in\n"
                    "the Methods Comparison workspace, or one saved in the project.")
         elif self._section == 'meta':
-            self._meta_runs = None                       # look again
-            if self._held_meta_inputs() is not None:
-                choices.append(("Run in the Meta-Analysis workspace", None))
-            choices += [(run.label, run) for run in self.meta_runs()]
-            chosen = self._meta_run
-            tip = ("The meta-analysis run the Meta figures draw: the one in the\n"
-                   "Meta-Analysis workspace, or one saved in the project.")
+            self._sync_meta_runs()
+            return
         else:
             live = self.source._live_de()
             if live is not None and getattr(live, 'de_results', None) is not None:
@@ -435,8 +446,51 @@ class FigureExportWorkspace(QWidget):
         index = next((i for i, (_l, run) in enumerate(choices) if run == chosen), 0)
         self._run_combo.setCurrentIndex(index)
         self._run_combo.blockSignals(False)
+        self._run_label.setText("Run:")
+        self._analysis_row.setVisible(False)
         self._run_row.setVisible(self._section in ('de', 'meta', 'compare')
                                  and len(choices) > 1)
+
+    def _sync_meta_runs(self) -> None:
+        """The Meta figures' run, as two choices: the cell type (the
+        Meta-Analysis workspace's run when it holds one, then each selection
+        with a saved run) and, for a saved cell type, the analysis (each
+        saved run of it: methods and calibration, newest first)."""
+        from kosmic.meta_analysis.io import selection_label
+        self._meta_runs = None                           # look again
+        runs = self.meta_runs()
+        held = self._held_meta_inputs() is not None
+        choices: list[tuple[str, object]] = []
+        if held:
+            choices.append(("Run in the Meta-Analysis workspace", None))
+        selections = list(dict.fromkeys(run.selection for run in runs))
+        choices += [(selection_label(sel), sel) for sel in selections]
+        run = self._meta_run if self._meta_run is not None else (
+            None if held or not runs else runs[0])
+        chosen = run.selection if run is not None else None
+
+        self._run_label.setText("Cell type:")
+        self._run_combo.setToolTip(
+            "The meta-analysis the Meta figures draw: the run in the\n"
+            "Meta-Analysis workspace, or a cell type with a run saved in the project.")
+        self._run_combo.blockSignals(True)
+        self._run_combo.clear()
+        for label, sel in choices:
+            self._run_combo.addItem(label, sel)
+        self._run_combo.setCurrentIndex(
+            next((i for i, (_l, sel) in enumerate(choices) if sel == chosen), 0))
+        self._run_combo.blockSignals(False)
+
+        analyses = [r for r in runs if r.selection == chosen] if chosen is not None else []
+        self._analysis_combo.blockSignals(True)
+        self._analysis_combo.clear()
+        for r in analyses:
+            self._analysis_combo.addItem(r.analysis_label, r)
+        self._analysis_combo.setCurrentIndex(max(analyses.index(run), 0)
+                                             if run in analyses else 0)
+        self._analysis_combo.blockSignals(False)
+        self._run_row.setVisible(len(choices) > 1 or len(analyses) > 1)
+        self._analysis_row.setVisible(bool(analyses))
 
     def _on_run_chosen(self, index: int) -> None:
         if index < 0:
@@ -445,9 +499,20 @@ class FigureExportWorkspace(QWidget):
         if self._section == 'compare':
             self._set_comparison_folder(run)
         elif self._section == 'meta':
-            self._set_meta_run(run)
+            # A cell type: the same analysis as before when it has one,
+            # else its newest run.
+            if run is None:
+                self._set_meta_run(None)
+                return
+            same = [r for r in self.meta_runs() if r.selection == run]
+            name = self._meta_run.gene_path.name if self._meta_run is not None else None
+            self._set_meta_run(next((r for r in same if r.gene_path.name == name), same[0]))
         else:
             self.source.set_de_run(run)
+
+    def _on_analysis_chosen(self, index: int) -> None:
+        if index >= 0 and self._section == 'meta':
+            self._set_meta_run(self._analysis_combo.itemData(index))
 
     @staticmethod
     def _available(page: FigurePage) -> bool:
