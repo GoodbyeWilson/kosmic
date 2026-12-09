@@ -19,7 +19,8 @@
 #
 # 'vote_levels' groups genes by the number of studies agreeing (0/k ...
 # k/k, and 'conflict'), for the Results filter and the Study Agreement
-# figure.
+# figure; 'significant_by' gives the genes one or several pooling methods
+# call significant, to count per level.
 #
 # Vote counting ignores effect sizes and standard errors and gives no
 # pooled estimate or confidence interval; it is a robustness check beside
@@ -179,6 +180,34 @@ def vote_level(n_up, n_down, n_studies: int) -> pd.Series:
     down = np.asarray(n_down, dtype=int)
     levels = [f'{v}/{n_studies}' for v in np.maximum(up, down)]
     return pd.Series(np.where((up > 0) & (down > 0), CONFLICT, levels))
+
+
+def significant_by(meta_df: pd.DataFrame, methods, fdr: float = DEFAULT_FDR):
+    """The genes every method in 'methods' calls significant.
+
+    A gene passes when each method's FDR ('fdr_<method>') is below 'fdr',
+    the rule of the consensus of those methods
+    ('kosmic.meta_analysis.pooling_dispatch.merge_consensus_methods'); a
+    method with no FDR for the gene (not tested) does not call it.
+
+    Parameters
+    ----------
+    meta_df : DataFrame
+        Pooled table with the methods' 'fdr_<method>' columns.
+    methods : sequence of str
+        Method keys, such as ('reml', 'stouffer').
+    fdr : float
+
+    Returns
+    -------
+    array of bool aligned with 'meta_df', or None when 'methods' is empty
+    or the table lacks one of their FDR columns.
+    """
+    columns = [f'fdr_{m}' for m in methods]
+    if not columns or any(c not in meta_df.columns for c in columns):
+        return None
+    fdrs = meta_df[columns].apply(pd.to_numeric, errors='coerce')
+    return (fdrs < fdr).all(axis=1).to_numpy()
 
 
 def vote_levels(meta_df: pd.DataFrame, n_studies: int,

@@ -12,10 +12,12 @@ one study only, by how many other studies share the direction), and
 
 import numpy as np
 
-from kosmic.visualisation.style import DOWN_COLOR, FG, NS_COLOR, UP_COLOR
+from kosmic.visualisation.style import DOWN_COLOR, FG, FG_SECONDARY, NS_COLOR, UP_COLOR
 
 
 VOTES_XLABEL = 'Studies significant in the same direction (FDR < 0.05)'
+#: The x axis of the figure for all cell types: each bar is 100% of its genes.
+AGREEMENT_XLABEL = 'Proportion of genes belonging to group'
 
 
 def create_vote_levels_plot(levels, title='Study agreement', significant_label=None,
@@ -122,32 +124,62 @@ def _level_colours(n):
     return [cmap(i / (n - 1)) for i in range(n)]
 
 
+def _blue_levels(n):
+    """'n' blues light to dark, without the grey: for the levels of genes
+    significant in at least one study, beside a grey 0 level."""
+    from matplotlib.colors import LinearSegmentedColormap
+    cmap = LinearSegmentedColormap.from_list('blues', _LEVEL_COLOURS[1:])
+    return [cmap(i / (n - 1)) if n > 1 else _LEVEL_COLOURS[-1] for i in range(n)]
+
+
+#: The smallest share (%) of a bar whose segment is labelled with its value.
+_MIN_LABELLED_PERCENT = 4
+
+
+def _is_dark(colour) -> bool:
+    """Whether white text reads better than dark text on 'colour'."""
+    from matplotlib.colors import to_rgb
+    r, g, b = to_rgb(colour)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.45
+
+
 def create_agreement_by_cell_type_plot(table, view='votes', title=None,
-                                       figsize=None, font_sizes=None):
+                                       figsize=None, font_sizes=None, note=None,
+                                       by_method=False):
     """Study agreement for several cell types: one bar per cell type, split
-    into levels as a percentage of its genes.
+    into levels as a percentage of its genes, each level labelled with its
+    percentage where the segment is wide enough.
 
     Parameters
     ----------
     table : DataFrame
         From 'kosmic.meta_analysis.saved.agreement_by_cell_type': indexed by
-        cell type (top to bottom), with 'significant' and one column per
-        level.
+        cell type (top to bottom), with 'genes', 'significant' and one column
+        per level.
     view : 'votes' or 'direction'
-        'votes': genes significant in at least one study, by the studies
-        significant in the same direction, opposite directions first; the
-        genes significant in one study are labelled with their number.
-        'direction': genes significant in one study only, by the other
-        studies changing them in the same direction; the two highest levels
-        are labelled with their percentage.
+        'votes': all the run's genes ('genes'), by the studies significant
+        in the same direction, from none to all, then opposite directions.
+        'direction': genes significant in one study only ('significant'), by
+        the other studies changing them in the same direction.
     title : str, optional
     figsize : tuple, optional
     font_sizes : dict, optional
+    note : str, optional
+        A line under the x axis label, such as the meta-analysis method the
+        bars count.
+    by_method : bool
+        In the 'votes' view, with the table's 'by method' columns: each bar
+        is the genes a meta-analysis method calls significant ('by method'),
+        by vote level ('<level> by method'), so 0 of k is the genes the
+        method calls that no study does. Opposite directions is drawn only
+        when the method calls such a gene in some cell type.
 
     Returns
     -------
     matplotlib Figure, or None for an empty table.
     """
+    import re
+
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -158,28 +190,31 @@ def create_agreement_by_cell_type_plot(table, view='votes', title=None,
         from kosmic.visualisation import default_font_sizes
         font_sizes = default_font_sizes()
 
-    levels = [c for c in table.columns if '/' in str(c)]
+    levels = [c for c in table.columns if re.fullmatch(r'\d+/\d+', str(c))]
     k = int(str(levels[-1]).split('/')[1])
+    suffix = ''
     if view == 'votes':
-        columns = ['conflict'] + levels
-        labels = ['Opposite directions'] + [lv.split('/')[0] for lv in levels]
-        colours = [_CONFLICT_COLOUR] + _level_colours(len(levels))
+        columns = levels + ['conflict']
+        labels = [lv.split('/')[0] for lv in levels] + ['Opposite directions']
+        colours = [_LEVEL_COLOURS[0]] + _blue_levels(len(levels) - 1) + [_CONFLICT_COLOUR]
         legend_title = 'Studies with the gene significant in the same direction'
-        xlabel = 'Genes significant (FDR < 0.05) in at least one study (number in brackets)'
-        counted, percent_labels = levels[0], ()
+        whole = 'genes'
+        if by_method and 'by method' in table.columns:
+            suffix, whole = ' by method', 'by method'
+            if not (table['conflict by method'] > 0).any():
+                columns, labels, colours = columns[:-1], labels[:-1], colours[:-1]
     else:
         columns = levels
         labels = [lv.split('/')[0] for lv in levels]
         colours = _level_colours(len(levels))
         legend_title = f'Other studies (of {k}) changing the gene in the same direction'
-        xlabel = 'Genes significant (FDR < 0.05) in only one study (number in brackets)'
-        counted, percent_labels = None, tuple(levels[-2:])
+        whole = 'significant'
 
     data = table.iloc[::-1]                               # first row at the top
-    n = data['significant'].to_numpy(float)
+    n = data[whole].to_numpy(float)
     safe = np.where(n > 0, n, 1)
-    percent = {c: data[c].to_numpy(float) / safe * 100 for c in columns}
-    names = [f"{ct} ({int(v):,})" for ct, v in zip(data.index, n)]
+    percent = {c: data[f'{c}{suffix}'].to_numpy(float) / safe * 100 for c in columns}
+    names = list(data.index)
 
     fig, ax = plt.subplots(figsize=figsize or (7.0, 1.3 + 0.3 * len(data)))
     y = np.arange(len(data))
@@ -187,16 +222,11 @@ def create_agreement_by_cell_type_plot(table, view='votes', title=None,
     for column, label, colour in zip(columns, labels, colours):
         width = percent[column]
         bars = ax.barh(y, width, left=left, height=0.72, color=colour,
-                       edgecolor='white', linewidth=0.6, label=label)
-        if column == counted:                             # these genes, as a number
-            ax.bar_label(bars, labels=[f"{int(v):,}" if p >= 10 else ''
-                                       for v, p in zip(data[column], width)],
-                         label_type='center', fontsize=font_sizes['tick'] - 1, color=FG)
-        if column in percent_labels:                      # this level's percentage
-            dark = column == columns[-1]
-            ax.bar_label(bars, labels=[f"{p:.0f}%" if p >= 12 else '' for p in width],
-                         label_type='center', fontsize=font_sizes['tick'] - 1,
-                         color='white' if dark else FG)
+                       linewidth=0, label=label)
+        ax.bar_label(bars, labels=[f"{p:.0f}%" if p >= _MIN_LABELLED_PERCENT else ''
+                                   for p in width],
+                     label_type='center', fontsize=font_sizes['tick'] - 2,
+                     color='white' if _is_dark(colour) else FG)
         left += width
 
     ax.set_yticks(y)
@@ -204,7 +234,7 @@ def create_agreement_by_cell_type_plot(table, view='votes', title=None,
     ax.set_xlim(0, 100)
     ax.set_xticks([0, 25, 50, 75, 100])
     ax.set_xticklabels(['0%', '25%', '50%', '75%', '100%'], fontsize=font_sizes['tick'])
-    ax.set_xlabel(xlabel, fontsize=font_sizes['tick'])
+    ax.set_xlabel(AGREEMENT_XLABEL, fontsize=font_sizes['tick'])
     ax.tick_params(axis='y', length=0)
     for side in ('top', 'right', 'left'):
         ax.spines[side].set_visible(False)
@@ -212,6 +242,10 @@ def create_agreement_by_cell_type_plot(table, view='votes', title=None,
               bbox_to_anchor=(0, 1.0), frameon=False, fontsize=font_sizes['tick'] - 1,
               title_fontsize=font_sizes['tick'] - 1, handlelength=1.2,
               columnspacing=0.8, alignment='left')
+    if note:
+        ax.annotate(note, xy=(0.5, 0), xycoords=ax.xaxis.label, xytext=(0, -4),
+                    textcoords='offset points', ha='center', va='top',
+                    fontsize=font_sizes['tick'] - 2, color=FG_SECONDARY)
     if title:
         fig.suptitle(title, fontsize=font_sizes['title'], fontweight='bold', x=0.02,
                      ha='left')

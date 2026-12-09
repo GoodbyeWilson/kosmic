@@ -144,6 +144,9 @@ def test_de_genes_by_study_page_reads_the_selections_counts(qapp, tmp_path):
     assert table['study'].tolist() == ['S2', 'S1']           # the run's order
     assert table['significant'].tolist() == [3, 4]
     assert page._default_export_basename() == 'de_genes_by_study_significant'
+    # Every cell type: saved beside the cell types' folders, not in CM's.
+    assert page._default_export_dir() == (tmp_path / 'meta_analysis' / 'decontX_counts'
+                                         / 'All_Cell_Types')
 
     no_project = _page(StudyDECountsPage, {**inputs, 'project_folder': None})
     assert not no_project.dependencies_met()

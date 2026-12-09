@@ -246,28 +246,73 @@ def test_the_meta_workspaces_run_comes_first(app, project):
 def test_study_agreement_draws_every_cell_type(app, project, tmp_path):
     """Every cell type: the saved runs like the one shown, one per cell type
     (the mixed selection left out), in both views."""
-    from kosmic.gui.figure_export.pages.meta_figures import VoteLevelsPage
+    from kosmic.gui.figure_export.pages.meta_figures import (
+        VoteLevelsByCellTypePage, VoteLevelsPage,
+    )
     from kosmic.meta_analysis.saved import DIRECTION, VOTES
     run = saved.list_meta_runs(project)[0]
     assert [r.selection for r in saved.runs_by_cell_type(run)] == [SELECTION]
     assert saved.nuclei_analysed(run) is None or saved.nuclei_analysed(run) > 0
     ws = _workspace(app, project)
     ws.show_section('meta')
-    page = next(p for p in ws._pages if isinstance(p, VoteLevelsPage))
+    one = next(p for p in ws._pages if type(p) is VoteLevelsPage)
+    page = next(p for p in ws._pages if isinstance(p, VoteLevelsByCellTypePage))
+    assert one._default_export_dir() == meta_output_dir(project, SELECTION)
     controls = page._controls
     for view in (VOTES, DIRECTION):
-        for box in (controls.show, controls.scope):
-            box.blockSignals(True)
+        controls.show.blockSignals(True)
         controls.show.setCurrentIndex(controls.show.findData(view))
-        controls.scope.setCurrentIndex(1)
         assert page.dependencies_met(), page.unavailable_reason()
         fig = page._make_render_func()()
         assert fig is not None
         plt.close(fig)
-        (csv,) = page._export_companions(tmp_path / f'{view}.png')
+        csv, *book = page._export_companions(tmp_path / f'{view}.png')
+        if view == VOTES:
+            # A workbook beside the CSV: Vote levels, then a sheet for each
+            # 'Significant by' option holding only its own numbers, its
+            # percentages formulas over the Vote levels counts.
+            import openpyxl
+            wb = openpyxl.load_workbook(book[0])
+            assert wb.sheetnames == ['Vote levels', 'REML']
+            ws = wb['REML']
+            levels = ('0/3', '1/3', '2/3', '3/3', 'conflict')
+            assert [c.value for c in ws[1]] == ['cell_type', 'REML n', 'REML % of genes'] + [
+                h for lv in levels for h in (f'{lv} n', f'% of {lv}')]
+            master = [c.value for c in wb['Vote levels'][1]]
+            column = {h: openpyxl.utils.get_column_letter(i)
+                      for i, h in enumerate(master, start=1)}
+            assert ws['A2'].value == 'Endothelial'
+            assert ws['C2'].value == (f"=IF('Vote levels'!{column['genes']}2=0,\"\","
+                                      f"ROUND(B2/'Vote levels'!{column['genes']}2*100,2))")
+            assert ws['E2'].value == (f"=IF('Vote levels'!{column['0/3 n']}2=0,\"\","
+                                      f"ROUND(D2/'Vote levels'!{column['0/3 n']}2*100,2))")
+        else:
+            assert not book
         table = pd.read_csv(csv, index_col='cell_type')
         assert list(table.index) == ['Endothelial'] and table.loc['Endothelial', 'significant'] >= 0
         assert page._default_export_basename().endswith('_by_cell_type')
+        # Every cell type: saved beside the cell types' folders, not in the one chosen.
+        assert page._default_export_dir() == (meta_output_dir(project, 'original_counts')
+                                                / 'All_Cell_Types')
+        row = table.loc['Endothelial']
+        shares = [c for c in table.columns if c.endswith('% of significant')]
+        if view == VOTES:
+            # Every level from 0/k, then conflict, as a count and a percentage:
+            # the counts add up to the run's genes.
+            assert list(table.columns) == [
+                'genes', 'significant', 'significant % of genes', '0/3 n', '0/3 % of genes'] + [
+                f'{lv}{c}' for lv in ('1/3', '2/3', '3/3', 'conflict')
+                for c in (' n', ' % of genes', ' % of significant')]
+            counts = [c for c in table.columns if c.endswith(' n')]
+            assert row[counts].sum() == row['genes']
+            assert row['genes'] - row['0/3 n'] == row['significant']
+            of_genes = [c for c in table.columns
+                        if c.endswith(' % of genes') and c != 'significant % of genes']
+            assert row[of_genes].sum() == pytest.approx(100, abs=0.05)
+        else:
+            assert len(shares) == len([c for c in table.columns if c.endswith(' n')])
+        if row['significant']:
+            assert row[shares].sum() == pytest.approx(100, abs=0.05)
 
 
 def test_a_missing_study_greys_only_the_figures_drawn_from_every_study(app, project):
@@ -344,3 +389,32 @@ def test_a_copied_project_without_raw_data_exports_every_figure(app, project, tm
             assert page._status_lbl.text().startswith('Exported'), (page.TITLE,
                                                                    page._status_lbl.text())
             assert target.is_file() and copy in target.parents
+
+
+def test_agreement_by_cell_type_counts_the_genes_methods_call(project):
+    """Per level, the genes every chosen method calls; a run without one of
+    the methods is left out."""
+    from kosmic.meta_analysis.saved import VOTES, agreement_by_cell_type, agreement_counts_and_percent
+    runs = saved.runs_by_cell_type(saved.list_meta_runs(project)[0])
+    table = agreement_by_cell_type(runs, VOTES, 3, significant_by=['reml'])
+    row = table.loc['Endothelial']
+    levels = ['0/3', '1/3', '2/3', '3/3', 'conflict']
+    assert row['by method'] == sum(row[f'{lv} by method'] for lv in levels)
+    assert all(row[f'{lv} by method'] <= row[lv] for lv in levels)
+    out = agreement_counts_and_percent(table, VOTES, 'REML')
+    assert {'REML n', 'REML % of genes', '3/3 REML n', '3/3 REML % of REML',
+            '3/3 REML % of level'} <= set(out.columns)
+    of_method = [f'{lv} REML % of REML' for lv in levels]
+    if row['by method']:
+        assert out.loc['Endothelial', of_method].sum() == pytest.approx(100, abs=0.05)
+
+    # With a method chosen, each bar is the method's genes, by level.
+    from kosmic.visualisation.meta.vote_levels import create_agreement_by_cell_type_plot
+    fig = create_agreement_by_cell_type_plot(table, VOTES, note='REML', by_method=True)
+    ax = fig.axes[0]
+    widths = sum(p.get_width() for p in ax.patches)
+    assert widths == pytest.approx(100 if row['by method'] else 0, abs=0.01)
+    plt.close(fig)
+
+    missing = agreement_by_cell_type(runs, VOTES, 3, significant_by=['reml', 'sumrank'])
+    assert missing.empty and missing.attrs['left_out'] == ['Endothelial']

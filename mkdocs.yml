@@ -135,6 +135,7 @@ nav:
       - Leave-one-out sensitivity: figures/meta_loo.md
       - Study UpSet: figures/meta_study_upset.md
       - Study agreement: figures/meta_vote_levels.md
+      - Study agreement by cell type: figures/meta_vote_levels_by_cell_type.md
       - DE genes by study: figures/meta_de_counts.md
       - Replicated genes: figures/meta_replicated_genes.md
       - Genes called (Venn): figures/methods_venn.md
