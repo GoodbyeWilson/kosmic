@@ -28,7 +28,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 
 import pandas as pd
 
@@ -255,9 +255,13 @@ def runs_by_cell_type(run: MetaRun) -> list[MetaRun]:
 #: The two Study Agreement views.
 VOTES, DIRECTION = 'votes', 'direction'
 
+#: The suffix of :func:`agreement_by_cell_type`'s columns that count, per
+#: level, the genes a pooling method calls significant.
+BY_METHOD = ' by method'
 
-def agreement_by_cell_type(runs: list[MetaRun], view: str,
-                           n_studies: int) -> pd.DataFrame:
+
+def agreement_by_cell_type(runs: list[MetaRun], view: str, n_studies: int,
+                           significant_by: Sequence[str] = ()) -> pd.DataFrame:
     """The Study Agreement counts of several saved runs, one row per cell type.
 
     Parameters
@@ -265,9 +269,11 @@ def agreement_by_cell_type(runs: list[MetaRun], view: str,
     runs : list of MetaRun
         From :func:`runs_by_cell_type`, in the order to show.
     view : 'votes' or 'direction'
-        'votes': the genes significant in at least one study
-        ('significant'), by vote level: 'conflict', then '1/k' ... 'k/k'
-        (:func:`~kosmic.meta_analysis.pooling.vote_count.vote_levels`).
+        'votes': the run's genes by vote level, '0/k' ... 'k/k' then
+        'conflict'
+        (:func:`~kosmic.meta_analysis.pooling.vote_count.vote_levels`);
+        'significant' is the genes significant in at least one study (every
+        level but '0/k'), so 'genes' is the sum of the levels.
         'direction': the genes significant in one study only
         ('significant'), by how many of the other studies change them in the
         same direction, '0/m' ... 'm/m'
@@ -275,41 +281,276 @@ def agreement_by_cell_type(runs: list[MetaRun], view: str,
     n_studies : int
         Only runs that pooled this many studies are counted, so that every
         row has the same levels; ``attrs['left_out']`` names the others.
+    significant_by : sequence of str
+        Pooling methods of the runs, such as ('reml', 'stouffer'), for the
+        'votes' view: the genes every one of them calls significant (pooled
+        FDR below the default threshold;
+        :func:`~kosmic.meta_analysis.pooling.vote_count.significant_by`) are
+        counted per level, in a column '<level> by method' after each level
+        and in 'by method' for all levels. A run without one of the
+        methods' FDR is left out.
 
     Returns
     -------
     DataFrame
         Indexed by cell type, with 'genes' (the run's genes), 'significant'
-        and one column per level.
+        and one column per level, and with 'significant_by' the method's
+        columns described above.
+    """
+    choice = tuple(significant_by)
+    return agreement_by_method_choices(runs, view, n_studies, [choice])[choice]
+
+
+def agreement_by_method_choices(runs: list[MetaRun], view: str, n_studies: int,
+                                choices: Sequence[Sequence[str]]) -> dict:
+    """:func:`agreement_by_cell_type` for several 'significant_by' choices,
+    reading each run once.
+
+    Parameters
+    ----------
+    runs, view, n_studies
+        As for :func:`agreement_by_cell_type`.
+    choices : sequence of sequences of str
+        Each a 'significant_by' value; an empty one counts no method.
+
+    Returns
+    -------
+    dict
+        The table of each choice, keyed by the choice as a tuple.
     """
     from kosmic.meta_analysis.direction import direction_agreement
     from kosmic.meta_analysis.io import split_selection
+    from kosmic.meta_analysis.pooling.vote_count import significant_by as called_by
     from kosmic.meta_analysis.pooling.vote_count import vote_levels
-    rows, left_out = [], []
+    choices = [tuple(c) for c in choices]
+    rows = {c: [] for c in choices}
+    left_out = {c: [] for c in choices}
     for run in runs:
         cell_type = split_selection(run.selection)[1].replace('_', ' ')
         inputs = MetaFigureInputs(run)
         names = read_parameters(run.gene_path).get('study_names') or []
         results = inputs['gene_results']
         if len(names) != n_studies or results is None:
-            left_out.append(cell_type)
+            for c in choices:
+                left_out[c].append(cell_type)
             continue
         if view == DIRECTION:
             tables, missing = inputs._studies()
             if missing:
-                left_out.append(cell_type)
+                for c in choices:
+                    left_out[c].append(cell_type)
                 continue
             counts = direction_agreement(results, [t for _, t in tables])['total']
-            row = {'significant': int(counts.sum()), **counts.to_dict()}
-        else:
-            counts = vote_levels(results, n_studies)['total']
-            row = {'significant': int(counts.sum() - counts[f'0/{n_studies}']),
-                   'conflict': int(counts['conflict']),
-                   **{lv: int(counts[lv]) for lv in counts.index[1:-1]}}
-        rows.append({'cell_type': cell_type, 'genes': len(results), **row})
-    out = pd.DataFrame(rows).set_index('cell_type') if rows else pd.DataFrame()
-    out.attrs['left_out'] = left_out
+            row = {'cell_type': cell_type, 'genes': len(results),
+                   'significant': int(counts.sum()), **counts.to_dict()}
+            for c in choices:
+                rows[c].append(row)
+            continue
+        for c in choices:
+            by = called_by(results, c) if c else None
+            if c and by is None:
+                left_out[c].append(cell_type)
+                continue
+            levels = vote_levels(results, n_studies, significant=by)
+            counts = levels['total']
+            row = {'cell_type': cell_type, 'genes': len(results),
+                   'significant': int(counts.sum() - counts[f'0/{n_studies}'])}
+            if by is not None:
+                row['by method'] = int(levels['significant'].sum())
+            for lv in counts.index:
+                row[lv] = int(counts[lv])
+                if by is not None:
+                    row[f'{lv}{BY_METHOD}'] = int(levels.loc[lv, 'significant'])
+            rows[c].append(row)
+    out = {}
+    for c in choices:
+        table = (pd.DataFrame(rows[c]).set_index('cell_type') if rows[c]
+                 else pd.DataFrame())
+        table.attrs['left_out'] = left_out[c]
+        out[c] = table
     return out
+
+
+def agreement_counts_and_percent(table: pd.DataFrame, view: str,
+                                 method_label: str = 'method') -> pd.DataFrame:
+    """:func:`agreement_by_cell_type` with each level as a count and a
+    percentage, for export.
+
+    Each level becomes a count, '<level> n', and the percentage the bar
+    chart draws. In the 'votes' view that is '<level> % of genes', of all
+    the run's genes; every level but '0/k' also has '<level> % of
+    significant', of the genes significant in at least one study, and
+    'significant % of genes' is added. In the 'direction' view it is
+    '<level> % of significant', of the genes significant in one study only.
+
+    When the table counts a method's significant genes, each level also has
+    '<level> <method> n', '<level> <method> % of <method>' (the share of the
+    method's significant genes in the level, as the bar chart draws them
+    with a method chosen) and '<level> <method> % of level' (the share of the
+    level's genes the method calls significant); '<method> n' and
+    '<method> % of genes' give them for all levels.
+
+    Parameters
+    ----------
+    table : DataFrame
+        From :func:`agreement_by_cell_type`.
+    view : 'votes' or 'direction'
+    method_label : str
+        The method's name in the column names, such as 'REML'.
+
+    Returns
+    -------
+    DataFrame
+        Indexed by cell type: 'genes', 'significant', then the percentages
+        and levels described above, rounded to two decimals.
+    """
+    if table.empty:
+        return table.copy()
+    genes = table['genes'].astype(float)
+    significant = table['significant'].astype(float)
+
+    def _percent(counts, of):
+        return (counts / of.where(of > 0) * 100).round(2)
+
+    out = pd.DataFrame(index=table.index)
+    out['genes'] = table['genes']
+    out['significant'] = table['significant']
+    if view == VOTES:
+        out['significant % of genes'] = _percent(significant, genes)
+    if 'by method' in table.columns:
+        out[f'{method_label} n'] = table['by method']
+        out[f'{method_label} % of genes'] = _percent(table['by method'], genes)
+    levels = [c for c in table.columns if c not in ('genes', 'significant', 'by method')
+              and not str(c).endswith(BY_METHOD)]
+    for level in levels:
+        out[f'{level} n'] = table[level]
+        if view == VOTES:
+            out[f'{level} % of genes'] = _percent(table[level], genes)
+        if view != VOTES or not str(level).startswith('0/'):
+            out[f'{level} % of significant'] = _percent(table[level], significant)
+        by = f'{level}{BY_METHOD}'
+        if by in table.columns:
+            out[f'{level} {method_label} n'] = table[by]
+            out[f'{level} {method_label} % of {method_label}'] = _percent(
+                table[by], table['by method'].astype(float))
+            out[f'{level} {method_label} % of level'] = _percent(
+                table[by], table[level].astype(float))
+    return out
+
+
+def method_counts_and_percent(table: pd.DataFrame, method_label: str) -> pd.DataFrame:
+    """The genes a meta-analysis method calls significant, from an
+    :func:`agreement_by_cell_type` table counted with 'significant_by': only
+    the method's numbers, for a sheet of their own beside the vote levels.
+
+    Parameters
+    ----------
+    table : DataFrame
+        From :func:`agreement_by_cell_type` in the 'votes' view, with its
+        'by method' columns.
+    method_label : str
+        The method's name in the first two columns, such as 'REML'.
+
+    Returns
+    -------
+    DataFrame
+        Indexed by cell type: '<method> n' (the genes the method calls
+        significant) and '<method> % of genes' (of the run's genes), then
+        for each level '<level> n', the level's genes the method calls
+        significant, and '% of <level>', their share of the level's genes.
+        Percentages are rounded to two decimals.
+    """
+    if table.empty or 'by method' not in table.columns:
+        return pd.DataFrame(index=table.index)
+
+    def _percent(counts, of):
+        of = of.astype(float)
+        return (counts / of.where(of > 0) * 100).round(2)
+
+    out = pd.DataFrame(index=table.index)
+    out[f'{method_label} n'] = table['by method']
+    out[f'{method_label} % of genes'] = _percent(table['by method'], table['genes'])
+    for by in [c for c in table.columns if str(c).endswith(BY_METHOD)]:
+        level = by[:-len(BY_METHOD)]
+        out[f'{level} n'] = table[by]
+        out[f'% of {level}'] = _percent(table[by], table[level])
+    return out
+
+
+#: The Study Agreement workbook's first sheet, which the others divide by.
+VOTES_SHEET = 'Vote levels'
+
+
+def write_agreement_workbook(path, votes: pd.DataFrame, methods: dict) -> Path:
+    """The Study Agreement tables for all cell types as an Excel workbook.
+
+    The first sheet, 'Vote levels', holds 'votes' as values: the genes in
+    each level, which the other sheets are calculated from. Each method
+    then has a sheet of :func:`method_counts_and_percent`, whose counts are
+    values and whose percentages are formulas dividing them by the same
+    cell type's count on the Vote levels sheet, so every percentage can be
+    traced to the numbers it comes from. A formula's result is computed
+    when the workbook is opened in a spreadsheet program.
+
+    Parameters
+    ----------
+    path : path
+    votes : DataFrame
+        :func:`agreement_counts_and_percent` of the 'votes' view, without a
+        method.
+    methods : dict
+        Sheet name ('REML', 'REML + Stouffer') -> that method's
+        :func:`agreement_by_cell_type` table, counted with 'significant_by'.
+
+    Returns
+    -------
+    Path
+    """
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+    from openpyxl.utils import get_column_letter
+
+    def _write(ws, frame):
+        bold = Font(bold=True)
+        headers = [frame.index.name or 'cell_type'] + [str(c) for c in frame.columns]
+        ws.append(headers)
+        for cell in ws[1]:
+            cell.font = bold
+        for name, row in frame.iterrows():
+            ws.append([name] + [None if pd.isna(v) else v.item() if hasattr(v, 'item') else v
+                                for v in row])
+        # Wide enough for the header; the first column for the cell types too.
+        widths = [max([len(headers[0])] + [len(str(n)) for n in frame.index])]
+        widths += [len(h) for h in headers[1:]]
+        for i, width in enumerate(widths, start=1):
+            ws.column_dimensions[get_column_letter(i)].width = width + 2
+        return {h: get_column_letter(i) for i, h in enumerate(headers, start=1)}
+
+    book = Workbook()
+    ws = book.active
+    ws.title = VOTES_SHEET
+    vote_columns = _write(ws, votes)
+    vote_rows = {name: i for i, name in enumerate(votes.index, start=2)}
+    master = f"'{VOTES_SHEET}'"
+    for sheet_name, table in methods.items():
+        frame = method_counts_and_percent(table, sheet_name)
+        ws = book.create_sheet(sheet_name)
+        columns = _write(ws, frame)
+        # Each percentage: this sheet's count over the Vote levels count it is a share of.
+        shares = {f'{sheet_name} % of genes': (f'{sheet_name} n', 'genes')}
+        shares.update({c: (f'{c[len("% of "):]} n', f'{c[len("% of "):]} n')
+                       for c in frame.columns if str(c).startswith('% of ')})
+        for r, name in enumerate(frame.index, start=2):
+            v = vote_rows.get(name)
+            for share, (count, of) in shares.items():
+                if v is None or share not in columns or of not in vote_columns:
+                    continue
+                den = f"{master}!{vote_columns[of]}{v}"
+                ws[f'{columns[share]}{r}'] = (
+                    f'=IF({den}=0,"",ROUND({columns[count]}{r}/{den}*100,2))')
+    path = Path(path)
+    book.save(path)
+    return path
 
 
 class MetaFigureInputs(Mapping):

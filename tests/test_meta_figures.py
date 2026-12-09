@@ -203,6 +203,12 @@ def test_vote_levels_page_hatches_a_chosen_method_and_exports_the_counts(qapp, t
     assert counts.loc['3/3', ['up', 'total', 'significant']].tolist() == [1, 1, 1]
     assert counts.loc['conflict', 'total'] == 1
 
+    # Every combination of the run's methods can be chosen.
+    page._controls.populate_methods(['reml', 'stouffer', 'sumrank'])
+    choices = [overlay.itemText(i) for i in range(overlay.count())]
+    assert choices == ['None', 'REML', 'Stouffer', 'SumRank', 'REML + Stouffer',
+                       'REML + SumRank', 'Stouffer + SumRank', 'REML + Stouffer + SumRank']
+
 
 def test_vote_levels_page_shows_direction_agreement(qapp, tmp_path):
     from kosmic.gui.figure_export.pages.meta_figures import VoteLevelsPage
@@ -231,11 +237,11 @@ def test_vote_levels_page_shows_direction_agreement(qapp, tmp_path):
     assert counts['total'].tolist() == [0, 1, 1]        # A: both others up; B: one down
     assert page._default_export_basename() == 'study_agreement_direction'
 
-    # All cell types need saved runs: the workspace's run is not one.
-    controls.scope.blockSignals(True)
-    controls.scope.setCurrentIndex(1)
-    assert not page.dependencies_met()
-    assert 'saved runs' in page.unavailable_reason()
+    # Every cell type needs saved runs: the workspace's run is not one.
+    from kosmic.gui.figure_export.pages.meta_figures import VoteLevelsByCellTypePage
+    by_cell_type = VoteLevelsByCellTypePage(page.workspace)
+    assert not by_cell_type.dependencies_met()
+    assert 'saved runs' in by_cell_type.unavailable_reason()
 
 
 def test_a_page_discarded_while_its_preview_renders_does_not_abort(qapp):

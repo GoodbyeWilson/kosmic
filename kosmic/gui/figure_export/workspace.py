@@ -52,7 +52,7 @@ from kosmic.gui.figure_export.pages.methods_comparison import MethodsVennPage
 from kosmic.gui.figure_export.pages.upset import MethodsUpSetPage, StudyUpSetPage
 from kosmic.gui.figure_export.pages.meta_figures import (
     LeaveOneOutPage, MetaVolcanoPage, ReplicatedGenesPage,
-    StudyDECountsPage, StudyForestPage, VoteLevelsPage,
+    StudyDECountsPage, StudyForestPage, VoteLevelsByCellTypePage, VoteLevelsPage,
 )
 from kosmic.gui.figure_export.pages.patient_dotplot import PatientDotplotPage
 from kosmic.gui.figure_export.pages.pathway_bubble import PathwayBubblePage
@@ -97,6 +97,7 @@ _PAGE_REGISTRY: list[tuple[str, type[FigurePage]]] = [
     ("Meta-Analysis", LeaveOneOutPage),
     ("Meta-Analysis", StudyUpSetPage),
     ("Meta-Analysis", VoteLevelsPage),
+    ("Meta-Analysis", VoteLevelsByCellTypePage),
     ("Meta-Analysis", StudyDECountsPage),
     ("Meta-Analysis", ReplicatedGenesPage),
     # The same enrichment figures, drawing the pooled run

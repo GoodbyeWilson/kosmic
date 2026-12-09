@@ -5,7 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from kosmic.meta_analysis.pooling.vote_count import vote_count_fast, vote_levels
+from kosmic.meta_analysis.pooling.vote_count import significant_by, vote_count_fast, vote_levels
 from kosmic.meta_analysis.pooling_dispatch import (
     get_analytical_pool_fn, merge_consensus_methods,
 )
@@ -131,3 +131,13 @@ def test_direction_agreement_counts_genes_significant_in_one_study():
     from kosmic.meta_analysis.direction import annotate_direction
     levels = vote_levels(annotate_direction(pooled, studies), 3)
     assert levels.loc['1/3', 'total'] == out['total'].sum() + out.attrs['not_in_every_study']
+
+
+def test_several_methods_call_a_gene_only_when_every_one_does():
+    """The consensus rule: every method's FDR below the threshold; a method
+    that did not test the gene does not call it."""
+    df = pd.DataFrame({'fdr_reml': [0.01, 0.01, 0.20, 0.01],
+                       'fdr_stouffer': [0.02, 0.30, 0.01, None]})
+    assert significant_by(df, ['reml']).tolist() == [True, True, False, True]
+    assert significant_by(df, ['reml', 'stouffer']).tolist() == [True, False, False, False]
+    assert significant_by(df, ['sumrank']) is None and significant_by(df, []) is None

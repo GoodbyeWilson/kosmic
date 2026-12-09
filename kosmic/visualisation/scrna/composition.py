@@ -70,7 +70,7 @@ def create_composition_plot(pct, colours, *, blocks=None, bar_labels=None, bar_c
     for ct in pct.columns:
         v = pct[ct].to_numpy(dtype=float)
         ax.bar(x, v, bottom=bottom, width=0.85 if many else 0.75, color=colours[ct],
-               edgecolor='white', linewidth=0 if many else 0.5, label=ct)
+               linewidth=0, label=ct)
         bottom += v
 
     labels = [str(v) for v in (pct.index if bar_labels is None else bar_labels)]

@@ -17,12 +17,15 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Optional
 
-import pandas as pd
 from PyQt6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QLineEdit, QSpinBox
 
 from kosmic import DEFAULT_FDR
 from kosmic.gui.figure_export.pages._base import FigurePage
 from kosmic.gui.figure_export.shared.controls_base import FigureControls
+
+
+#: The folder under ``meta_analysis/<counts>/`` for figures of every cell type.
+ALL_CELL_TYPES_DIR = 'All_Cell_Types'
 
 
 class MetaFigurePage(FigurePage):
@@ -70,6 +73,19 @@ class MetaFigurePage(FigurePage):
             return None
         from kosmic.paths import meta_output_dir
         return meta_output_dir(inputs['project_folder'], inputs.get('selection'))
+
+    def _counts_export_dir(self) -> Optional[Path]:
+        """For a figure of every cell type: ``meta_analysis/<counts>/
+        All_Cell_Types/``, beside the cell types' folders rather than in the
+        folder of the cell type chosen. Created on export; it holds no run,
+        so ``saved.list_meta_runs`` does not list it."""
+        inputs = self._inputs() or {}
+        if not inputs.get('project_folder'):
+            return None
+        from kosmic.meta_analysis.io import split_selection
+        from kosmic.paths import meta_output_dir
+        counts = split_selection(inputs.get('selection'))[0]
+        return meta_output_dir(inputs['project_folder'], counts or None) / ALL_CELL_TYPES_DIR
 
 
 # -- Volcano -----------------------------------------------------------------
@@ -291,6 +307,23 @@ _NO_OVERLAY = "None"
 _METHOD_LABELS = {'reml': 'REML', 'stouffer': 'Stouffer', 'sumrank': 'SumRank'}
 
 
+#: Joins the methods of a 'Significant by' choice in its data ('reml+stouffer').
+_AND = '+'
+
+
+def _methods_label(choice: str) -> str:
+    """'reml+stouffer' -> 'REML + Stouffer'."""
+    return ' + '.join(_method_label(k) for k in choice.split(_AND))
+
+
+def _method_choices(keys: list[str]) -> list[str]:
+    """Every method of a run, then every combination of them, as the
+    'Significant by' data: ['reml', 'stouffer', 'reml+stouffer']."""
+    from itertools import combinations
+    return [_AND.join(combo) for size in range(1, len(keys) + 1)
+            for combo in combinations(keys, size)]
+
+
 def _method_label(key: str) -> str:
     """'sumrank_top50' -> 'SumRank (best 50% of studies)'."""
     from kosmic.meta_analysis.pooling_dispatch import sumrank_proportion
@@ -301,7 +334,7 @@ def _method_label(key: str) -> str:
 
 
 class _VoteLevelsControls(FigureControls):
-    def __init__(self):
+    def __init__(self, every_cell_type: bool = False):
         from kosmic.meta_analysis.saved import DIRECTION, VOTES
         super().__init__(7, 5)
         self.show = QComboBox()
@@ -315,20 +348,14 @@ class _VoteLevelsControls(FigureControls):
         self.show.currentIndexChanged.connect(self._sync)
         self.add_row("Show:", self.show)
 
-        self.scope = QComboBox()
-        self.scope.addItem("The chosen cell type", False)
-        self.scope.addItem("All cell types", True)
-        self.scope.setToolTip(
-            "All cell types: one bar per cell type, from the project's saved runs\n"
-            "with the same analysis (methods, calibration and counts) as the one\n"
-            "chosen, ordered by the nuclei each analysed.")
-        self.scope.currentIndexChanged.connect(self._sync)
-        self.add_row("Cell types:", self.scope)
-
         self.overlay = QComboBox()
         self.overlay.setToolTip(
-            "Hatch, in each bar, the genes this method of the run calls "
-            "significant (FDR < 0.05). Vote levels of the chosen cell type only.")
+            "The genes the run's chosen methods call significant (FDR < 0.05);\n"
+            "with several methods, a gene must pass every one, as in their\n"
+            "consensus. " + (
+                "Each bar is then those genes, by the number of studies calling\n"
+                "them significant in the same direction." if every_cell_type else
+                "They are hatched in each bar.") + " Vote levels only.")
         self.overlay.currentIndexChanged.connect(self.changed)
         self.add_row("Significant by:", self.overlay)
 
@@ -338,36 +365,38 @@ class _VoteLevelsControls(FigureControls):
 
     def sync_enabled(self):
         from kosmic.meta_analysis.saved import VOTES
-        self.overlay.setEnabled(self.show.currentData() == VOTES
-                                and not self.scope.currentData())
+        self.overlay.setEnabled(self.show.currentData() == VOTES)
 
     def populate_methods(self, keys: list[str]):
+        """Every method of the run, then every combination of them."""
         prev = self.overlay.currentData()
         self.overlay.blockSignals(True)
         self.overlay.clear()
         self.overlay.addItem(_NO_OVERLAY, None)
-        for key in keys:
-            self.overlay.addItem(_method_label(key), key)
+        for choice in _method_choices(keys):
+            self.overlay.addItem(_methods_label(choice), choice)
         self.overlay.setCurrentIndex(max(self.overlay.findData(prev), 0))
         self.overlay.blockSignals(False)
 
 
 class VoteLevelsPage(MetaFigurePage):
-    """How far the studies agree: genes by the number of studies agreeing
-    (vote levels, optionally with a pooling method's significant genes
-    hatched), or genes significant in one study by how many other studies
-    share their direction (direction agreement); for the chosen cell type,
-    or for every cell type's saved run at once."""
+    """How far the studies agree in the chosen cell type: genes by the
+    number of studies agreeing (vote levels, optionally with a pooling
+    method's significant genes hatched), or genes significant in one study
+    by how many other studies share their direction (direction agreement)."""
 
     TITLE = "Study Agreement"
     PURPOSE = "How far the studies agree on each gene's direction of change."
+    #: One bar per cell type from the project's saved runs
+    #: (``VoteLevelsByCellTypePage``), instead of the chosen cell type's levels.
+    EVERY_CELL_TYPE = False
 
     def __init__(self, workspace):
         self._table_cache = (None, None)
         super().__init__(workspace)
 
     def _build_controls(self):
-        return _VoteLevelsControls()
+        return _VoteLevelsControls(self.EVERY_CELL_TYPE)
 
     # -- The view chosen ---------------------------------------------------------
 
@@ -375,7 +404,7 @@ class VoteLevelsPage(MetaFigurePage):
         return self._controls.show.currentData()
 
     def _every_cell_type(self) -> bool:
-        return bool(self._controls.scope.currentData())
+        return self.EVERY_CELL_TYPE
 
     def _saved_run(self):
         """The saved run shown, or None for the Meta-Analysis workspace's."""
@@ -399,7 +428,7 @@ class VoteLevelsPage(MetaFigurePage):
     def unavailable_reason(self) -> str:
         if self._results() is not None:
             if self._every_cell_type() and self._saved_run() is None:
-                return ("All cell types are drawn from the project's saved runs: "
+                return ("This figure is drawn from the project's saved runs: "
                         "choose a saved cell type above.")
             missing = self._missing_studies()
             if missing and not self._every_cell_type():
@@ -438,12 +467,18 @@ class VoteLevelsPage(MetaFigurePage):
             return direction_agreement(df, [t for _, t in self._studies()]), None
         from kosmic.meta_analysis.pooling.vote_count import vote_levels
         k = len(self._studies())
-        key = self._controls.overlay.currentData()
-        if key is None or f'fdr_{key}' not in df.columns:
+        from kosmic.meta_analysis.pooling.vote_count import significant_by
+        choice = self._choice()
+        sig = significant_by(df, choice.split(_AND)) if choice else None
+        if sig is None:
             return vote_levels(df, k), None
-        sig = pd.to_numeric(df[f'fdr_{key}'], errors='coerce') < DEFAULT_FDR
-        return (vote_levels(df, k, significant=sig.to_numpy()),
-                f"{_method_label(key)} FDR < {DEFAULT_FDR:g}")
+        return (vote_levels(df, k, significant=sig),
+                f"{_methods_label(choice)} FDR < {DEFAULT_FDR:g}")
+
+    def _choice(self) -> Optional[str]:
+        """The 'Significant by' methods ('reml+stouffer'), or None."""
+        from kosmic.meta_analysis.saved import VOTES
+        return self._controls.overlay.currentData() if self._view() == VOTES else None
 
     def _by_cell_type(self, key=None):
         """All cell types' counts (``saved.agreement_by_cell_type``). Read
@@ -455,14 +490,16 @@ class VoteLevelsPage(MetaFigurePage):
         key = key or self._table_key()
         cached_key, table = self._table_cache
         if cached_key != key:
-            view, run, _version = key
+            view, run, _version, choice = key
             n = len(read_parameters(run.gene_path).get('study_names') or [])
-            table = agreement_by_cell_type(runs_by_cell_type(run), view, n)
+            table = agreement_by_cell_type(runs_by_cell_type(run), view, n,
+                                           significant_by=choice.split(_AND) if choice else ())
             self._table_cache = (key, table)
         return table
 
     def _table_key(self):
-        return (self._view(), self._saved_run(), self.workspace.data_version())
+        return (self._view(), self._saved_run(), self.workspace.data_version(),
+                self._choice())
 
     def _by_cell_type_title(self, table) -> str:
         from kosmic.meta_analysis.io import counts_text, split_selection
@@ -475,7 +512,7 @@ class VoteLevelsPage(MetaFigurePage):
             f", {counts_text(counts)})" if counts else ")")
         left_out = table.attrs.get('left_out') if table is not None else None
         if left_out:
-            title += f"\nNot shown (other studies, or tables missing): {', '.join(left_out)}"
+            title += f"\nNot shown (other studies, tables or methods missing): {', '.join(left_out)}"
         return title
 
     # -- Drawing and export ------------------------------------------------------
@@ -487,16 +524,18 @@ class VoteLevelsPage(MetaFigurePage):
         figsize = self._controls.figsize.get_figsize()
         font_sizes = self._font_sizes()
         if self._every_cell_type():
-            key, view = self._table_key(), self._view()
+            key, view, choice = self._table_key(), self._view(), self._choice()
+            note = (f"Genes the meta-analysis calls significant: {_methods_label(choice)} "
+                    f"(FDR < {DEFAULT_FDR:g})" if choice else None)
 
-            def _render_all(key=key, view=view, sz=figsize, f=font_sizes):
+            def _render_all(key=key, view=view, note=note, sz=figsize, f=font_sizes):
                 from kosmic.visualisation.meta.vote_levels import (
                     create_agreement_by_cell_type_plot,
                 )
                 table = self._by_cell_type(key)
                 return create_agreement_by_cell_type_plot(
                     table, view=view, title=self._by_cell_type_title(table),
-                    figsize=sz, font_sizes=f)
+                    figsize=sz, font_sizes=f, note=note, by_method=note is not None)
             return _render_all
 
         levels, sig_label = self._levels()
@@ -532,15 +571,63 @@ class VoteLevelsPage(MetaFigurePage):
         if not self.dependencies_met():
             return []
         out = Path(fig_path).with_suffix('.csv')
-        table = self._by_cell_type() if self._every_cell_type() else self._levels()[0]
+        if self._every_cell_type():
+            from kosmic.meta_analysis.saved import agreement_counts_and_percent
+            choice = self._choice()
+            table = agreement_counts_and_percent(
+                self._by_cell_type(), self._view(),
+                method_label=_methods_label(choice) if choice else 'method')
+        else:
+            table = self._levels()[0]
         table.to_csv(out)
-        return [out]
+        written = [out]
+        from kosmic.meta_analysis.saved import VOTES
+        if self._every_cell_type() and self._view() == VOTES:
+            written.append(self._write_workbook(Path(fig_path).with_suffix('.xlsx')))
+        return written
+
+    def _write_workbook(self, path: Path) -> Path:
+        """The table for all cell types, a sheet each: 'Vote levels', the
+        genes by level, then each 'Significant by' option of the run (each
+        method and combination, in the order the list shows them), its
+        percentages formulas over the Vote levels counts
+        (``saved.write_agreement_workbook``)."""
+        from kosmic.meta_analysis.saved import (
+            VOTES, agreement_by_method_choices, agreement_counts_and_percent,
+            read_parameters, runs_by_cell_type, write_agreement_workbook,
+        )
+        run = self._saved_run()
+        n = len(read_parameters(run.gene_path).get('study_names') or [])
+        options = _method_choices(self._methods())
+        keys = [()] + [tuple(o.split(_AND)) for o in options]
+        tables = agreement_by_method_choices(runs_by_cell_type(run), VOTES, n, keys)
+        return write_agreement_workbook(
+            path, agreement_counts_and_percent(tables[()], VOTES),
+            {_methods_label(o): tables[k] for o, k in zip(options, keys[1:])})
 
     def _default_export_basename(self) -> str:
         from kosmic.meta_analysis.saved import DIRECTION
         name = ("study_agreement_direction" if self._view() == DIRECTION
                 else "study_agreement_vote_levels")
         return name + ("_by_cell_type" if self._every_cell_type() else "")
+
+    def _default_export_dir(self) -> Optional[Path]:
+        if self._every_cell_type():
+            return self._counts_export_dir()
+        return super()._default_export_dir()
+
+
+class VoteLevelsByCellTypePage(VoteLevelsPage):
+    """Study agreement in every cell type at once: one bar per cell type,
+    from the project's saved runs with the same analysis (methods,
+    calibration and counts) as the run chosen, ordered by the nuclei each
+    analysed (``saved.runs_by_cell_type``). Exported with its counts and,
+    for vote levels, a workbook of every 'Significant by' option, into the
+    counts folder."""
+
+    TITLE = "Study Agreement by Cell Type"
+    PURPOSE = "How far the studies agree in every cell type with a saved run."
+    EVERY_CELL_TYPE = True
 
 
 # -- DE genes by study ---------------------------------------------------------
@@ -662,6 +749,9 @@ class StudyDECountsPage(MetaFigurePage):
 
     def _default_export_basename(self) -> str:
         return f"de_genes_by_study_{self._controls.value.currentData()}"
+
+    def _default_export_dir(self) -> Optional[Path]:
+        return self._counts_export_dir()             # every cell type
 
 
 # -- Replicated genes ----------------------------------------------------------
