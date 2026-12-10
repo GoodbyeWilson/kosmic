@@ -223,6 +223,7 @@ class StudyUpSetPage(MetaFigurePage):
 
     TITLE = "Study UpSet"
     PURPOSE = "Which genes each study calls significant, and every overlap."
+    USES_ANALYSIS = False
 
     def _build_controls(self):
         return _StudyUpSetControls()

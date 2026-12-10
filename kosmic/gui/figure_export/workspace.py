@@ -153,6 +153,7 @@ class FigureExportWorkspace(QWidget):
         self._meta_run = None
         self._meta_runs: Optional[list] = None
         self._meta_saved: Optional[tuple] = None
+        self._meta_cell_types = 0              # entries in the Cell type list
         # The Methods Comparison workspace (read through figure_inputs(),
         # ADR-017), the saved comparison chosen (a folder; None: the
         # workspace's, else the newest saved) and (folder, mtime, bundle)
@@ -500,8 +501,20 @@ class FigureExportWorkspace(QWidget):
         self._analysis_combo.setCurrentIndex(max(analyses.index(run), 0)
                                              if run in analyses else 0)
         self._analysis_combo.blockSignals(False)
-        self._run_row.setVisible(len(choices) > 1 or len(analyses) > 1)
-        self._analysis_row.setVisible(bool(analyses))
+        self._meta_cell_types = len(choices)
+        self._show_meta_rows()
+
+    def _show_meta_rows(self) -> None:
+        """Show the Meta figures' Cell type and Analysis rows for the page in
+        front. A page whose figure does not depend on the analysis
+        (``USES_ANALYSIS`` False) hides the Analysis list; the analysis
+        chosen is kept for the other pages."""
+        if self._section != 'meta':
+            return
+        uses = getattr(self._stack.currentWidget(), 'USES_ANALYSIS', True)
+        analyses = self._analysis_combo.count()
+        self._run_row.setVisible(self._meta_cell_types > 1 or (uses and analyses > 1))
+        self._analysis_row.setVisible(uses and analyses > 0)
 
     def _on_run_chosen(self, index: int) -> None:
         if index < 0:
@@ -587,6 +600,7 @@ class FigureExportWorkspace(QWidget):
         if idx is None:
             return
         self._stack.setCurrentIndex(int(idx))
+        self._show_meta_rows()
         page = self._stack.currentWidget()
         if isinstance(page, FigurePage):
             page.on_activated()

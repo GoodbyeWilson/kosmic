@@ -229,6 +229,39 @@ def test_the_run_picker_chooses_the_meta_run(app, project):
     assert page._default_export_dir() == meta_output_dir(project, 'original_counts/mixed')
 
 
+def test_the_analysis_list_is_hidden_where_the_figure_does_not_use_it(app, project):
+    """A figure that does not depend on the analysis (Direction Agreement,
+    Study Agreement) hides the Analysis list; the volcano shows it again,
+    with the analysis chosen before."""
+    from PyQt6.QtCore import Qt
+
+    from kosmic.gui.figure_export.pages.meta_figures import (
+        DirectionAgreementByCellTypePage, DirectionAgreementPage, MetaVolcanoPage,
+        VoteLevelsByCellTypePage, VoteLevelsPage,
+    )
+    ws = _workspace(app, project)
+    ws.show_section('meta')
+    analyses = ws._analysis_combo
+    analyses.setCurrentIndex(1)
+    chosen = analyses.currentData()
+
+    def open_page(cls):
+        page = next(p for p in ws._pages if type(p) is cls)
+        ws._list.setCurrentRow(next(
+            i for i in range(ws._list.count())
+            if ws._list.item(i).data(Qt.ItemDataRole.UserRole) == ws._stack.indexOf(page)))
+        assert ws._stack.currentWidget() is page
+
+    for cls in (DirectionAgreementPage, DirectionAgreementByCellTypePage,
+                VoteLevelsPage, VoteLevelsByCellTypePage):
+        open_page(cls)
+        assert ws._analysis_row.isHidden()
+        assert not ws._run_row.isHidden()                 # the cell type stays
+    open_page(MetaVolcanoPage)
+    assert not ws._analysis_row.isHidden()
+    assert analyses.currentData() == chosen and ws._meta_run == chosen
+
+
 def test_the_meta_workspaces_run_comes_first(app, project):
     from types import SimpleNamespace
     held = {'gene_results': _pooled(['A', 'B']),
@@ -294,10 +327,12 @@ def test_study_agreement_draws_every_cell_type(app, project, tmp_path):
         if view == VOTES:
             # A workbook beside the CSV: Vote levels, then a sheet for each
             # 'Significant by' option holding only its own numbers, its
-            # percentages formulas over the Vote levels counts.
+            # percentages formulas over the Vote levels counts. The options
+            # are every method saved for the cell type: REML from the run
+            # shown and, from the calibrated run, REML (calibrated).
             import openpyxl
             wb = openpyxl.load_workbook(book[0])
-            assert wb.sheetnames == ['Vote levels', 'REML']
+            assert wb.sheetnames == ['Vote levels', 'REML', 'REML (calibrated)']
             ws = wb['REML']
             levels = ('0/3', '1/3', '2/3', '3/3', 'conflict')
             assert [c.value for c in ws[1]] == ['cell_type', 'REML n', 'REML % of genes'] + [
@@ -448,3 +483,149 @@ def test_agreement_by_cell_type_counts_the_genes_methods_call(project):
 
     missing = agreement_by_cell_type(runs, VOTES, 3, significant_by=['reml', 'sumrank'])
     assert missing.empty and missing.attrs['left_out'] == ['Endothelial']
+
+
+def test_significant_by_lists_every_method_saved_for_the_cell_type(app, project):
+    """Study Agreement does not depend on the analysis chosen: its list holds
+    every method saved for the cell type, a calibrated one labelled and not
+    combined with analytical ones, whichever analysis is chosen."""
+    from kosmic.gui.figure_export.pages.meta_figures import VoteLevelsPage
+    runs = saved.list_meta_runs(project)
+    shown = runs[0]                                    # reml + stouffer + vote count
+    names = saved.read_parameters(shown.gene_path)['study_names']
+    genes = list(pd.read_csv(shown.gene_path)['names'])
+    sumrank = _pooled(genes, seed=9).rename(columns={'fdr_reml': 'fdr_sumrank'})
+    _write_run(meta_output_dir(project, SELECTION), 'consensus_sumrank_analytical', sumrank,
+               {'de_method': 'analytical', 'study_names': names})
+
+    table = saved.every_method_results(shown)
+    assert {'fdr_reml', 'fdr_sumrank', 'fdr_reml:cc'} <= set(table.columns)
+    assert 'fdr_vote_count' not in table.columns
+    pd.testing.assert_series_equal(
+        table['fdr_sumrank'], sumrank['fdr_sumrank'], check_names=False)
+
+    ws = _workspace(app, project)
+    ws.show_section('meta')
+    page = next(p for p in ws._pages if type(p) is VoteLevelsPage)
+    lists = []
+    for index in range(ws._analysis_combo.count()):
+        ws._analysis_combo.setCurrentIndex(index)
+        page.on_activated()
+        overlay = page._controls.overlay
+        lists.append([overlay.itemText(i) for i in range(overlay.count())])
+    assert all(items == lists[0] for items in lists)       # in the same order
+    assert {'REML', 'SumRank', 'REML + SumRank', 'REML (calibrated)'} <= set(lists[0])
+    assert not any('calibrated' in t and '+' in t for t in lists[0])
+
+
+# -- Merged pseudobulk on the Study Agreement figures --------------------------------
+
+def _save_merged(project, cell_type='Endothelial', counts='original_counts',
+                 scope='meta_genes', table=None):
+    """The atlas's (_master) saved DESeq2 run of one cell type, as Gene DE saves it."""
+    from kosmic.de.saved import run_record_path
+    folder = project / '_master/results/de_analysis/statistics' / counts / cell_type
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f'_master_{cell_type}_DE_deseq2.csv'
+    table.to_csv(path, index=False)
+    run_record_path(path).write_text(json.dumps(
+        {'cell_type': cell_type, 'fdr_scope': scope}), encoding='utf-8')
+    return path
+
+
+def _merged_table(genes):
+    """Every other gene of the run called (padj 0.01), one gene of the run
+    missing, and one gene the run did not test, called."""
+    kept = genes[1:]
+    padj = [0.01 if i % 2 == 0 else 0.5 for i in range(len(kept))]
+    return pd.DataFrame({'names': kept + ['NOT_IN_RUN'], 'logfoldchanges': 1.0,
+                         'pvals': 0.001, 'pvals_adj': padj + [0.001]})
+
+
+def test_merged_pseudobulk_counts_its_calls_per_level(project):
+    """The genes merged pseudobulk calls (FDR < 0.05), by vote level: only
+    the run's genes, a gene absent from the merged table not called."""
+    from kosmic.meta_analysis.pooling.vote_count import vote_levels
+    from kosmic.meta_analysis.saved import MERGED, VOTES, agreement_by_cell_type
+    run = saved.list_meta_runs(project)[0]
+    results = pd.read_csv(run.gene_path)
+    genes = list(results['names'].astype(str))
+    merged = _merged_table(genes)
+    _save_merged(project, table=merged)
+
+    called = saved.merged_significant(project, run.selection, results['names'])
+    expected = results['names'].isin(merged.loc[merged['pvals_adj'] < 0.05, 'names'])
+    assert list(called) == list(expected) and not called[0]   # the missing gene
+    table = agreement_by_cell_type(saved.runs_by_cell_type(run), VOTES, 3,
+                                   significant_by=[MERGED])
+    row = table.loc['Endothelial']
+    levels = vote_levels(results, 3, significant=expected.to_numpy())
+    assert row['by method'] == int(expected.sum())           # NOT_IN_RUN is not counted
+    for lv in levels.index:
+        assert row[f'{lv} by method'] == levels.loc[lv, 'significant']
+
+
+def test_merged_pseudobulk_needs_fdr_over_the_meta_analysis_genes(project):
+    """A merged run corrected over every gene is not offered: its FDR has
+    another denominator. A cell type without one is left out."""
+    from kosmic.meta_analysis.saved import MERGED, VOTES, agreement_by_cell_type
+    run = saved.list_meta_runs(project)[0]
+    assert saved.saved_merged_path(project, run.selection) is None
+    genes = list(pd.read_csv(run.gene_path)['names'].astype(str))
+    _save_merged(project, scope='genome', table=_merged_table(genes))
+    assert saved.saved_merged_path(project, run.selection) is None
+    table = agreement_by_cell_type(saved.runs_by_cell_type(run), VOTES, 3,
+                                   significant_by=[MERGED])
+    assert table.empty and table.attrs['left_out'] == ['Endothelial']
+
+
+def test_merged_pseudobulk_is_a_significant_by_option(app, project, tmp_path):
+    """Merged pseudobulk follows the methods in 'Significant by', on its own;
+    the export has its columns and its own sheet; a cell type without a
+    merged run is left out and named under the title."""
+    from kosmic.gui.figure_export.pages.meta_figures import (
+        VoteLevelsByCellTypePage, VoteLevelsPage,
+    )
+    run = saved.list_meta_runs(project)[0]
+    genes = list(pd.read_csv(run.gene_path)['names'].astype(str))
+    _save_merged(project, table=_merged_table(genes))
+    # A second cell type with the same analysis and no merged run.
+    _write_run(meta_output_dir(project, 'original_counts/Fibroblast'), run.gene_path.stem,
+               _pooled(genes, seed=7), saved.read_parameters(run.gene_path))
+    ws = _workspace(app, project)
+    ws.show_section('meta')
+    one = next(p for p in ws._pages if type(p) is VoteLevelsPage)
+    page = next(p for p in ws._pages if type(p) is VoteLevelsByCellTypePage)
+    for p in (one, page):
+        p.on_activated()
+        overlay = p._controls.overlay
+        items = [overlay.itemText(i) for i in range(overlay.count())]
+        assert items[-1] == 'Merged pseudobulk'
+        assert not any('Merged' in t and '+' in t for t in items)
+        overlay.blockSignals(True)
+        overlay.setCurrentIndex(overlay.count() - 1)
+        overlay.blockSignals(False)
+
+    levels, label = one._levels()
+    assert label == 'Merged pseudobulk FDR < 0.05'
+    assert levels['significant'].sum() == saved.merged_significant(
+        project, run.selection, pd.read_csv(run.gene_path)['names']).sum()
+
+    table = page._by_cell_type()
+    assert list(table.index) == ['Endothelial'] and table.attrs['left_out'] == ['Fibroblast']
+    assert 'merged pseudobulk' in page._by_cell_type_title(table)
+    assert 'Fibroblast' in page._by_cell_type_title(table)
+    fig = page._make_render_func()()
+    plt.close(fig)
+
+    csv, book = page._export_companions(tmp_path / 'agreement.png')
+    columns = list(pd.read_csv(csv, index_col='cell_type').columns)
+    assert {'Merged pseudobulk n', 'Merged pseudobulk % of genes', '0/3 Merged pseudobulk n',
+            '3/3 Merged pseudobulk % of Merged pseudobulk'} <= set(columns)
+    import openpyxl
+    wb = openpyxl.load_workbook(book)
+    assert wb.sheetnames[-1] == 'Merged pseudobulk'
+    sheet = wb['Merged pseudobulk']
+    assert [c.value for c in sheet[1]][:3] == [
+        'cell_type', 'Merged pseudobulk n', 'Merged pseudobulk % of genes']
+    assert [c.value for c in sheet['A']][1:] == ['Endothelial']
