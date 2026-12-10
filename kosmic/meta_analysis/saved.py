@@ -235,19 +235,39 @@ def de_table_cells(path) -> Optional[int]:
         return None
 
 
-def runs_by_cell_type(run: MetaRun) -> list[MetaRun]:
-    """The project's saved runs like 'run', one per cell type: the same
-    file (methods and calibration) in each selection on the same counts,
-    the mixed selection left out. Ordered by the nuclei each analysed,
-    most first (runs without that number last, by name)."""
+def runs_by_cell_type(run: MetaRun, same_analysis: bool = True) -> list[MetaRun]:
+    """The project's saved runs like 'run', one per cell type, on the same
+    counts, the mixed selection left out. Ordered by the nuclei each
+    analysed, most first (runs without that number last, by name).
+
+    Parameters
+    ----------
+    run : MetaRun
+    same_analysis : bool
+        True: the same file (methods and calibration) in each selection; a
+        cell type without that run is not included. False, for counts that
+        do not depend on the pooling method (direction agreement): that run
+        where the cell type has it, otherwise the cell type's newest run
+        that pooled the same number of studies.
+    """
     from kosmic.meta_analysis.io import MIXED, split_selection
     if run.gene_path is None:
         return []
     counts = split_selection(run.selection)[0]
-    runs = [r for r in list_meta_runs(run.project)
-            if r.gene_path is not None and r.gene_path.name == run.gene_path.name
-            and split_selection(r.selection)[0] == counts
-            and split_selection(r.selection)[1] != MIXED]
+    candidates = [r for r in list_meta_runs(run.project)
+                  if r.gene_path is not None
+                  and split_selection(r.selection)[0] == counts
+                  and split_selection(r.selection)[1] != MIXED]
+    runs = [r for r in candidates if r.gene_path.name == run.gene_path.name]
+    if not same_analysis:
+        def n_studies(r):
+            return len(read_parameters(r.gene_path).get('study_names') or [])
+        n = n_studies(run)
+        found = {r.selection for r in runs}
+        for r in candidates:                 # newest first within a selection
+            if r.selection not in found and n_studies(r) == n:
+                runs.append(r)
+                found.add(r.selection)
     nuclei = {r: nuclei_analysed(r) for r in runs}
     return sorted(runs, key=lambda r: (nuclei[r] is None, -(nuclei[r] or 0), r.selection))
 

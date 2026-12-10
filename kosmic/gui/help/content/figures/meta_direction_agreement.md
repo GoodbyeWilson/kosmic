@@ -2,8 +2,10 @@
 
 The genes significant in one study only, in the cell type chosen above the
 figure list, by how many of the other studies change them in the same
-direction, whether or not the change is significant there: from 0 of k−1
-to k−1 of k−1. Each bar is split by the gene's direction in the study where
+direction: from 0 of k−1 to k−1 of k−1. The gene is not significant in
+those other studies, since it is significant in one study only, so the
+direction there is the sign of a log2 fold change below the significance
+threshold. Each bar is split by the gene's direction in the study where
 it is significant. A single study's finding that most other studies share,
 below their significance threshold, is a different result from one they do
 not share.

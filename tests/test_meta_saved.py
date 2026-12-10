@@ -243,6 +243,31 @@ def test_the_meta_workspaces_run_comes_first(app, project):
     assert ws.meta_inputs() is not held
 
 
+def test_direction_agreement_uses_any_run_of_a_cell_type(project):
+    """Direction agreement does not depend on the pooling method: a cell
+    type without the chosen analysis is drawn from its newest run that
+    pooled the same number of studies; vote levels need the same analysis."""
+    chosen = next(r for r in saved.list_meta_runs(project)
+                  if r.gene_path.name == 'consensus_reml_cc.csv')
+    names = [f'{s}_Endothelial' for s in STUDIES]
+    genes = list(pd.read_csv(chosen.gene_path)['names'])
+    _write_run(meta_output_dir(project, 'original_counts/Fibroblast'),
+               'consensus_sumrank_analytical', _pooled(genes),
+               {'de_method': 'analytical', 'study_names': names})
+    _write_run(meta_output_dir(project, 'original_counts/Pericyte'),
+               'consensus_sumrank_analytical', _pooled(genes),
+               {'de_method': 'analytical', 'study_names': names[:2]})
+    same = saved.runs_by_cell_type(chosen)
+    assert [(r.selection, r.gene_path.name) for r in same] == [
+        (SELECTION, 'consensus_reml_cc.csv')]
+    found = {r.selection: r.gene_path.name
+             for r in saved.runs_by_cell_type(chosen, same_analysis=False)}
+    # Endothelial keeps the analysis chosen although a newer run exists;
+    # Pericyte pooled two studies, not three.
+    assert found == {SELECTION: 'consensus_reml_cc.csv',
+                     'original_counts/Fibroblast': 'consensus_sumrank_analytical.csv'}
+
+
 def test_study_agreement_draws_every_cell_type(app, project, tmp_path):
     """Every cell type: the saved runs like the one shown, one per cell type
     (the mixed selection left out): Study Agreement and Direction Agreement."""

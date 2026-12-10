@@ -3,21 +3,26 @@
 The [direction agreement](meta_direction_agreement.md) of every cell type
 at once: one horizontal bar per cell type, each the genes significant
 (study FDR < 0.05) in one study only, split by how many of the other
-studies change them in the same direction, whether or not the change is
-significant there. The levels run from 0 to k−1, the other studies; the
+studies change them in the same direction. The gene is not significant in
+those other studies, so the direction there is the sign of a log2 fold
+change below the significance threshold. The levels run from 0 to k−1, the other studies; the
 more of them agree, the darker the segment. Each segment of at least 4% of
 its bar is labelled with its percentage, and a note under the axis states
 what each bar counts.
 
-The bars come from the project's saved runs with the same analysis
-(methods, calibration and counts) as the run chosen under **Analysis**, one
-per cell type (the mixed selection is left out), and pooling the same
-number of studies. Each bar counts the genes that cell type's
+The bars come from the project's saved runs on the same counts as the run
+chosen under **Analysis**, one per cell type (the mixed selection is left
+out). For each cell type the figure uses its run with the same analysis
+(methods and calibration) when there is one, and otherwise its newest run
+that pooled the same number of studies. The counts do not depend on the
+pooling method, so every cell type with a saved run is drawn, whichever
+analysis is chosen. Each bar counts the genes that cell type's
 meta-analysis tested: the list saved beside the run, which the merged
-pseudobulk DE also uses when it is run on the meta-analysis genes. A cell type whose run
-pooled a different number of studies, or whose studies' DE tables are not
-in the project, is left out and named under the title. Cell types are
-ordered by the nuclei each analysed, most first.
+pseudobulk DE also uses when it is run on the meta-analysis genes. A cell
+type with no saved run that pooled the same number of studies is not drawn;
+one whose studies' DE tables are not all in the project is left out and
+named under the title. Cell types are ordered by the nuclei each analysed,
+most first.
 
 ## Export
 

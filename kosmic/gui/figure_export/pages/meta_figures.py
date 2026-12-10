@@ -470,14 +470,17 @@ class VoteLevelsPage(MetaFigurePage):
         Read once per view, run and data version: the render and the
         export's table use the same counts."""
         from kosmic.meta_analysis.saved import (
-            agreement_by_cell_type, read_parameters, runs_by_cell_type,
+            DIRECTION, agreement_by_cell_type, read_parameters, runs_by_cell_type,
         )
         key = key or self._table_key()
         cached_key, table = self._table_cache
         if cached_key != key:
             view, run, _version, choice = key
             n = len(read_parameters(run.gene_path).get('study_names') or [])
-            table = agreement_by_cell_type(runs_by_cell_type(run), view, n,
+            # Direction agreement does not depend on the pooling method, so a
+            # cell type without the chosen analysis uses another of its runs.
+            runs = runs_by_cell_type(run, same_analysis=view != DIRECTION)
+            table = agreement_by_cell_type(runs, view, n,
                                            significant_by=choice.split(_AND) if choice else ())
             self._table_cache = (key, table)
         return table
@@ -516,7 +519,8 @@ class VoteLevelsPage(MetaFigurePage):
             if view == DIRECTION:
                 note = (f"Each bar: the genes the meta-analysis tested that are significant "
                         f"(FDR < {DEFAULT_FDR:g}) in one study only.\n"
-                        "Direction: the sign of the log2 fold change, significant or not.")
+                        "Direction in the other studies: the sign of the log2 fold change, "
+                        "where the gene is not significant.")
 
             def _render_all(key=key, view=view, note=note, sz=figsize, f=font_sizes):
                 from kosmic.visualisation.meta.vote_levels import (
@@ -622,8 +626,9 @@ class VoteLevelsByCellTypePage(VoteLevelsPage):
 
 class DirectionAgreementPage(VoteLevelsPage):
     """The genes significant in one study only, in the chosen cell type, by
-    how many of the other studies change them in the same direction,
-    significant or not (``direction.direction_agreement``)."""
+    how many of the other studies change them in the same direction, by the
+    sign of a fold change that is not significant there
+    (``direction.direction_agreement``)."""
 
     TITLE = "Direction Agreement"
     PURPOSE = ("Whether the other studies share the direction of genes "
@@ -633,9 +638,11 @@ class DirectionAgreementPage(VoteLevelsPage):
 
 class DirectionAgreementByCellTypePage(DirectionAgreementPage):
     """Direction agreement in every cell type at once: one bar per cell type,
-    from the project's saved runs with the same analysis as the run chosen,
-    over the genes each run tested (``saved.agreement_by_cell_type``).
-    Exported with its counts into the counts folder."""
+    from each cell type's saved run with the analysis chosen or, without
+    one, its newest run pooling the same number of studies (the counts do
+    not depend on the pooling method), over the genes each run tested
+    (``saved.agreement_by_cell_type``). Exported with its counts into the
+    counts folder."""
 
     TITLE = "Direction Agreement by Cell Type"
     PURPOSE = ("Whether the other studies share the direction of genes significant "
