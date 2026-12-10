@@ -10,13 +10,13 @@ more of them agree, the darker the segment. Each segment of at least 4% of
 its bar is labelled with its percentage, and a note under the axis states
 what each bar counts.
 
-The bars come from the project's saved runs on the same counts as the run
-chosen under **Analysis**, one per cell type (the mixed selection is left
-out). For each cell type the figure uses its run with the same analysis
-(methods and calibration) when there is one, and otherwise its newest run
-that pooled the same number of studies. The counts do not depend on the
-pooling method, so every cell type with a saved run is drawn, whichever
-analysis is chosen. Each bar counts the genes that cell type's
+The bars come from the project's saved runs on the same counts as the
+cell type chosen above the figure list, one per cell type (the mixed
+selection is left out). The counts do not depend on the pooling method, so
+the figure uses any saved run of each cell type that pooled the same
+number of studies, and every cell type with such a run is drawn. The
+**Analysis** list is hidden on this page because the figure does not
+depend on it. Each bar counts the genes that cell type's
 meta-analysis tested: the list saved beside the run, which the merged
 pseudobulk DE also uses when it is run on the meta-analysis genes. A cell
 type with no saved run that pooled the same number of studies is not drawn;

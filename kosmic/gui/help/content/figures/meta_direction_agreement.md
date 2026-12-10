@@ -13,15 +13,16 @@ not share.
 These genes are the 1 of k level of the [study agreement](meta_vote_levels.md)
 figure. A study calls a gene as for the vote levels: study FDR < 0.05 and a
 non-zero log2 fold change. The direction in another study is the sign of
-its log2 fold change. The genes counted are those of the run chosen under
-**Analysis**: the genes the meta-analysis tested. Only genes with a fold
-change in every study are counted, so each has the same number of other
-studies; the number of any others is given under the title.
+its log2 fold change. The genes counted are the genes the cell type's
+meta-analysis tested. Only genes with a fold change in every study are
+counted, so each has the same number of other studies; the number of any
+others is given under the title.
 
 The figure reads the studies' DE tables, so it is unavailable when a
-study's table is not in the project. It has no **Significant by** list:
-the counts do not depend on a pooling method, and every saved analysis of
-a cell type gives the same figure.
+study's table is not in the project. The figure does not depend on the
+pooling method: every saved analysis of a cell type tests the same genes
+and gives the same figure. The **Analysis** list is therefore hidden on
+this page, and the figure has no **Significant by** list.
 
 ## Export
 

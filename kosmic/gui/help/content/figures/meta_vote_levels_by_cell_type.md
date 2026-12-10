@@ -6,12 +6,14 @@ genes. [Direction agreement by cell
 type](meta_direction_agreement_by_cell_type.md) draws the other agreement
 figure in the same way.
 
-The bars come from the project's saved runs with the same analysis
-(methods, calibration and counts) as the run chosen under **Analysis**, one
-per cell type (the mixed selection is left out), and pooling the same number
-of studies. Cell types are ordered by the nuclei each analysed, most first:
-the cells in the studies' pseudobulk donor tables. The figure is available
-when a cell type with a saved run is chosen above the figure list.
+The bars come from the project's saved runs on the same counts as the cell
+type chosen above the figure list, one per cell type (the mixed selection is
+left out), each pooling the same number of studies. The levels do not
+depend on the pooling methods, and **Significant by** takes each method from
+any saved run of a cell type, so the **Analysis** list is hidden on this
+page. Cell types are ordered by the nuclei each analysed, most first: the
+cells in the studies' pseudobulk donor tables. The figure is available when
+a cell type with a saved run is chosen above the figure list.
 
 ## Vote levels
 
@@ -22,14 +24,27 @@ with its percentage; the numbers of genes, and the percentages of the
 narrower segments, are in the exported table.
 
 **Significant by** chooses the genes that the meta-analysis calls
-significant (FDR < 0.05): one pooling method of the run, such as REML, or a
-combination of them, such as REML + Stouffer, in which every method must
-call the gene significant. With a method chosen, each bar is the genes the
+significant (FDR < 0.05): one pooling method saved for the cell type chosen,
+such as REML, or a combination of them, such as REML + Stouffer, in which
+every method must call the gene significant (see [study
+agreement](meta_vote_levels.md) for how the list is made). With a method
+chosen, each bar is the genes the
 method calls significant, as a percentage by vote level: the 0 of k segment
 is the genes the meta-analysis calls significant although no study does on
 its own. **Opposite directions** is drawn only when the method calls such a
 gene in some cell type. The methods are named under the figure. A cell type
-whose run lacks one of the methods is left out and named under the title.
+with none of its runs holding one of the methods is left out and named
+under the title.
+
+**Merged pseudobulk** follows the methods in the list when the project has
+a merged pseudobulk run, its FDR corrected over the genes the meta-analysis
+tested, for the cell type chosen above the figure list (see [study
+agreement](meta_vote_levels.md)). With it chosen, each bar is the genes the
+merged run calls significant (FDR < 0.05) among the genes the cell type's
+meta-analysis tested, as a percentage by vote level; the 0 of k segment is
+the genes merged pseudobulk calls significant although no study does on its
+own. The note under the figure names merged pseudobulk. A cell type without
+such a merged run is left out and named under the title.
 
 ## Export
 
@@ -54,15 +69,16 @@ genes it calls significant (`0/5 REML n`), their share of the method's
 significant genes as the bars show it (`0/5 REML % of REML`), and their
 share of that level's genes (`0/5 REML % of level`). The 0 of k columns are the genes the
 meta-analysis calls significant although no study does on its own. A
-combination is named by its methods, as in `REML + Stouffer n`. A cell type
-whose run lacks one of the methods is left out and named under the title.
+combination is named by its methods, as in `REML + Stouffer n`, and merged
+pseudobulk as `Merged pseudobulk n`. A cell type whose runs lack one of the
+methods, or that has no merged run, is left out and named under the title.
 
 Exporting also writes an Excel workbook next
 to the CSV, with the same name. The **Vote levels** sheet holds the table
 with no method chosen: the genes in each level, which the
 other sheets are calculated from. It is followed by a sheet for each
-**Significant by** option of the run chosen under **Analysis**, each method
-and each combination, named as in the list. A method's sheet holds only
+**Significant by** option, each method and each combination, then merged pseudobulk when it is in the list, named
+as in the list. A method's sheet holds only
 its own numbers: the genes it calls significant and their share of the
 run's genes (`REML n`, `REML % of genes`), and for each level the genes it
 calls significant (`0/5 n`) and their share of the genes in that level on

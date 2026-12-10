@@ -32,6 +32,7 @@ from typing import Callable, Optional, Sequence
 
 import pandas as pd
 
+from kosmic import DEFAULT_FDR
 from kosmic.paths import meta_output_dir
 
 _GENE_RUN = re.compile(r'^consensus_(.+)_(analytical|ccexact|ccvec|cc)\.csv$')
@@ -246,9 +247,11 @@ def runs_by_cell_type(run: MetaRun, same_analysis: bool = True) -> list[MetaRun]
     same_analysis : bool
         True: the same file (methods and calibration) in each selection; a
         cell type without that run is not included. False, for counts that
-        do not depend on the pooling method (direction agreement): that run
-        where the cell type has it, otherwise the cell type's newest run
-        that pooled the same number of studies.
+        do not depend on one run's pooling methods (direction agreement, and
+        study agreement, which takes every saved method of a cell type,
+        :func:`every_method_results`): that run where the cell type has it,
+        otherwise the cell type's newest run that pooled the same number of
+        studies.
     """
     from kosmic.meta_analysis.io import MIXED, split_selection
     if run.gene_path is None:
@@ -270,6 +273,145 @@ def runs_by_cell_type(run: MetaRun, same_analysis: bool = True) -> list[MetaRun]
                 found.add(r.selection)
     nuclei = {r: nuclei_analysed(r) for r in runs}
     return sorted(runs, key=lambda r: (nuclei[r] is None, -(nuclei[r] or 0), r.selection))
+
+
+def calibration(run: MetaRun) -> str:
+    """The run's calibration as its file names it: 'analytical', 'cc', ..."""
+    return _GENE_RUN.match(run.gene_path.name).group(2)
+
+
+def method_key(method: str, calibration_: str) -> str:
+    """A method's key in :func:`every_method_results`: the method alone for
+    analytical p-values ('reml'), else with its calibration ('reml:cc'),
+    because a calibrated run of a method gives other FDRs."""
+    return method if calibration_ == 'analytical' else f'{method}:{calibration_}'
+
+
+def split_method_key(key: str) -> tuple[str, str]:
+    """'reml:cc' -> ('reml', 'cc'); 'reml' -> ('reml', 'analytical')."""
+    method, _, calib = key.partition(':')
+    return method, calib or 'analytical'
+
+
+def calibration_text(calibration_: str) -> str:
+    """'cc' -> 'calibrated'."""
+    return _CALIBRATION_TEXT.get(calibration_, calibration_)
+
+
+def runs_of_cell_type(run: MetaRun) -> list[MetaRun]:
+    """The saved runs of the run's selection that pooled the same studies,
+    the run first, then newest first."""
+    names = read_parameters(run.gene_path).get('study_names') or []
+    others = [r for r in list_meta_runs(run.project)
+              if r.selection == run.selection and r.gene_path is not None
+              and r.gene_path != run.gene_path
+              and (read_parameters(r.gene_path).get('study_names') or []) == names]
+    return [run] + others
+
+
+def every_method_results(run: MetaRun) -> pd.DataFrame:
+    """The run's pooled table with the FDR of every pooling method saved for
+    its cell type, for the Study Agreement 'Significant by' list.
+
+    Every saved run of the cell type that pooled the same studies tested the
+    same genes, so their methods can be counted over one table: the run's
+    genes and study calls ('n_up', 'n_down'), with one 'fdr_<key>' column
+    per method (:func:`method_key`), taken from the first run that has it
+    (the run itself, then the newest). Vote counting is a rule rather than an
+    FDR and is not included. The run's own 'fdr_<method>' columns are
+    replaced by these.
+    """
+    base = pd.read_csv(run.gene_path)
+    out = base[[c for c in base.columns if not str(c).startswith('fdr_')]].copy()
+    names = out['names']
+    for r in runs_of_cell_type(run):
+        table = base if r is run else pd.read_csv(r.gene_path)
+        indexed = table.drop_duplicates('names', keep='last').set_index('names')
+        for column in table.columns:
+            if not str(column).startswith('fdr_') or column == 'fdr_vote_count':
+                continue
+            key = 'fdr_' + method_key(column[len('fdr_'):], calibration(r))
+            if key not in out.columns:
+                out[key] = indexed[column].reindex(names).to_numpy()
+    return out
+
+
+#: The 'significant_by' key of merged pseudobulk: the atlas's (``_master``)
+#: own DE run, not a pooling method of the meta-analysis run.
+MERGED = 'merged'
+
+
+def saved_merged_path(project, selection: str) -> Optional[Path]:
+    """The atlas's (``_master``) saved DESeq2 run on a selection's counts and
+    cell type, when its FDR was corrected over the genes the meta-analysis
+    tested (``fdr_scope`` 'meta_genes'); None otherwise.
+
+    Only such a run is offered beside the pooling methods, so that its FDR
+    and theirs are corrected over the same genes. The run is read as saved:
+    nothing is fitted (:mod:`kosmic.comparison.merged`).
+
+    Parameters
+    ----------
+    project : path
+    selection : str
+        A meta-analysis selection, '<counts>/<cell type>' (ADR-015).
+    """
+    from kosmic.de.saved import list_gene_de_runs, read_run_record
+    from kosmic.meta_analysis.io import UNSPECIFIED_COUNTS, split_selection
+    from kosmic.paths import master_study_dir
+
+    folder = master_study_dir(project)
+    counts, cell_type = split_selection(selection)
+    if not folder.is_dir() or not cell_type:
+        return None
+    counts = None if counts == UNSPECIFIED_COUNTS else counts
+    want = cell_type.replace('_', ' ').lower()
+    for run in list_gene_de_runs(folder, counts=counts):
+        if run.method != 'deseq2' or (run.cell_type or '').replace('_', ' ').lower() != want:
+            continue
+        scope = (read_run_record(run.path) or {}).get('fdr_scope') or ''
+        if 'meta_genes' in scope:
+            return run.path
+    return None
+
+
+def merged_significant(project, selection: str, names, fdr: float = DEFAULT_FDR):
+    """The genes merged pseudobulk calls significant, in the shape of
+    :func:`~kosmic.meta_analysis.pooling.vote_count.significant_by`.
+
+    Parameters
+    ----------
+    project : path
+    selection : str
+        The meta-analysis run's selection.
+    names : sequence of str
+        The run's genes ('names' of its pooled table).
+    fdr : float
+
+    Returns
+    -------
+    array of bool aligned with 'names' (True where the merged run's
+    'pvals_adj' is below 'fdr'; a gene absent from the merged table is not
+    called), or None when there is no merged run on the meta-analysis
+    genes (:func:`saved_merged_path`).
+    """
+    path = saved_merged_path(project, selection)
+    if path is None:
+        return None
+    table = pd.read_csv(path, usecols=['names', 'pvals_adj'])
+    called = pd.to_numeric(table['pvals_adj'], errors='coerce') < fdr
+    hits = set(table.loc[called, 'names'].astype(str))
+    return pd.Index(names).astype(str).isin(hits)
+
+
+def _called_by(run: MetaRun, results: pd.DataFrame, choice: tuple):
+    """The genes a 'significant_by' choice calls: pooling methods of the
+    run, or merged pseudobulk (``(MERGED,)``). None when the run or the
+    project lacks it."""
+    from kosmic.meta_analysis.pooling.vote_count import significant_by
+    if choice == (MERGED,):
+        return merged_significant(run.project, run.selection, results['names'])
+    return significant_by(results, choice)
 
 
 #: The two Study Agreement views.
@@ -309,13 +451,17 @@ def agreement_by_cell_type(runs: list[MetaRun], view: str, n_studies: int,
         Only runs that pooled this many studies are counted, so that every
         row has the same levels; ``attrs['left_out']`` names the others.
     significant_by : sequence of str
-        Pooling methods of the runs, such as ('reml', 'stouffer'), for the
-        'votes' view: the genes every one of them calls significant (pooled
-        FDR below the default threshold;
+        Pooling methods, such as ('reml', 'stouffer'), for the 'votes' view
+        (keys of :func:`every_method_results`: a method saved in any run of
+        the cell type that pooled the same studies): the genes every one of
+        them calls significant (pooled FDR below the default threshold;
         :func:`~kosmic.meta_analysis.pooling.vote_count.significant_by`) are
         counted per level, in a column '<level> by method' after each level
-        and in 'by method' for all levels. A run without one of the
-        methods' FDR is left out.
+        and in 'by method' for all levels. A cell type without one of the
+        methods saved is left out. ``(MERGED,)`` counts the genes merged
+        pseudobulk calls significant instead (:func:`merged_significant`);
+        a cell type without a merged run on the meta-analysis genes is left
+        out.
 
     Returns
     -------
@@ -347,7 +493,6 @@ def agreement_by_method_choices(runs: list[MetaRun], view: str, n_studies: int,
     """
     from kosmic.meta_analysis.direction import direction_agreement
     from kosmic.meta_analysis.io import split_selection
-    from kosmic.meta_analysis.pooling.vote_count import significant_by as called_by
     from kosmic.meta_analysis.pooling.vote_count import vote_levels
     choices = [tuple(c) for c in choices]
     rows = {c: [] for c in choices}
@@ -361,6 +506,8 @@ def agreement_by_method_choices(runs: list[MetaRun], view: str, n_studies: int,
             for c in choices:
                 left_out[c].append(cell_type)
             continue
+        if view != DIRECTION:
+            results = every_method_results(run)
         if view == DIRECTION:
             tables, missing = inputs._studies()
             if missing:
@@ -377,7 +524,7 @@ def agreement_by_method_choices(runs: list[MetaRun], view: str, n_studies: int,
                 rows[c].append(row)
             continue
         for c in choices:
-            by = called_by(results, c) if c else None
+            by = _called_by(run, results, c) if c else None
             if c and by is None:
                 left_out[c].append(cell_type)
                 continue
@@ -570,7 +717,7 @@ def write_agreement_workbook(path, votes: pd.DataFrame, methods: dict) -> Path:
     master = f"'{VOTES_SHEET}'"
     for sheet_name, table in methods.items():
         frame = method_counts_and_percent(table, sheet_name)
-        ws = book.create_sheet(sheet_name)
+        ws = book.create_sheet(sheet_name[:31])        # Excel's limit on a sheet name
         columns = _write(ws, frame)
         # Each percentage: this sheet's count over the Vote levels count it is a share of.
         shares = {f'{sheet_name} % of genes': (f'{sheet_name} n', 'genes')}
