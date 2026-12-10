@@ -245,9 +245,9 @@ def test_the_meta_workspaces_run_comes_first(app, project):
 
 def test_study_agreement_draws_every_cell_type(app, project, tmp_path):
     """Every cell type: the saved runs like the one shown, one per cell type
-    (the mixed selection left out), in both views."""
+    (the mixed selection left out): Study Agreement and Direction Agreement."""
     from kosmic.gui.figure_export.pages.meta_figures import (
-        VoteLevelsByCellTypePage, VoteLevelsPage,
+        DirectionAgreementByCellTypePage, VoteLevelsByCellTypePage, VoteLevelsPage,
     )
     from kosmic.meta_analysis.saved import DIRECTION, VOTES
     run = saved.list_meta_runs(project)[0]
@@ -256,12 +256,11 @@ def test_study_agreement_draws_every_cell_type(app, project, tmp_path):
     ws = _workspace(app, project)
     ws.show_section('meta')
     one = next(p for p in ws._pages if type(p) is VoteLevelsPage)
-    page = next(p for p in ws._pages if isinstance(p, VoteLevelsByCellTypePage))
+    pages = {VOTES: next(p for p in ws._pages if type(p) is VoteLevelsByCellTypePage),
+             DIRECTION: next(p for p in ws._pages
+                             if isinstance(p, DirectionAgreementByCellTypePage))}
     assert one._default_export_dir() == meta_output_dir(project, SELECTION)
-    controls = page._controls
-    for view in (VOTES, DIRECTION):
-        controls.show.blockSignals(True)
-        controls.show.setCurrentIndex(controls.show.findData(view))
+    for view, page in pages.items():
         assert page.dependencies_met(), page.unavailable_reason()
         fig = page._make_render_func()()
         assert fig is not None
@@ -310,7 +309,13 @@ def test_study_agreement_draws_every_cell_type(app, project, tmp_path):
                         if c.endswith(' % of genes') and c != 'significant % of genes']
             assert row[of_genes].sum() == pytest.approx(100, abs=0.05)
         else:
-            assert len(shares) == len([c for c in table.columns if c.endswith(' n')])
+            # The genes significant in one study only, by the other studies
+            # sharing the direction, and those left out for want of a fold
+            # change in every study.
+            assert list(table.columns) == ['genes', 'significant', 'not in every study'] + [
+                f'{lv}{c}' for lv in ('0/2', '1/2', '2/2')
+                for c in (' n', ' % of significant')]
+            assert row[[c for c in table.columns if c.endswith(' n')]].sum() == row['significant']
         if row['significant']:
             assert row[shares].sum() == pytest.approx(100, abs=0.05)
 

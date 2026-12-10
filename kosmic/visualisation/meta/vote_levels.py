@@ -70,17 +70,16 @@ def create_vote_levels_plot(levels, title='Study agreement', significant_label=N
     fig, ax = plt.subplots(figsize=figsize or (max(1.3 + 0.9 * len(labels), 7.0), 4.8))
     width = 0.7
     up_label, down_label = direction_labels
-    ax.bar(x[~neutral], down[~neutral], width, color=DOWN_COLOR, edgecolor=FG,
-           linewidth=0.6, label=down_label)
+    ax.bar(x[~neutral], down[~neutral], width, color=DOWN_COLOR, linewidth=0,
+           label=down_label)
     ax.bar(x[~neutral], up[~neutral], width, bottom=down[~neutral], color=UP_COLOR,
-           edgecolor=FG, linewidth=0.6, label=up_label)
-    ax.bar(x[neutral], total[neutral], width, color=NS_COLOR, edgecolor=FG,
-           linewidth=0.6)
+           linewidth=0, label=up_label)
+    ax.bar(x[neutral], total[neutral], width, color=NS_COLOR, linewidth=0)
 
-    handles = [Patch(facecolor=UP_COLOR, edgecolor=FG, label=up_label),
-               Patch(facecolor=DOWN_COLOR, edgecolor=FG, label=down_label)]
+    handles = [Patch(facecolor=UP_COLOR, linewidth=0, label=up_label),
+               Patch(facecolor=DOWN_COLOR, linewidth=0, label=down_label)]
     if neutral.any():
-        handles.append(Patch(facecolor=NS_COLOR, edgecolor=FG, label='None / conflict'))
+        handles.append(Patch(facecolor=NS_COLOR, linewidth=0, label='None / conflict'))
     if significant_label and 'significant' in levels.columns:
         ax.bar(x, levels['significant'].to_numpy(float), width * 0.45,
                facecolor='none', edgecolor='black', hatch='///', linewidth=0.9)

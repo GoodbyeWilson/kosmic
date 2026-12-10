@@ -334,20 +334,14 @@ def _method_label(key: str) -> str:
 
 
 class _VoteLevelsControls(FigureControls):
-    def __init__(self, every_cell_type: bool = False):
-        from kosmic.meta_analysis.saved import DIRECTION, VOTES
-        super().__init__(7, 5)
-        self.show = QComboBox()
-        self.show.addItem("Vote levels", VOTES)
-        self.show.addItem("Direction agreement", DIRECTION)
-        self.show.setToolTip(
-            "Vote levels: genes by the number of studies calling them significant\n"
-            "in the same direction.\n"
-            "Direction agreement: genes significant in one study only, by how many\n"
-            "of the other studies change them in the same direction.")
-        self.show.currentIndexChanged.connect(self._sync)
-        self.add_row("Show:", self.show)
+    """Figure size and fonts and, for vote levels, the 'Significant by'
+    list; direction agreement has no method to choose."""
 
+    def __init__(self, every_cell_type: bool = False, methods: bool = True):
+        super().__init__(7, 5)
+        self.overlay = None
+        if not methods:
+            return
         self.overlay = QComboBox()
         self.overlay.setToolTip(
             "The genes the run's chosen methods call significant (FDR < 0.05);\n"
@@ -355,20 +349,14 @@ class _VoteLevelsControls(FigureControls):
             "consensus. " + (
                 "Each bar is then those genes, by the number of studies calling\n"
                 "them significant in the same direction." if every_cell_type else
-                "They are hatched in each bar.") + " Vote levels only.")
+                "They are hatched in each bar."))
         self.overlay.currentIndexChanged.connect(self.changed)
         self.add_row("Significant by:", self.overlay)
 
-    def _sync(self):
-        self.sync_enabled()
-        self.changed.emit()
-
-    def sync_enabled(self):
-        from kosmic.meta_analysis.saved import VOTES
-        self.overlay.setEnabled(self.show.currentData() == VOTES)
-
     def populate_methods(self, keys: list[str]):
         """Every method of the run, then every combination of them."""
+        if self.overlay is None:
+            return
         prev = self.overlay.currentData()
         self.overlay.blockSignals(True)
         self.overlay.clear()
@@ -381,14 +369,16 @@ class _VoteLevelsControls(FigureControls):
 
 class VoteLevelsPage(MetaFigurePage):
     """How far the studies agree in the chosen cell type: genes by the
-    number of studies agreeing (vote levels, optionally with a pooling
-    method's significant genes hatched), or genes significant in one study
-    by how many other studies share their direction (direction agreement)."""
+    number of studies calling them significant in the same direction (vote
+    levels), optionally with a pooling method's significant genes hatched.
+    :class:`DirectionAgreementPage` draws the other agreement view."""
 
     TITLE = "Study Agreement"
-    PURPOSE = "How far the studies agree on each gene's direction of change."
-    #: One bar per cell type from the project's saved runs
-    #: (``VoteLevelsByCellTypePage``), instead of the chosen cell type's levels.
+    PURPOSE = "How many studies call each gene significant in the same direction."
+    #: The counts drawn: ``saved.VOTES`` or ``saved.DIRECTION``.
+    VIEW = 'votes'
+    #: One bar per cell type (``VoteLevelsByCellTypePage``), instead of the
+    #: chosen cell type's levels.
     EVERY_CELL_TYPE = False
 
     def __init__(self, workspace):
@@ -396,12 +386,13 @@ class VoteLevelsPage(MetaFigurePage):
         super().__init__(workspace)
 
     def _build_controls(self):
-        return _VoteLevelsControls(self.EVERY_CELL_TYPE)
+        from kosmic.meta_analysis.saved import VOTES
+        return _VoteLevelsControls(self.EVERY_CELL_TYPE, methods=self.VIEW == VOTES)
 
-    # -- The view chosen ---------------------------------------------------------
+    # -- The view drawn ----------------------------------------------------------
 
     def _view(self) -> str:
-        return self._controls.show.currentData()
+        return self.VIEW
 
     def _every_cell_type(self) -> bool:
         return self.EVERY_CELL_TYPE
@@ -436,12 +427,6 @@ class VoteLevelsPage(MetaFigurePage):
                         f"project: {', '.join(missing)}.")
         return super().unavailable_reason()
 
-    def _invalidate_and_render(self):
-        # A view can need what another does not (the studies' tables, a
-        # saved run), so check again before drawing.
-        self._cached_pixmap = None
-        self.on_activated()
-
     def _methods(self) -> list[str]:
         """The run's pooling methods with an FDR, other than vote counting
         (a rule: the genes it passes are whole levels, not an overlay)."""
@@ -453,7 +438,6 @@ class VoteLevelsPage(MetaFigurePage):
 
     def on_activated(self):
         self._controls.populate_methods(self._methods())
-        self._controls.sync_enabled()
         super().on_activated()
 
     # -- The counts --------------------------------------------------------------
@@ -477,13 +461,14 @@ class VoteLevelsPage(MetaFigurePage):
 
     def _choice(self) -> Optional[str]:
         """The 'Significant by' methods ('reml+stouffer'), or None."""
-        from kosmic.meta_analysis.saved import VOTES
-        return self._controls.overlay.currentData() if self._view() == VOTES else None
+        overlay = self._controls.overlay
+        return overlay.currentData() if overlay is not None else None
 
     def _by_cell_type(self, key=None):
-        """All cell types' counts (``saved.agreement_by_cell_type``). Read
-        once per view, run and data version: the render and the export's
-        table use the same counts."""
+        """All cell types' counts (``saved.agreement_by_cell_type``), from
+        the saved runs like the one chosen, over the genes each run tested.
+        Read once per view, run and data version: the render and the
+        export's table use the same counts."""
         from kosmic.meta_analysis.saved import (
             agreement_by_cell_type, read_parameters, runs_by_cell_type,
         )
@@ -505,9 +490,10 @@ class VoteLevelsPage(MetaFigurePage):
         from kosmic.meta_analysis.io import counts_text, split_selection
         from kosmic.meta_analysis.saved import DIRECTION, read_parameters
         run = self._saved_run()
+        direction = self._view() == DIRECTION
         n = len(read_parameters(run.gene_path).get('study_names') or [])
         counts = split_selection(run.selection)[0]
-        what = "Direction Agreement" if self._view() == DIRECTION else "Study Agreement"
+        what = "Direction Agreement" if direction else "Study Agreement"
         title = f"{what} by Cell Type ({n} studies" + (
             f", {counts_text(counts)})" if counts else ")")
         left_out = table.attrs.get('left_out') if table is not None else None
@@ -527,6 +513,10 @@ class VoteLevelsPage(MetaFigurePage):
             key, view, choice = self._table_key(), self._view(), self._choice()
             note = (f"Genes the meta-analysis calls significant: {_methods_label(choice)} "
                     f"(FDR < {DEFAULT_FDR:g})" if choice else None)
+            if view == DIRECTION:
+                note = (f"Each bar: the genes the meta-analysis tested that are significant "
+                        f"(FDR < {DEFAULT_FDR:g}) in one study only.\n"
+                        "Direction: the sign of the log2 fold change, significant or not.")
 
             def _render_all(key=key, view=view, note=note, sz=figsize, f=font_sizes):
                 from kosmic.visualisation.meta.vote_levels import (
@@ -535,7 +525,7 @@ class VoteLevelsPage(MetaFigurePage):
                 table = self._by_cell_type(key)
                 return create_agreement_by_cell_type_plot(
                     table, view=view, title=self._by_cell_type_title(table),
-                    figsize=sz, font_sizes=f, note=note, by_method=note is not None)
+                    figsize=sz, font_sizes=f, note=note, by_method=choice is not None)
             return _render_all
 
         levels, sig_label = self._levels()
@@ -607,7 +597,7 @@ class VoteLevelsPage(MetaFigurePage):
 
     def _default_export_basename(self) -> str:
         from kosmic.meta_analysis.saved import DIRECTION
-        name = ("study_agreement_direction" if self._view() == DIRECTION
+        name = ("direction_agreement" if self._view() == DIRECTION
                 else "study_agreement_vote_levels")
         return name + ("_by_cell_type" if self._every_cell_type() else "")
 
@@ -627,6 +617,29 @@ class VoteLevelsByCellTypePage(VoteLevelsPage):
 
     TITLE = "Study Agreement by Cell Type"
     PURPOSE = "How far the studies agree in every cell type with a saved run."
+    EVERY_CELL_TYPE = True
+
+
+class DirectionAgreementPage(VoteLevelsPage):
+    """The genes significant in one study only, in the chosen cell type, by
+    how many of the other studies change them in the same direction,
+    significant or not (``direction.direction_agreement``)."""
+
+    TITLE = "Direction Agreement"
+    PURPOSE = ("Whether the other studies share the direction of genes "
+               "significant in one study only.")
+    VIEW = 'direction'
+
+
+class DirectionAgreementByCellTypePage(DirectionAgreementPage):
+    """Direction agreement in every cell type at once: one bar per cell type,
+    from the project's saved runs with the same analysis as the run chosen,
+    over the genes each run tested (``saved.agreement_by_cell_type``).
+    Exported with its counts into the counts folder."""
+
+    TITLE = "Direction Agreement by Cell Type"
+    PURPOSE = ("Whether the other studies share the direction of genes significant "
+               "in one study only, in every cell type.")
     EVERY_CELL_TYPE = True
 
 

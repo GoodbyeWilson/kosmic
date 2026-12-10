@@ -136,6 +136,8 @@ nav:
       - Study UpSet: figures/meta_study_upset.md
       - Study agreement: figures/meta_vote_levels.md
       - Study agreement by cell type: figures/meta_vote_levels_by_cell_type.md
+      - Direction agreement: figures/meta_direction_agreement.md
+      - Direction agreement by cell type: figures/meta_direction_agreement_by_cell_type.md
       - DE genes by study: figures/meta_de_counts.md
       - Replicated genes: figures/meta_replicated_genes.md
       - Genes called (Venn): figures/methods_venn.md

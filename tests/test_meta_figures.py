@@ -210,9 +210,12 @@ def test_vote_levels_page_hatches_a_chosen_method_and_exports_the_counts(qapp, t
                        'REML + SumRank', 'Stouffer + SumRank', 'REML + Stouffer + SumRank']
 
 
-def test_vote_levels_page_shows_direction_agreement(qapp, tmp_path):
-    from kosmic.gui.figure_export.pages.meta_figures import VoteLevelsPage
-    from kosmic.meta_analysis.saved import DIRECTION
+def test_direction_agreement_page(qapp, tmp_path):
+    """Its own page, with no method to choose; Study Agreement has the
+    methods and no direction view."""
+    from kosmic.gui.figure_export.pages.meta_figures import (
+        DirectionAgreementPage, VoteLevelsPage,
+    )
 
     def study(lfc, padj):
         return pd.DataFrame({'names': list('AB'), 'logfoldchanges': lfc, 'se': 0.2,
@@ -224,22 +227,25 @@ def test_vote_levels_page_shows_direction_agreement(qapp, tmp_path):
                             'fdr': [0.5, 0.5]})
     inputs = {'gene_results': results, 'gene_studies': tables,
               'selection': 'Cardiomyocyte', 'project_folder': None}
-    page = VoteLevelsPage(SimpleNamespace(
-        meta_ws=SimpleNamespace(figure_inputs=lambda: inputs), data_version=lambda: 0))
-    controls = page._controls
-    controls.show.blockSignals(True)
-    controls.show.setCurrentIndex(controls.show.findData(DIRECTION))
-    controls.sync_enabled()
-    assert page.dependencies_met() and not controls.overlay.isEnabled()
+    workspace = SimpleNamespace(
+        meta_ws=SimpleNamespace(figure_inputs=lambda: inputs), data_version=lambda: 0)
+    page = DirectionAgreementPage(workspace)
+    assert page._controls.overlay is None and page._choice() is None
+    assert page.dependencies_met()
     plt.close(page._make_render_func()())
     (csv,) = page._export_companions(tmp_path / 'direction.png')
     counts = pd.read_csv(csv, index_col='level')
     assert counts['total'].tolist() == [0, 1, 1]        # A: both others up; B: one down
-    assert page._default_export_basename() == 'study_agreement_direction'
+    assert page._default_export_basename() == 'direction_agreement'
+    votes = VoteLevelsPage(workspace)
+    assert votes._controls.overlay is not None
+    from PyQt6.QtWidgets import QComboBox
+    assert not isinstance(getattr(votes._controls, 'show', None), QComboBox)
+    assert votes._default_export_basename() == 'study_agreement_vote_levels'
 
     # Every cell type needs saved runs: the workspace's run is not one.
-    from kosmic.gui.figure_export.pages.meta_figures import VoteLevelsByCellTypePage
-    by_cell_type = VoteLevelsByCellTypePage(page.workspace)
+    from kosmic.gui.figure_export.pages.meta_figures import DirectionAgreementByCellTypePage
+    by_cell_type = DirectionAgreementByCellTypePage(workspace)
     assert not by_cell_type.dependencies_met()
     assert 'saved runs' in by_cell_type.unavailable_reason()
 
