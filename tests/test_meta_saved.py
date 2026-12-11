@@ -323,30 +323,9 @@ def test_study_agreement_draws_every_cell_type(app, project, tmp_path):
         fig = page._make_render_func()()
         assert fig is not None
         plt.close(fig)
-        csv, *book = page._export_companions(tmp_path / f'{view}.png')
-        if view == VOTES:
-            # A workbook beside the CSV: Vote levels, then a sheet for each
-            # 'Significant by' option holding only its own numbers, its
-            # percentages formulas over the Vote levels counts. The options
-            # are every method saved for the cell type: REML from the run
-            # shown and, from the calibrated run, REML (calibrated).
-            import openpyxl
-            wb = openpyxl.load_workbook(book[0])
-            assert wb.sheetnames == ['Vote levels', 'REML', 'REML (calibrated)']
-            ws = wb['REML']
-            levels = ('0/3', '1/3', '2/3', '3/3', 'conflict')
-            assert [c.value for c in ws[1]] == ['cell_type', 'REML n', 'REML % of genes'] + [
-                h for lv in levels for h in (f'{lv} n', f'% of {lv}')]
-            master = [c.value for c in wb['Vote levels'][1]]
-            column = {h: openpyxl.utils.get_column_letter(i)
-                      for i, h in enumerate(master, start=1)}
-            assert ws['A2'].value == 'Endothelial'
-            assert ws['C2'].value == (f"=IF('Vote levels'!{column['genes']}2=0,\"\","
-                                      f"ROUND(B2/'Vote levels'!{column['genes']}2*100,2))")
-            assert ws['E2'].value == (f"=IF('Vote levels'!{column['0/3 n']}2=0,\"\","
-                                      f"ROUND(D2/'Vote levels'!{column['0/3 n']}2*100,2))")
-        else:
-            assert not book
+        # The counts only: a method's numbers by cell type are in the saved
+        # Methods Comparison's workbook (ADR-021), not beside this figure.
+        (csv,) = page._export_companions(tmp_path / f'{view}.png')
         table = pd.read_csv(csv, index_col='cell_type')
         assert list(table.index) == ['Endothelial'] and table.loc['Endothelial', 'significant'] >= 0
         assert page._default_export_basename().endswith('_by_cell_type')
@@ -456,66 +435,31 @@ def test_a_copied_project_without_raw_data_exports_every_figure(app, project, tm
             assert target.is_file() and copy in target.parents
 
 
-def test_agreement_by_cell_type_counts_the_genes_methods_call(project):
-    """Per level, the genes every chosen method calls; a run without one of
-    the methods is left out."""
+def test_agreement_by_cell_type_takes_a_methods_counts_as_given(project):
+    """Per level, the counts the caller gives for a method (Study Agreement
+    passes a saved comparison's); a cell type without them is left out."""
     from kosmic.meta_analysis.saved import VOTES, agreement_by_cell_type, agreement_counts_and_percent
     runs = saved.runs_by_cell_type(saved.list_meta_runs(project)[0])
-    table = agreement_by_cell_type(runs, VOTES, 3, significant_by=['reml'])
-    row = table.loc['Endothelial']
     levels = ['0/3', '1/3', '2/3', '3/3', 'conflict']
-    assert row['by method'] == sum(row[f'{lv} by method'] for lv in levels)
-    assert all(row[f'{lv} by method'] <= row[lv] for lv in levels)
+    given = dict(zip(levels, [0, 1, 2, 3, 0]))
+    table = agreement_by_cell_type(runs, VOTES, 3, by_method=lambda run: given)
+    row = table.loc['Endothelial']
+    assert row['by method'] == 6
+    assert [row[f'{lv} by method'] for lv in levels] == [0, 1, 2, 3, 0]
+    plain = agreement_by_cell_type(runs, VOTES, 3)
+    assert 'by method' not in plain.columns
+    assert [row[lv] for lv in levels] == [plain.loc['Endothelial', lv] for lv in levels]
     out = agreement_counts_and_percent(table, VOTES, 'REML')
-    assert {'REML n', 'REML % of genes', '3/3 REML n', '3/3 REML % of REML',
-            '3/3 REML % of level'} <= set(out.columns)
-    of_method = [f'{lv} REML % of REML' for lv in levels]
-    if row['by method']:
-        assert out.loc['Endothelial', of_method].sum() == pytest.approx(100, abs=0.05)
+    assert {'REML n', '3/3 REML n', '3/3 REML % of REML'} <= set(out.columns)
 
     # With a method chosen, each bar is the method's genes, by level.
     from kosmic.visualisation.meta.vote_levels import create_agreement_by_cell_type_plot
     fig = create_agreement_by_cell_type_plot(table, VOTES, note='REML', by_method=True)
-    ax = fig.axes[0]
-    widths = sum(p.get_width() for p in ax.patches)
-    assert widths == pytest.approx(100 if row['by method'] else 0, abs=0.01)
+    assert sum(p.get_width() for p in fig.axes[0].patches) == pytest.approx(100, abs=0.01)
     plt.close(fig)
 
-    missing = agreement_by_cell_type(runs, VOTES, 3, significant_by=['reml', 'sumrank'])
+    missing = agreement_by_cell_type(runs, VOTES, 3, by_method=lambda run: None)
     assert missing.empty and missing.attrs['left_out'] == ['Endothelial']
-
-
-def test_significant_by_lists_every_method_saved_for_the_cell_type(app, project):
-    """Study Agreement does not depend on the analysis chosen: its list holds
-    every method saved for the cell type, a calibrated one labelled and not
-    combined with analytical ones, whichever analysis is chosen."""
-    from kosmic.gui.figure_export.pages.meta_figures import VoteLevelsPage
-    runs = saved.list_meta_runs(project)
-    shown = runs[0]                                    # reml + stouffer + vote count
-    names = saved.read_parameters(shown.gene_path)['study_names']
-    genes = list(pd.read_csv(shown.gene_path)['names'])
-    sumrank = _pooled(genes, seed=9).rename(columns={'fdr_reml': 'fdr_sumrank'})
-    _write_run(meta_output_dir(project, SELECTION), 'consensus_sumrank_analytical', sumrank,
-               {'de_method': 'analytical', 'study_names': names})
-
-    table = saved.every_method_results(shown)
-    assert {'fdr_reml', 'fdr_sumrank', 'fdr_reml:cc'} <= set(table.columns)
-    assert 'fdr_vote_count' not in table.columns
-    pd.testing.assert_series_equal(
-        table['fdr_sumrank'], sumrank['fdr_sumrank'], check_names=False)
-
-    ws = _workspace(app, project)
-    ws.show_section('meta')
-    page = next(p for p in ws._pages if type(p) is VoteLevelsPage)
-    lists = []
-    for index in range(ws._analysis_combo.count()):
-        ws._analysis_combo.setCurrentIndex(index)
-        page.on_activated()
-        overlay = page._controls.overlay
-        lists.append([overlay.itemText(i) for i in range(overlay.count())])
-    assert all(items == lists[0] for items in lists)       # in the same order
-    assert {'REML', 'SumRank', 'REML + SumRank', 'REML (calibrated)'} <= set(lists[0])
-    assert not any('calibrated' in t and '+' in t for t in lists[0])
 
 
 # -- Merged pseudobulk on the Study Agreement figures --------------------------------
@@ -542,56 +486,44 @@ def _merged_table(genes):
                          'pvals': 0.001, 'pvals_adj': padj + [0.001]})
 
 
-def test_merged_pseudobulk_counts_its_calls_per_level(project):
-    """The genes merged pseudobulk calls (FDR < 0.05), by vote level: only
-    the run's genes, a gene absent from the merged table not called."""
-    from kosmic.meta_analysis.pooling.vote_count import vote_levels
-    from kosmic.meta_analysis.saved import MERGED, VOTES, agreement_by_cell_type
-    run = saved.list_meta_runs(project)[0]
-    results = pd.read_csv(run.gene_path)
-    genes = list(results['names'].astype(str))
-    merged = _merged_table(genes)
-    _save_merged(project, table=merged)
-
-    called = saved.merged_significant(project, run.selection, results['names'])
-    expected = results['names'].isin(merged.loc[merged['pvals_adj'] < 0.05, 'names'])
-    assert list(called) == list(expected) and not called[0]   # the missing gene
-    table = agreement_by_cell_type(saved.runs_by_cell_type(run), VOTES, 3,
-                                   significant_by=[MERGED])
-    row = table.loc['Endothelial']
-    levels = vote_levels(results, 3, significant=expected.to_numpy())
-    assert row['by method'] == int(expected.sum())           # NOT_IN_RUN is not counted
-    for lv in levels.index:
-        assert row[f'{lv} by method'] == levels.loc[lv, 'significant']
+def _compare(project, cell_type='Endothelial'):
+    """Methods Comparison of one cell type, saved (ADR-021)."""
+    from kosmic.comparison.run import run_every_cell_type
+    return run_every_cell_type(project, 'original_counts')
 
 
-def test_merged_pseudobulk_needs_fdr_over_the_meta_analysis_genes(project):
-    """A merged run corrected over every gene is not offered: its FDR has
-    another denominator. A cell type without one is left out."""
-    from kosmic.meta_analysis.saved import MERGED, VOTES, agreement_by_cell_type
-    run = saved.list_meta_runs(project)[0]
-    assert saved.saved_merged_path(project, run.selection) is None
-    genes = list(pd.read_csv(run.gene_path)['names'].astype(str))
-    _save_merged(project, scope='genome', table=_merged_table(genes))
-    assert saved.saved_merged_path(project, run.selection) is None
-    table = agreement_by_cell_type(saved.runs_by_cell_type(run), VOTES, 3,
-                                   significant_by=[MERGED])
-    assert table.empty and table.attrs['left_out'] == ['Endothelial']
+def test_significant_by_lists_only_none_without_a_saved_comparison(app, project):
+    from kosmic.gui.figure_export.pages.meta_figures import VoteLevelsPage
+    ws = _workspace(app, project)
+    ws.show_section('meta')
+    page = next(p for p in ws._pages if type(p) is VoteLevelsPage)
+    page.on_activated()
+    overlay = page._controls.overlay
+    assert [overlay.itemText(i) for i in range(overlay.count())] == ['None']
+    assert 'Run Methods Comparison' in overlay.toolTip()
 
 
-def test_merged_pseudobulk_is_a_significant_by_option(app, project, tmp_path):
-    """Merged pseudobulk follows the methods in 'Significant by', on its own;
-    the export has its columns and its own sheet; a cell type without a
-    merged run is left out and named under the title."""
+def test_study_agreement_reads_significant_by_from_the_saved_comparison(app, project,
+                                                                        tmp_path):
+    """'Significant by' lists the saved comparison's methods and
+    combinations (not vote counting, nor a calibrated run combined with an
+    analytical one), merged pseudobulk among them; the
+    hatched genes are the comparison's study-support counts; with a method
+    chosen the export writes the figure only; by cell type, a cell type
+    without a comparison is left out and named under the title."""
+    from kosmic.comparison.saving import load_study_support
     from kosmic.gui.figure_export.pages.meta_figures import (
         VoteLevelsByCellTypePage, VoteLevelsPage,
     )
     run = saved.list_meta_runs(project)[0]
     genes = list(pd.read_csv(run.gene_path)['names'].astype(str))
     _save_merged(project, table=_merged_table(genes))
-    # A second cell type with the same analysis and no merged run.
+    _compare(project)
+    support = load_study_support(project, run.selection)
+    # A second cell type with the same analysis and no comparison.
     _write_run(meta_output_dir(project, 'original_counts/Fibroblast'), run.gene_path.stem,
                _pooled(genes, seed=7), saved.read_parameters(run.gene_path))
+
     ws = _workspace(app, project)
     ws.show_section('meta')
     one = next(p for p in ws._pages if type(p) is VoteLevelsPage)
@@ -600,32 +532,31 @@ def test_merged_pseudobulk_is_a_significant_by_option(app, project, tmp_path):
         p.on_activated()
         overlay = p._controls.overlay
         items = [overlay.itemText(i) for i in range(overlay.count())]
-        assert items[-1] == 'Merged pseudobulk'
+        assert items == ['None'] + [label for _c, label in support.choices()]
+        # Every method saved for the cell type: a calibrated run kept apart.
+        assert items == ['None', 'Merged pseudobulk', 'REML', 'REML (calibrated)']
         assert not any('Merged' in t and '+' in t for t in items)
         overlay.blockSignals(True)
-        overlay.setCurrentIndex(overlay.count() - 1)
+        overlay.setCurrentIndex(overlay.findData('pb_merged'))
         overlay.blockSignals(False)
 
     levels, label = one._levels()
     assert label == 'Merged pseudobulk FDR < 0.05'
-    assert levels['significant'].sum() == saved.merged_significant(
-        project, run.selection, pd.read_csv(run.gene_path)['names']).sum()
+    expected = support.levels('pb_merged')
+    assert levels['significant'].tolist() == expected.reindex(levels.index).tolist()
+    assert one._export_companions(tmp_path / 'agreement_one.png') == []
 
     table = page._by_cell_type()
     assert list(table.index) == ['Endothelial'] and table.attrs['left_out'] == ['Fibroblast']
-    assert 'merged pseudobulk' in page._by_cell_type_title(table)
-    assert 'Fibroblast' in page._by_cell_type_title(table)
-    fig = page._make_render_func()()
-    plt.close(fig)
+    assert table.loc['Endothelial', 'by method'] == expected.sum()
+    title = page._by_cell_type_title(table)
+    assert 'Methods Comparison' in title and 'Fibroblast' in title
+    plt.close(page._make_render_func()())
+    assert page._export_companions(tmp_path / 'agreement.png') == []
 
-    csv, book = page._export_companions(tmp_path / 'agreement.png')
-    columns = list(pd.read_csv(csv, index_col='cell_type').columns)
-    assert {'Merged pseudobulk n', 'Merged pseudobulk % of genes', '0/3 Merged pseudobulk n',
-            '3/3 Merged pseudobulk % of Merged pseudobulk'} <= set(columns)
-    import openpyxl
-    wb = openpyxl.load_workbook(book)
-    assert wb.sheetnames[-1] == 'Merged pseudobulk'
-    sheet = wb['Merged pseudobulk']
-    assert [c.value for c in sheet[1]][:3] == [
-        'cell_type', 'Merged pseudobulk n', 'Merged pseudobulk % of genes']
-    assert [c.value for c in sheet['A']][1:] == ['Endothelial']
+    # Without a method, the export keeps its table of the studies' levels.
+    page._controls.overlay.blockSignals(True)
+    page._controls.overlay.setCurrentIndex(0)
+    page._controls.overlay.blockSignals(False)
+    (csv,) = page._export_companions(tmp_path / 'agreement.png')
+    assert set(pd.read_csv(csv, index_col='cell_type').index) == {'Endothelial', 'Fibroblast'}

@@ -2175,8 +2175,8 @@ class GeneMAPage(SidebarTabbedPage):
         # *_genes.csv); a flag says whether the null was restricted to it.
         params['cc_gene_universe'] = bool(params.get('cc_gene_universe'))
         params['gene_set'] = getattr(self, '_last_gene_set_record', None)
-        # The settings themselves, so a later pooling (Methods Comparison,
-        # kosmic.comparison.ma) can build the same gene set.
+        # The settings themselves, so a later pooling can build the same
+        # gene set.
         params['current_symbols_only'] = self._symbols_check.isChecked()
         params['drop_inconsistent_merges'] = self._merge_check.isChecked()
 

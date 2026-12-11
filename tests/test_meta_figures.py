@@ -178,36 +178,48 @@ def test_meta_volcano_gates_on_fdr_unless_lfc_set(qapp):
     assert n_coloured() == 1                 # FDR and |log2FC| > 0.25
 
 
-def test_vote_levels_page_hatches_a_chosen_method_and_exports_the_counts(qapp, tmp_path):
+def test_vote_levels_page_hatches_a_chosen_method_from_the_saved_comparison(qapp, tmp_path):
+    from kosmic.comparison.saving import StudySupport
     from kosmic.gui.figure_export.pages.meta_figures import VoteLevelsPage
     results = pd.DataFrame({'names': list('ABCD'), 'n_up': [3, 1, 0, 1],
-                            'n_down': [0, 0, 0, 1], 'fdr_reml': [0.01, 0.5, 0.5, 0.5],
-                            'fdr': [0.01, 0.5, 0.5, 0.5]})
+                            'n_down': [0, 0, 0, 1], 'fdr': [0.01, 0.5, 0.5, 0.5]})
     inputs = {'gene_results': results, 'gene_studies': [('S1', None), ('S2', None),
                                                          ('S3', None)],
               'selection': 'Cardiomyocyte', 'project_folder': None}
     page = VoteLevelsPage(SimpleNamespace(
         meta_ws=SimpleNamespace(figure_inputs=lambda: inputs), data_version=lambda: 0))
     assert page.dependencies_met()                # any run: levels need only Up / Down
-    page._controls.populate_methods(page._methods())
+    levels = ['0/3', '1/3', '2/3', '3/3', 'conflict']
+    rows = [{'method': 'genes', 'label': 'Genes compared'},
+            {'method': 'ma_reml', 'label': 'REML'},
+            {'method': 'ma_vote', 'label': 'Vote counting'},
+            {'method': 'ma_reml+ma_stouffer', 'label': 'REML + Stouffer'}]
+    counts = [[1, 1, 0, 1, 1], [0, 0, 0, 1, 0], [0, 0, 0, 1, 0], [0, 0, 0, 1, 0]]
+    for row, n in zip(rows, counts):
+        row.update({f'{lv} n': v for lv, v in zip(levels, n)})
+    support = StudySupport({'n_studies': 3, 'studies': ['S1', 'S2', 'S3']}, pd.DataFrame(rows))
+    page._support = lambda: support
+    page._controls.populate_methods(page._choices())
     overlay = page._controls.overlay
+    assert [overlay.itemText(i) for i in range(overlay.count())] == [
+        'None', 'REML', 'REML + Stouffer']                   # vote counting is whole levels
     assert overlay.currentText() == 'None'        # off until chosen
     assert page._levels()[1] is None
 
-    overlay.blockSignals(True)       # no background re-render alongside the test's
-    overlay.setCurrentIndex(overlay.findData('reml'))
-    assert page._levels()[1] == 'REML FDR < 0.05'
-    plt.close(page._make_render_func()())
+    # Without a method the export writes the levels.
     (csv,) = page._export_companions(tmp_path / 'votes.png')
     counts = pd.read_csv(csv, index_col='level')
-    assert counts.loc['3/3', ['up', 'total', 'significant']].tolist() == [1, 1, 1]
+    assert counts.loc['3/3', ['up', 'total']].tolist() == [1, 1]
     assert counts.loc['conflict', 'total'] == 1
 
-    # Every combination of the run's methods can be chosen.
-    page._controls.populate_methods(['reml', 'stouffer', 'sumrank'])
-    choices = [overlay.itemText(i) for i in range(overlay.count())]
-    assert choices == ['None', 'REML', 'Stouffer', 'SumRank', 'REML + Stouffer',
-                       'REML + SumRank', 'Stouffer + SumRank', 'REML + Stouffer + SumRank']
+    overlay.blockSignals(True)       # no background re-render alongside the test's
+    overlay.setCurrentIndex(overlay.findData('ma_reml'))
+    levels_, label = page._levels()
+    assert label == 'REML FDR < 0.05'
+    assert levels_['significant'].tolist() == [0, 0, 0, 1, 0]
+    plt.close(page._make_render_func()())
+    # A method's numbers are the comparison's: the figure only.
+    assert page._export_companions(tmp_path / 'votes.png') == []
 
 
 def test_direction_agreement_page(qapp, tmp_path):

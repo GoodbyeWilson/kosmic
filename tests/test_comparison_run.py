@@ -1,5 +1,5 @@
-"""Running a comparison end to end, and the Methods Comparison page (ADR-017;
-§9: saved results are read, and nothing is fitted, pooled or corrected)."""
+"""Running a comparison end to end, and the Methods Comparison page (ADR-021:
+the saved results are read, and nothing is fitted, pooled or corrected)."""
 import json
 import os
 
@@ -10,12 +10,12 @@ import pytest
 anndata = pytest.importorskip("anndata")
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from kosmic.comparison.agreement import Rule  # noqa: E402
-from kosmic.comparison.run import available_selections, check, run_comparison  # noqa: E402
+from kosmic.comparison.run import (  # noqa: E402
+    available_selections, run_every_cell_type,
+)
 
 CT, SLUG = 'Ventricular Cardiomyocyte', 'Ventricular_Cardiomyocyte'
 STUDIES = ('S1', 'S2', 'S3')
-ALL = ['pb_merged', 'ma_reml', 'ma_sumrank', 'ma_stouffer', 'ma_vote']
 
 
 def _obs(study):
@@ -91,6 +91,7 @@ def save_merged(project, covariates=('sex', 'study'), fdr_scope='meta_genes'):
 
 def save_ma(project, *keys):
     """Single-method meta-analysis runs as Gene Meta-Analysis saves them."""
+    from kosmic.meta_analysis.direction import annotate_direction
     from kosmic.meta_analysis.pooling_dispatch import RULE_METHODS, get_analytical_pool_fn
     from kosmic.numerical import bh_fdr
     from kosmic.paths import meta_output_dir
@@ -99,7 +100,7 @@ def save_ma(project, *keys):
     folder.mkdir(parents=True, exist_ok=True)
     tables = [_de_table(k) for k in range(len(STUDIES))]
     for key in keys:
-        df = get_analytical_pool_fn(key, 3)(tables, min_studies=3)
+        df = annotate_direction(get_analytical_pool_fn(key, 3)(tables, min_studies=3), tables)
         if key not in RULE_METHODS:
             df[f'fdr_{key}'] = bh_fdr(df['pvals_pooled'].values)
         path = folder / f'consensus_{key}_analytical.csv'
@@ -138,78 +139,66 @@ def test_selections_are_cell_types_run_in_two_or_more_studies(project):
     assert sel.restricted(['S1', 'S3']).studies == ['S1', 'S3']
 
 
-def test_without_saved_results_nothing_runs_and_each_says_where_to_make_it(project,
-                                                                          monkeypatch):
-    _nothing_computed(monkeypatch)
-    (sel,) = available_selections(project)
-    c = check(project, sel)
-    assert c.design.formula == '~sex + study + condition' and c.saved is None
-    missing = c.missing(ALL)
-    assert set(missing) == set(ALL)
-    assert 'Gene DE on the atlas' in missing['pb_merged']
-    assert '~sex + study + condition' in missing['pb_merged']
-    assert 'Gene Meta-Analysis' in missing['ma_reml']
-    with pytest.raises(ValueError, match='Fewer than two'):
-        run_comparison(project, sel, ALL, Rule(), checked=c)
-    assert not (project / '_master/results').exists()
-    assert not (project / 'methods_comparison').exists()
+def _run_one(project):
+    """Compare every cell type on the counts (here the one) and return
+    that cell type's folder."""
+    from kosmic.comparison.saving import cell_type_folder
+    run_every_cell_type(project, 'original_counts')
+    return cell_type_folder(project, 'original_counts', SLUG)
 
 
-def test_saved_results_are_read_with_their_own_fdr(saved, monkeypatch):
+def test_saved_results_are_read_and_nothing_is_computed(saved, monkeypatch):
+    from kosmic.comparison.saving import load_tables
     _nothing_computed(monkeypatch)
-    (sel,) = available_selections(saved)
-    b = run_comparison(saved, sel, ALL, Rule())
-    assert {s['source'] for s in b.params['sources'].values()} == {'saved'}
-    assert set(b.methods) == set(ALL) and b.params['missing'] == {}
-    assert 'fdr_scope_note' not in b.params
-    assert (saved / 'methods_comparison' / sel.path / 'results.csv').is_file()
+    t = load_tables(_run_one(saved))
+    assert t.methods == ['pb_merged', 'ma_reml', 'ma_stouffer', 'ma_sumrank', 'ma_vote']
+    assert t.params['missing'] == []
     # Each call uses the FDR the method saved.
-    reml = pd.read_csv(saved / 'meta_analysis' / sel.path / 'consensus_reml_analytical.csv')
-    used = b.results[b.results.method == 'ma_reml'].set_index('gene')['padj']
-    assert used.loc['G0'] == pytest.approx(reml.set_index('names').at['G0', 'fdr_reml'])
-    assert {f'G{i}' for i in range(5)} <= b.sets['ma_reml']
+    reml = pd.read_csv(saved / 'meta_analysis/original_counts' / SLUG
+                       / 'consensus_reml_analytical.csv').set_index('names')
+    assert t.calls.loc['G0', 'ma_reml padj'] == pytest.approx(reml.at['G0', 'fdr_reml'])
+    assert {f'G{i}' for i in range(5)} <= t.sets['ma_reml']
+    assert t.method_groups is not None and len(t.method_groups) > 0
 
 
 def test_methods_without_a_saved_result_are_left_out(project):
-    save_merged(project)
-    save_ma(project, 'reml')
-    (sel,) = available_selections(project)
-    b = run_comparison(project, sel, ALL, Rule())
-    assert set(b.methods) == {'pb_merged', 'ma_reml'}
-    assert set(b.params['missing']) == {'ma_sumrank', 'ma_stouffer', 'ma_vote'}
-
-
-def test_a_merged_fdr_over_every_gene_is_noted(project):
+    from kosmic.comparison.saving import load_tables
     save_merged(project, fdr_scope='genome')
+    save_ma(project, 'reml', 'stouffer')
+    t = load_tables(_run_one(project))
+    assert t.methods == ['ma_reml', 'ma_stouffer']
+    (miss,) = t.params['missing']
+    assert miss['method'] == 'Merged pseudobulk' and 'meta-analysis genes' in miss['reason']
+
+
+def test_a_differing_merged_design_is_recorded_not_asked(saved):
+    from kosmic.comparison.saving import load_tables
+    save_merged(saved, covariates=('sex',))          # study left out
+    t = load_tables(_run_one(saved))
+    assert 'pb_merged' in t.methods
+    assert any('study' in d for d in t.params['merged']['design_differences'])
+
+
+def test_every_cell_type_is_saved_in_the_counts_folder(saved):
+    from kosmic.comparison.saving import load_tables
+    folder = run_every_cell_type(saved, 'original_counts')
+    assert folder == saved / 'methods_comparison/original_counts'
+    t = load_tables(folder)
+    assert t.every and set(t.summary['cell_type']) == {CT}
+    # A cell type's folder holds its gene-level tables only; its rows of
+    # the counts folder's tables are read with them.
+    one = folder / 'cell_types' / SLUG
+    assert sorted(p.name for p in one.iterdir()) == ['calls.csv', 'genes.csv', 'params.json']
+    t = load_tables(one)
+    assert not t.every and t.cell_type == CT and 'cell_type' not in t.summary
+    assert len(t.summary) == len(t.methods) and t.calls is not None
+
+
+def test_without_two_methods_nothing_is_saved(project):
     save_ma(project, 'reml')
-    (sel,) = available_selections(project)
-    b = run_comparison(project, sel, ['pb_merged', 'ma_reml'], Rule())
-    assert 'different denominators' in b.params['fdr_scope_note']
-
-
-def _break_saved_design(project, sel):
-    save_merged(project, covariates=('sex',))          # study left out
-    return check(project, sel)
-
-
-def test_a_differing_saved_run_needs_a_choice_and_is_never_refitted(saved):
-    (sel,) = available_selections(saved)
-    c = _break_saved_design(saved, sel)
-    assert c.needs_choice
-    with pytest.raises(ValueError, match='Gene DE'):
-        run_comparison(saved, sel, ['pb_merged', 'ma_reml'], Rule(), checked=c)
-    anyway = run_comparison(saved, sel, ['pb_merged', 'ma_reml'], Rule(),
-                            merged_action='saved', checked=c)
-    assert any('study' in d for d in anyway.params['design_differences'])
-    with pytest.raises(ValueError, match='merged_action'):
-        run_comparison(saved, sel, ['pb_merged', 'ma_reml'], Rule(),
-                       merged_action='refit', checked=c)
-
-
-def test_one_method_is_not_a_comparison(project):
-    (sel,) = available_selections(project)
-    with pytest.raises(ValueError, match='two methods'):
-        run_comparison(project, sel, ['ma_reml'], Rule())
+    with pytest.raises(ValueError, match='No cell type'):
+        run_every_cell_type(project, 'original_counts')
+    assert not (project / 'methods_comparison').exists()
 
 
 # -- the page -------------------------------------------------------------------
@@ -240,125 +229,49 @@ def _wait(app, page):
     app.processEvents()
 
 
-def test_the_page_lists_the_selection_and_checks_its_design(app, workspace, saved):
+def test_the_page_lists_no_cell_type_before_a_run_and_hides_one_counts_source(app, workspace,
+                                                                              saved):
     workspace.set_project_directory_external(saved)
     page = workspace.compare_page
-    assert page.selection_combo.count() == 1 and page.study_list.count() == 3
-    _wait(app, page)
-    assert page.checked is not None
-    assert '~sex + study + condition' in page.design_label.text()
-    assert 'Every method chosen has a saved result' in page.missing_label.text()
-    assert page.run_btn.isEnabled()
-    page.method_checks['ma_sumrank'].setChecked(False)
-    for m in ('ma_reml', 'ma_stouffer', 'ma_vote'):
-        page.method_checks[m].setChecked(False)
-    assert not page.run_btn.isEnabled()          # one method left
+    assert page.cell_type_combo.count() == 0 and page.cell_types == [SLUG]
+    assert page.counts() == 'original_counts'
+    assert not page._counts_row.isVisibleTo(page)
+    assert page.run_btn.isEnabled() and workspace.tables is None
+    assert 'No comparison is saved' in page.rule_label.text()
+    assert page.page_header.chip.text() == "Not run"
 
 
-def test_the_page_names_missing_results_and_where_to_make_them(app, workspace, project,
-                                                              monkeypatch):
-    save_ma(project, 'reml')
-    workspace.set_project_directory_external(project)
+def test_running_compares_every_cell_type_and_shows_one(app, workspace, saved):
+    workspace.set_project_directory_external(saved)
     page = workspace.compare_page
-    _wait(app, page)
-    text = page.missing_label.text()
-    assert 'Merged pseudobulk' in text and 'Gene DE on the atlas' in text
-    assert 'SumRank' in text and 'REML:' not in text
-    warned = []
-    monkeypatch.setattr('kosmic.gui.shared.dialogs.warning',
-                        lambda parent, title, text: warned.append(text))
-    monkeypatch.setattr('kosmic.gui.comparison.pages.compare_page._comparison_worker',
-                        lambda *a: pytest.fail('nothing to compare'))
-    for m in ('ma_sumrank', 'ma_stouffer', 'ma_vote'):
-        page.method_checks[m].setChecked(False)
-    page._on_run()                                # merged + REML: only REML is saved
-    assert warned and 'Gene DE on the atlas' in warned[0]
-
-
-def test_running_shows_the_summary_and_a_rule_change_recuts_it(app, workspace, saved):
-    project = saved
-    workspace.set_project_directory_external(project)
-    page = workspace.compare_page
-    _wait(app, page)
     page._on_run()
     _wait(app, page)
-    assert workspace.bundle is not None and page.summary_table.rowCount() == 5
-    assert page.pairwise_table.rowCount() == 10
-    page.rule_combo.setCurrentIndex(page.rule_combo.findData('top_n'))
-    page.top_spin.setValue(3)
-    assert workspace.bundle.rule.rule == 'top_n'
-    assert all(len(s) == 3 for s in workspace.bundle.sets.values())
-    # The saved comparison follows the rule shown, and is shown again on return.
-    from kosmic.comparison.bundle import load
-    assert load(project / 'methods_comparison' / f'original_counts/{SLUG}').rule.top_n == 3
+    # Every cell type is saved in the counts folder; the page shows one.
+    assert (saved / 'methods_comparison/original_counts/params.json').is_file()
+    assert (saved / f'methods_comparison/original_counts/cell_types/{SLUG}/calls.csv').is_file()
+    assert [page.cell_type_combo.itemText(i)
+            for i in range(page.cell_type_combo.count())] == [CT]
+    assert workspace.tables is not None and not workspace.tables.every
+    headers = [page.pairwise_table.horizontalHeaderItem(c).text()
+               for c in range(page.pairwise_table.columnCount())]
+    assert headers[0] == 'Method A' and {'A in B (%)', 'B in A (%)'} <= set(headers)
+    assert page.pairwise_table.rowCount() > 0 and page.groups_table.rowCount() > 0
+    assert 'genes compared' in page.rule_label.text()
+    assert page.run_state.text().startswith('1 cell types compared')
+    assert page.page_header.chip.text() == "1 cell types"
+    # Two methods compared: both, A only, B only, adding up to each method's calls.
+    a, b = page.method_a_combo.currentData(), page.method_b_combo.currentData()
+    assert a and b and a != b and page.two_methods_table.rowCount() == 3
+    called = dict(zip(workspace.tables.summary['method'], workspace.tables.summary['n called']))
+    n = [int(page.two_methods_table.item(r, 1).text().replace(',', '')) for r in range(3)]
+    assert n[0] + n[1] == called[a] and n[0] + n[2] == called[b]
 
 
-def test_a_differing_saved_run_asks_and_cancel_runs_nothing(app, workspace, saved,
-                                                           monkeypatch):
-    project = saved
-    (sel,) = available_selections(project)
-    _break_saved_design(project, sel)
-    workspace.set_project_directory_external(project)
+def test_a_comparison_saved_by_an_earlier_kosmic_asks_for_a_new_run(app, workspace, saved):
+    folder = saved / 'methods_comparison/original_counts' / SLUG
+    folder.mkdir(parents=True)
+    (folder / 'results.csv').write_text('gene\n', encoding='utf-8')
+    (folder / 'params.json').write_text('{}', encoding='utf-8')
+    workspace.set_project_directory_external(saved)
     page = workspace.compare_page
-    _wait(app, page)
-    asked = {}
-
-    def choose(parent, title, text, options, escape=None):
-        asked['options'] = options
-        asked['text'] = text
-        return asked.get('answer', 'Cancel')
-
-    started = []
-    monkeypatch.setattr('kosmic.gui.shared.dialogs.choose', choose)
-    monkeypatch.setattr('kosmic.gui.comparison.pages.compare_page._comparison_worker',
-                        lambda *a: started.append(a) or _NoWorker())
-    page._on_run()
-    assert asked['options'] == ['Run anyway', 'Cancel'] and not started
-    assert 'does not include study' in asked['text'] and 'Gene DE on the atlas' in asked['text']
-    asked['answer'] = 'Run anyway'
-    page._on_run()
-    assert started[-1][4] == 'saved'
-
-
-class _NoWorker:
-    """Stands in for a worker in the dialog test: nothing runs."""
-
-    def __init__(self):
-        from PyQt6.QtCore import QObject, pyqtSignal
-
-        class _S(QObject):
-            sig = pyqtSignal(object)
-        self._s = _S()
-        self.progress = self.progress_pct = self.finished_ok = self.failed = \
-            self.finished = self._s.sig
-
-    def start(self):
-        pass
-
-    def isRunning(self):
-        return False
-
-    def wait(self):
-        return True
-
-
-def test_without_a_saved_reml_run_the_per_gene_reml_columns_are_empty(project):
-    save_merged(project)
-    save_ma(project, 'stouffer')
-    (sel,) = available_selections(project)
-    b = run_comparison(project, sel, ['pb_merged', 'ma_stouffer'], Rule())
-    assert b.genes is not None and b.genes['i2'].isna().all()
-
-
-def test_a_run_saves_the_genes_by_the_methods_that_call_them(saved):
-    from kosmic.comparison import bundle as B
-    project = saved
-    (sel,) = available_selections(project)
-    # REML not compared: its saved run gives the per-gene summaries.
-    b = run_comparison(project, sel, ['pb_merged', 'ma_stouffer'], Rule())
-    assert b.genes is not None and {'same_direction', 'pi_excludes_0'} <= set(b.genes.columns)
-    assert b.genes['i2'].notna().any()
-    groups = b.method_groups
-    assert groups['genes'].sum() == len(set().union(*b.sets.values()))
-    folder = project / 'methods_comparison' / sel.path
-    assert (folder / B.GROUPS_FILE).is_file() and (folder / B.GENES_FILE).is_file()
+    assert 'earlier KOSMIC' in page.rule_label.text() and workspace.tables is None

@@ -5,7 +5,10 @@ Two heatmaps of the studies' own DE results, with one column per study:
 
 - :func:`create_de_counts_heatmap`: cell types x studies, the number of
   genes each study calls significant (or up, down, tested), from
-  :func:`kosmic.meta_analysis.across_studies.counts_matrix`.
+  :func:`kosmic.meta_analysis.across_studies.counts_matrix`. The Methods
+  Comparison figure "Genes called by cell type" draws it too, with one
+  column per method and counts or percentages from a saved comparison
+  (``percent``, ``subtitle`` and ``note``).
 - :func:`create_replicated_genes_heatmap`: genes x studies, each study's
   log2 fold change, for genes chosen by
   :func:`kosmic.meta_analysis.across_studies.pick_genes`.
@@ -15,10 +18,12 @@ without a fold change for that gene) is drawn in ``MISSING_COLOR`` and
 marked with a dash.
 """
 
+import textwrap
+
 import numpy as np
 
 from kosmic.visualisation.style import (
-    FG, MISSING_COLOR, diverging_cmap, sequential_cmap,
+    FG, FG_SECONDARY, MISSING_COLOR, diverging_cmap, sequential_cmap,
 )
 
 _DASH = '–'
@@ -41,7 +46,8 @@ def _signed(v: float) -> str:
 
 
 def create_de_counts_heatmap(matrix, value_label='DE genes (FDR < 0.05)', title=None,
-                             annotate=True, figsize=None, font_sizes=None):
+                             annotate=True, figsize=None, font_sizes=None, percent=False,
+                             subtitle=None, note=None):
     """Genes per study and cell type.
 
     Parameters
@@ -56,6 +62,13 @@ def create_de_counts_heatmap(matrix, value_label='DE genes (FDR < 0.05)', title=
         Write each count in its cell.
     figsize : tuple, optional
     font_sizes : dict, optional
+    percent : bool
+        The values are percentages: cells read '59.8', the colour bar
+        whole percentages. Default counts ('1,019').
+    subtitle : str, optional
+        A line under the title (what is left out of the figure, and why).
+    note : str, optional
+        A note under the colour bar (how the values were counted).
 
     Returns
     -------
@@ -82,7 +95,10 @@ def create_de_counts_heatmap(matrix, value_label='DE genes (FDR < 0.05)', title=
     image = ax.imshow(np.ma.masked_invalid(values), cmap=cmap, vmin=0, vmax=vmax,
                       aspect='auto')
     ax.set_xticks(range(n_cols))
-    ax.set_xticklabels([str(c) for c in matrix.columns], fontsize=font_sizes['tick'])
+    # A long column name ("Merged pseudobulk") on two lines, so neighbours
+    # do not run into each other; a name without spaces is kept whole.
+    ax.set_xticklabels([textwrap.fill(str(c), 12, break_long_words=False)
+                        for c in matrix.columns], fontsize=font_sizes['tick'])
     ax.set_yticks(range(n_rows))
     ax.set_yticklabels([str(r) for r in matrix.index], fontsize=font_sizes['tick'])
     _grid(ax, n_rows, n_cols)
@@ -91,7 +107,8 @@ def create_de_counts_heatmap(matrix, value_label='DE genes (FDR < 0.05)', title=
         for i in range(n_rows):
             for j in range(n_cols):
                 v = values[i, j]
-                text = _DASH if not np.isfinite(v) else f"{int(v):,}"
+                text = (_DASH if not np.isfinite(v)
+                        else f"{v:.1f}" if percent else f"{int(v):,}")
                 dark = np.isfinite(v) and v / vmax > 0.55
                 ax.text(j, i, text, ha='center', va='center',
                         fontsize=font_sizes['annotation'],
@@ -101,12 +118,22 @@ def create_de_counts_heatmap(matrix, value_label='DE genes (FDR < 0.05)', title=
                        pad=0.04, aspect=30)
     bar.set_label(value_label, fontsize=font_sizes['colorbar_label'], color=FG)
     bar.ax.tick_params(labelsize=font_sizes['colorbar_tick'])
-    bar.ax.xaxis.set_major_formatter(
-        matplotlib.ticker.FuncFormatter(lambda v, _p: f"{int(v):,}"))
+    bar.ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(
+        (lambda v, _p: f"{v:.0f}") if percent else (lambda v, _p: f"{int(v):,}")))
     bar.outline.set_visible(False)
     if title:
         fig.suptitle(title, fontsize=font_sizes['title'], fontweight='bold', x=0.02,
                      ha='left')
+    if subtitle:
+        # An axes title, so the constrained layout makes room for it;
+        # matplotlib places it above the column names on top of the grid.
+        # Wrapped to about the width of the grid.
+        width = fig.get_figwidth() * 72 * 0.55 / (0.5 * font_sizes['annotation'])
+        ax.set_title(textwrap.fill(subtitle, max(int(width), 30)), loc='left',
+                     fontsize=font_sizes['annotation'], color=FG_SECONDARY)
+    if note:
+        fig.supxlabel(note, x=0.02, ha='left', fontsize=font_sizes['annotation'],
+                      color=FG_SECONDARY)
     return fig
 
 

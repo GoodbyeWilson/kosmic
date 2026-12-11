@@ -18,14 +18,15 @@ layout is the one the Meta-Analysis workspace's Venn diagram uses: the
 shapes are fitted so that each region's area approaches its share of the
 genes. With four methods the fit is approximate, so read the overlaps from
 the numbers. A region too thin to hold its number is drawn without it; the
-CSV written on export lists every gene.
+comparison's `method_groups.csv` gives the genes of every region of the
+methods compared.
 
 The key beside the diagram names each method and the number of genes it
 calls. The note under the diagram gives:
 
-- the call rule chosen in the Methods Comparison workspace (by default an
-  adjusted p-value below 0.05, and for vote counting its vote pass);
-- the number of genes compared (the genes every method of the comparison
+- the call rule: the adjusted p-value each method saved below 0.05 (for
+  vote counting, its vote pass), with no log2 fold change threshold;
+- the number of genes compared (the genes the cell type's meta-analysis
   tested), and how many of them none of the methods shown calls.
 
 | Control | What it does |
@@ -33,16 +34,12 @@ calls. The note under the diagram gives:
 | **First method**, **Second method** | The two methods always drawn. They open on merged pseudobulk and REML. |
 | **Third method**, **Fourth method** | Further methods, or **None**. They open on Stouffer and vote counting, when the comparison includes them. |
 
-The diagram draws the comparison held in the Methods Comparison workspace,
-or else the newest comparison saved in the project. When the project has
-more than one saved comparison, for example one per cell type, the **Run**
-list above the figure list chooses which one is drawn.
+The diagram draws the saved comparison of the cell type chosen in the
+**Cell type** list above the figure list.
 
-Exporting saves the figure in the comparison's folder,
-`methods_comparison/<counts>/<cell type>/`, and writes two files beside it:
-
-- a CSV with one row per gene called by at least one of the methods shown,
-  giving the methods that call it (`region`) and one column per method;
-- `<figure name>_params.json`, with the comparison's parameters: the call
-  rule, the merged pseudobulk design, where each method's result came from,
-  and the methods shown.
+Exporting saves the figure only, in the cell type's folder of the
+comparison, `methods_comparison/<counts>/cell_types/<cell type>/`. The
+numbers it draws are in the comparison's saved tables: each method's calls
+in that folder's `calls.csv`, the genes called by exactly each combination
+of methods in `method_groups.csv`, and the parameters in `params.json` (see
+[Methods Comparison](../comparison/index.md#saved-output)).

@@ -22,7 +22,6 @@ from PyQt6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QLineEdit, QSp
 from kosmic import DEFAULT_FDR
 from kosmic.gui.figure_export.pages._base import FigurePage
 from kosmic.gui.figure_export.shared.controls_base import FigureControls
-from kosmic.meta_analysis.saved import MERGED
 
 
 #: The folder under ``meta_analysis/<counts>/`` for figures of every cell type.
@@ -308,48 +307,18 @@ class LeaveOneOutPage(_ItemPage):
 # -- Study agreement (vote levels) ---------------------------------------------
 
 _NO_OVERLAY = "None"
+#: Merged pseudobulk's id in a saved comparison (``kosmic.comparison.inputs``).
+_MERGED_ID = 'pb_merged'
 
-# Method names as the Meta-Analysis page shows them, for the legend.
-_METHOD_LABELS = {'reml': 'REML', 'stouffer': 'Stouffer', 'sumrank': 'SumRank',
-                  MERGED: 'Merged pseudobulk'}
-
-
-#: Joins the methods of a 'Significant by' choice in its data ('reml+stouffer').
-_AND = '+'
-
-
-def _methods_label(choice: str) -> str:
-    """'reml+stouffer' -> 'REML + Stouffer'; methods of a calibrated run
-    are followed by the calibration once: 'REML + Stouffer (calibrated)'."""
-    from kosmic.meta_analysis.saved import calibration_text, split_method_key
-    keys = choice.split(_AND)
-    calib = split_method_key(keys[0])[1]
-    label = ' + '.join(_method_label(split_method_key(k)[0]) for k in keys)
-    return label if calib == 'analytical' else f"{label} ({calibration_text(calib)})"
-
-
-def _method_choices(keys: list[str]) -> list[str]:
-    """Every method, then every combination of the methods with the same
-    calibration, as the 'Significant by' data: ['reml', 'stouffer',
-    'reml+stouffer', 'reml:cc']. Methods of different calibrations are not
-    combined: a calibrated and an analytical FDR are not one consensus."""
-    from itertools import combinations
-
-    from kosmic.meta_analysis.saved import split_method_key
-    groups: dict[str, list[str]] = {}
-    for k in keys:
-        groups.setdefault(split_method_key(k)[1], []).append(k)
-    return [_AND.join(combo) for group in groups.values()
-            for size in range(1, len(group) + 1) for combo in combinations(group, size)]
-
-
-def _method_label(key: str) -> str:
-    """'sumrank_top50' -> 'SumRank (best 50% of studies)'."""
-    from kosmic.meta_analysis.pooling_dispatch import sumrank_proportion
-    prop = sumrank_proportion(key)
-    if prop is not None and prop < 1.0:
-        return f"SumRank (best {int(round(prop * 100))}% of studies)"
-    return _METHOD_LABELS.get(key, key)
+_OVERLAY_TIP = (
+    "The genes a method calls significant (FDR < 0.05), as the saved Methods\n"
+    "Comparison of the cell type counts them; with several methods, a gene\n"
+    "must pass every one. Merged pseudobulk: the DESeq2 run on the combined\n"
+    "atlas (_master), its FDR corrected over the genes the meta-analysis\n"
+    "tested. ")
+_NO_COMPARISON_TIP = (
+    "No Methods Comparison is saved for this cell type with these studies.\n"
+    "Run Methods Comparison to compare methods here.")
 
 
 class _VoteLevelsControls(FigureControls):
@@ -361,44 +330,53 @@ class _VoteLevelsControls(FigureControls):
         self.overlay = None
         if not methods:
             return
+        self._tip = _OVERLAY_TIP + (
+            "Each bar is then those genes, by the number of studies calling\n"
+            "them significant in the same direction." if every_cell_type else
+            "They are hatched in each bar.")
         self.overlay = QComboBox()
-        self.overlay.setToolTip(
-            "The genes the run's chosen methods call significant (FDR < 0.05);\n"
-            "with several methods, a gene must pass every one, as in their\n"
-            "consensus. Merged pseudobulk: the genes the DESeq2 run on the\n"
-            "combined atlas (_master) calls significant, offered when that run\n"
-            "corrected its FDR over the genes the meta-analysis tested. " + (
-                "Each bar is then those genes, by the number of studies calling\n"
-                "them significant in the same direction." if every_cell_type else
-                "They are hatched in each bar."))
+        self.overlay.setToolTip(_NO_COMPARISON_TIP)
         self.overlay.currentIndexChanged.connect(self.changed)
         self.add_row("Significant by:", self.overlay)
 
-    def populate_methods(self, keys: list[str], merged: bool = False):
-        """Every method of the run, then every combination of them, then
-        merged pseudobulk when the project has a merged run for it."""
+    def populate_methods(self, choices: list):
+        """``[(choice id, label)]`` from the saved comparison, after None.
+        With none, only None, and the tooltip says to run the comparison."""
         if self.overlay is None:
             return
         prev = self.overlay.currentData()
         self.overlay.blockSignals(True)
         self.overlay.clear()
         self.overlay.addItem(_NO_OVERLAY, None)
-        for choice in _method_choices(keys) + ([MERGED] if merged else []):
-            self.overlay.addItem(_methods_label(choice), choice)
+        for choice, label in choices:
+            self.overlay.addItem(label, choice)
         self.overlay.setCurrentIndex(max(self.overlay.findData(prev), 0))
+        self.overlay.setToolTip(self._tip if choices else _NO_COMPARISON_TIP)
         self.overlay.blockSignals(False)
+
+
+def _support_of(project, selection: Optional[str], study_names: list):
+    """The saved study support of a selection when its comparison pooled
+    the same studies as the run shown, else None
+    (``kosmic.comparison.saving.load_study_support``)."""
+    from kosmic.comparison.saving import load_study_support
+    support = load_study_support(project, selection)
+    if support is None or sorted(support.params.get('studies') or []) != sorted(study_names):
+        return None
+    return support
 
 
 class VoteLevelsPage(MetaFigurePage):
     """How far the studies agree in the chosen cell type: genes by the
     number of studies calling them significant in the same direction (vote
-    levels), optionally with a pooling method's significant genes hatched.
+    levels), optionally with a method's significant genes hatched.
     :class:`DirectionAgreementPage` draws the other agreement view.
 
-    The levels are the same in every saved run of a cell type, and
-    'Significant by' lists every pooling method saved for it
-    (``saved.every_method_results``), so the page does not use the
-    Analysis list."""
+    The levels are counted from the studies, and are the same in every saved
+    run of a cell type, so the page does not use the Analysis list.
+    'Significant by' lists the methods and combinations of the cell type's
+    saved Methods Comparison, and their genes by level are read from its
+    study-support table (ADR-021): nothing about a method is recalculated."""
 
     TITLE = "Study Agreement"
     PURPOSE = "How many studies call each gene significant in the same direction."
@@ -411,7 +389,6 @@ class VoteLevelsPage(MetaFigurePage):
 
     def __init__(self, workspace):
         self._table_cache = (None, None)
-        self._methods_cache = (None, None)
         super().__init__(workspace)
 
     def _build_controls(self):
@@ -456,85 +433,72 @@ class VoteLevelsPage(MetaFigurePage):
                         f"project: {', '.join(missing)}.")
         return super().unavailable_reason()
 
-    def _method_results(self):
-        """The pooled table with an FDR column per method: for a saved run,
-        every method saved for its cell type (``saved.every_method_results``,
-        read once per run and data version); for the Meta-Analysis
-        workspace's run, its own table."""
+    def _study_names(self) -> list:
+        """The names of the studies the run shown pooled."""
         run = self._saved_run()
-        if run is None:
-            return self._results()
-        key = (run, self.workspace.data_version())
-        cached_key, table = self._methods_cache
-        if cached_key != key:
-            from kosmic.meta_analysis.saved import every_method_results
-            table = every_method_results(run)
-            self._methods_cache = (key, table)
-        return table
+        if run is not None:
+            from kosmic.meta_analysis.saved import read_parameters
+            return list(read_parameters(run.gene_path).get('study_names') or [])
+        return [n for n, _ in (self._inputs() or {}).get('gene_studies') or []]
 
-    def _methods(self) -> list[str]:
-        """The pooling methods with an FDR, other than vote counting (a
-        rule: the genes it passes are whole levels, not an overlay)."""
-        from kosmic.meta_analysis.saved import split_method_key
-        df = self._method_results()
-        if df is None:
-            return []
-        keys = [c[len('fdr_'):] for c in df.columns
-                if c.startswith('fdr_') and c != 'fdr_vote_count']
-        # One order whichever run is shown: analytical first, then each
-        # calibration; within it the order of the Meta-Analysis page.
-        order = list(_METHOD_LABELS)
-
-        def rank(key):
-            method, calib = split_method_key(key)
-            return (calib != 'analytical', calib,
-                    order.index(method) if method in order else len(order), method)
-        return sorted(keys, key=rank)
-
-    def _has_merged(self) -> bool:
-        """Whether the project has a merged pseudobulk run for the chosen
-        cell type, its FDR corrected over the meta-analysis genes
-        (``saved.saved_merged_path``)."""
-        from kosmic.meta_analysis.saved import saved_merged_path
+    def _support(self):
+        """The cell type's saved study support (one cell type), or None."""
         inputs = self._inputs() or {}
-        project = inputs.get('project_folder')
-        return bool(project) and saved_merged_path(project, inputs.get('selection')) is not None
+        return _support_of(inputs.get('project_folder'), inputs.get('selection'),
+                           self._study_names())
 
-    def _significant(self, df, choice: str):
-        """The genes of 'df' the 'Significant by' choice calls, or None."""
-        if choice == MERGED:
-            from kosmic.meta_analysis.saved import merged_significant
-            inputs = self._inputs() or {}
-            if not inputs.get('project_folder'):
-                return None
-            return merged_significant(inputs['project_folder'], inputs.get('selection'),
-                                      df['names'])
-        from kosmic.meta_analysis.pooling.vote_count import significant_by
-        return significant_by(df, choice.split(_AND))
+    def _runs(self) -> list:
+        """The saved runs drawn by cell type (``saved.runs_by_cell_type``)."""
+        from kosmic.meta_analysis.saved import runs_by_cell_type
+        run = self._saved_run()
+        # Neither view depends on one run's pooling methods, so a cell type
+        # without the chosen analysis uses another of its runs.
+        return runs_by_cell_type(run, same_analysis=False) if run is not None else []
+
+    def _choices(self) -> list:
+        """``[(choice id, label)]`` for 'Significant by': the saved
+        comparison's methods and combinations; by cell type, those of every
+        cell type's comparison, in the order first met."""
+        if self._every_cell_type():
+            from kosmic.meta_analysis.saved import read_parameters
+            out: dict = {}
+            for r in self._runs():
+                names = read_parameters(r.gene_path).get('study_names') or []
+                support = _support_of(r.project, r.selection, names)
+                for choice, label in (support.choices() if support is not None else []):
+                    out.setdefault(choice, label)
+            return list(out.items())
+        support = self._support()
+        return support.choices() if support is not None else []
+
+    def _choice_label(self, choice: str) -> str:
+        return dict(self._choices()).get(choice, choice)
 
     def on_activated(self):
         if self._controls.overlay is not None:
-            self._controls.populate_methods(self._methods(), merged=self._has_merged())
+            self._controls.populate_methods(self._choices())
         super().on_activated()
 
     # -- The counts --------------------------------------------------------------
 
     def _levels(self):
-        """The chosen run's counts per level, and the overlay's legend label or None."""
+        """The chosen run's counts per level, and the overlay's legend label
+        or None. A method's genes by level ('significant') are the saved
+        comparison's."""
         from kosmic.meta_analysis.saved import DIRECTION
         df = self._results()
         if self._view() == DIRECTION:
             from kosmic.meta_analysis.direction import direction_agreement
             return direction_agreement(df, [t for _, t in self._studies()]), None
         from kosmic.meta_analysis.pooling.vote_count import vote_levels
-        df = self._method_results()
-        k = len(self._studies())
+        levels = vote_levels(df, len(self._study_names()))
         choice = self._choice()
-        sig = self._significant(df, choice) if choice else None
-        if sig is None:
-            return vote_levels(df, k), None
-        return (vote_levels(df, k, significant=sig),
-                f"{_methods_label(choice)} FDR < {DEFAULT_FDR:g}")
+        support = self._support() if choice else None
+        by = support.levels(choice) if support is not None else None
+        if by is None:
+            return levels, None
+        levels['significant'] = by.reindex(levels.index).fillna(0).astype(int)
+        return levels, f"{self._choice_label(choice)} FDR < {DEFAULT_FDR:g}"
 
     def _choice(self) -> Optional[str]:
         """The 'Significant by' methods ('reml+stouffer'), or None."""
@@ -543,23 +507,23 @@ class VoteLevelsPage(MetaFigurePage):
 
     def _by_cell_type(self, key=None):
         """All cell types' counts (``saved.agreement_by_cell_type``), from
-        the saved runs like the one chosen, over the genes each run tested.
-        Read once per view, run and data version: the render and the
-        export's table use the same counts."""
-        from kosmic.meta_analysis.saved import (
-            agreement_by_cell_type, read_parameters, runs_by_cell_type,
-        )
+        the saved runs like the one chosen, over the genes each run tested;
+        with a method chosen, its genes by level from each cell type's saved
+        comparison. Read once per view, run, data version and choice: the
+        render and the export's table use the same counts."""
+        from kosmic.meta_analysis.saved import agreement_by_cell_type, read_parameters
         key = key or self._table_key()
         cached_key, table = self._table_cache
         if cached_key != key:
             view, run, _version, choice = key
             n = len(read_parameters(run.gene_path).get('study_names') or [])
-            # Neither view depends on one run's pooling methods (study
-            # agreement takes every method saved for a cell type), so a cell
-            # type without the chosen analysis uses another of its runs.
-            runs = runs_by_cell_type(run, same_analysis=False)
-            table = agreement_by_cell_type(runs, view, n,
-                                           significant_by=choice.split(_AND) if choice else ())
+
+            def by_method(r, choice=choice):
+                names = read_parameters(r.gene_path).get('study_names') or []
+                support = _support_of(r.project, r.selection, names)
+                return support.levels(choice) if support is not None else None
+            table = agreement_by_cell_type(self._runs(), view, n,
+                                           by_method=by_method if choice else None)
             self._table_cache = (key, table)
         return table
 
@@ -579,8 +543,9 @@ class VoteLevelsPage(MetaFigurePage):
             f", {counts_text(counts)})" if counts else ")")
         left_out = table.attrs.get('left_out') if table is not None else None
         if left_out:
-            missing = ("other studies, or no merged pseudobulk run on the meta-analysis genes"
-                       if self._choice() == MERGED else "other studies, tables or methods missing")
+            missing = ("other studies, or no saved Methods Comparison with "
+                       f"{self._choice_label(self._choice())}" if self._choice()
+                       else "other studies, or tables missing")
             title += f"\nNot shown ({missing}): {', '.join(left_out)}"
         return title
 
@@ -594,9 +559,10 @@ class VoteLevelsPage(MetaFigurePage):
         font_sizes = self._font_sizes()
         if self._every_cell_type():
             key, view, choice = self._table_key(), self._view(), self._choice()
-            note = (f"Genes the meta-analysis calls significant: {_methods_label(choice)} "
-                    f"(FDR < {DEFAULT_FDR:g})" if choice else None)
-            if choice == MERGED:
+            note = (f"Genes the meta-analysis calls significant: {self._choice_label(choice)} "
+                    f"(FDR < {DEFAULT_FDR:g}), from the saved Methods Comparison"
+                    if choice else None)
+            if choice == _MERGED_ID:
                 note = (f"Genes merged pseudobulk calls significant (FDR < {DEFAULT_FDR:g})\n"
                         "DESeq2 on every study's nuclei, FDR corrected over the genes "
                         "the meta-analysis tested")
@@ -645,44 +611,19 @@ class VoteLevelsPage(MetaFigurePage):
         return _render
 
     def _export_companions(self, fig_path: Path) -> list[Path]:
-        """The counts behind the bars."""
-        if not self.dependencies_met():
+        """The counts behind the bars. With a method chosen, the figure
+        only: its numbers are in the saved Methods Comparison's tables
+        (``study_support.csv`` and ``comparison.xlsx``)."""
+        if not self.dependencies_met() or self._choice():
             return []
         out = Path(fig_path).with_suffix('.csv')
         if self._every_cell_type():
             from kosmic.meta_analysis.saved import agreement_counts_and_percent
-            choice = self._choice()
-            table = agreement_counts_and_percent(
-                self._by_cell_type(), self._view(),
-                method_label=_methods_label(choice) if choice else 'method')
+            table = agreement_counts_and_percent(self._by_cell_type(), self._view())
         else:
             table = self._levels()[0]
         table.to_csv(out)
-        written = [out]
-        from kosmic.meta_analysis.saved import VOTES
-        if self._every_cell_type() and self._view() == VOTES:
-            written.append(self._write_workbook(Path(fig_path).with_suffix('.xlsx')))
-        return written
-
-    def _write_workbook(self, path: Path) -> Path:
-        """The table for all cell types, a sheet each: 'Vote levels', the
-        genes by level, then each 'Significant by' option of the run (each
-        method and combination, then merged pseudobulk, in the order the
-        list shows them), its percentages formulas over the Vote levels
-        counts (``saved.write_agreement_workbook``)."""
-        from kosmic.meta_analysis.saved import (
-            VOTES, agreement_by_method_choices, agreement_counts_and_percent,
-            read_parameters, runs_by_cell_type, write_agreement_workbook,
-        )
-        run = self._saved_run()
-        n = len(read_parameters(run.gene_path).get('study_names') or [])
-        options = _method_choices(self._methods()) + ([MERGED] if self._has_merged() else [])
-        keys = [()] + [tuple(o.split(_AND)) for o in options]
-        tables = agreement_by_method_choices(runs_by_cell_type(run, same_analysis=False),
-                                             VOTES, n, keys)
-        return write_agreement_workbook(
-            path, agreement_counts_and_percent(tables[()], VOTES),
-            {_methods_label(o): tables[k] for o, k in zip(options, keys[1:])})
+        return [out]
 
     def _default_export_basename(self) -> str:
         from kosmic.meta_analysis.saved import DIRECTION
@@ -699,10 +640,10 @@ class VoteLevelsPage(MetaFigurePage):
 class VoteLevelsByCellTypePage(VoteLevelsPage):
     """Study agreement in every cell type at once: one bar per cell type,
     from a saved run of each cell type on the same counts that pooled the
-    same number of studies, with every method saved for that cell type
-    (``saved.runs_by_cell_type``, ``saved.every_method_results``), ordered by
-    the nuclei each analysed. Exported with its counts and a workbook of
-    every 'Significant by' option, into the counts folder."""
+    same number of studies (``saved.runs_by_cell_type``), ordered by the
+    nuclei each analysed; with a method chosen, its genes by level from each
+    cell type's saved Methods Comparison. Exported with its counts (without
+    a method) into the counts folder."""
 
     TITLE = "Study Agreement by Cell Type"
     PURPOSE = "How far the studies agree in every cell type with a saved run."

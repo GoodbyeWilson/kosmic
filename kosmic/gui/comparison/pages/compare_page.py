@@ -1,60 +1,82 @@
-# The Methods Comparison workspace's one page (ADR-017).
+# The Methods Comparison workspace's one page (ADR-021).
 #
-# Sidebar: the counts source and cell type, the studies, the methods and
-# the call rule, and Run comparison. Content: the merged design and its
-# warnings, where each method's result came from, a summary per method,
-# the pairwise agreement, and the genes each group of methods calls with
-# what the studies and REML say about them.
+# Laid out as the DE and Meta-Analysis pages are: the results in tabs on
+# the left; on the right a settings panel with the counts source (shown
+# when the project has more than one), the cell type shown, the saved
+# run's state and what it left out, and, pinned at its foot, Run
+# Comparison.
 #
-# Choosing a selection checks, in a worker, its merged design (the atlas's
-# obs are read) and which methods have saved results, and shows the saved
-# comparison for it, if there is one. The page reads saved results only
-# (ADR-017 §9): a method without one is named with where to make it, and is
-# left out of the run. Running asks first when the atlas's saved merged run
-# does not match the design: Run anyway (use it and record the differences)
-# or Cancel. Changing the rule after a run re-cuts the comparison from its
-# saved table and saves it.
+# A run reads the saved DE and meta-analysis results of every cell type on
+# the counts, makes every table and saves them in the counts folder
+# (kosmic.comparison.run, kosmic.comparison.saving); nothing is fitted,
+# pooled or corrected. The page shows one cell type at a time: the Cell
+# type list only chooses whose rows of the saved tables are shown. A
+# merged run whose design differs from the studies' is used, and its
+# differences are shown on the Inputs tab (ADR-021 §4).
 
 from __future__ import annotations
 
+from typing import Optional
+
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QHeaderView, QListWidget,
-    QFrame, QListWidgetItem, QScrollArea, QSpinBox, QTableWidgetItem, QVBoxLayout, QWidget,
+    QAbstractItemView, QComboBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QScrollArea,
+    QSizePolicy, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
 
-from kosmic.comparison.agreement import RULE_LABELS, RULES, Rule, summary
-from kosmic.comparison.merged import DEFAULT_FILTERS_NOTE, fdr_scope_note, where_to_fit
-from kosmic.comparison.run import ALL_METHODS
-from kosmic.comparison.standard import METHOD_LABELS
-from kosmic.gui.shared import dialogs, run_worker
+from kosmic.comparison.tables import GENE_SET, RULE_TEXT
+from kosmic.gui.de_analysis.panel import form_rows, group_title, section
+from kosmic.gui.shared import run_worker
+from kosmic.gui.shared import tokens as T
 from kosmic.gui.shared.widgets import (
-    CopyableTableWidget, HintLabel, PrimaryButton, SectionHeader, SettingsGroup,
-    SidebarPage, StatusLabel,
+    CopyableTableWidget, HintLabel, PrimaryButton, SidebarPage, StatusLabel,
+)
+from kosmic.gui.shared.widgets.step_bar import (
+    STAGE_PAGE_MARGINS, settings_panel, stage_screen,
 )
 
-_RULE_NAMES = {'significance': 'Adjusted p-value', 'top_n': 'Top N by rank',
-               'significance_and_direction': 'Adjusted p-value, same direction'}
-
-# 'pooled' and 'fitted' appear only in comparisons saved by an earlier KOSMIC.
-_SOURCE_TEXT = {'saved': 'Saved run', 'pooled': 'Pooled here (earlier KOSMIC)',
-                'fitted': 'Fitted here (earlier KOSMIC)'}
-
-RUN_ANYWAY, CANCEL = 'Run anyway', 'Cancel'
+#: Shown in place of the tables while nothing is saved on the counts.
+NO_RUN_TEXT = ("No comparison is saved on these counts. Run Comparison compares every "
+               "cell type that has a saved meta-analysis run and saves the tables.")
 
 
-def _table(headers) -> CopyableTableWidget:
-    t = CopyableTableWidget(0, len(headers))
-    t.setHorizontalHeaderLabels(headers)
-    t.verticalHeader().setVisible(False)
-    t.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-    t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-    t.setSizeAdjustPolicy(QAbstractItemView.SizeAdjustPolicy.AdjustToContents)
-    return t
+class _FitTable(CopyableTableWidget):
+    """A results table as wide as its tab and as tall as its rows: each
+    column fits its contents, and the width left over is shared among the
+    number columns. Wider contents than the tab scroll sideways."""
+
+    def __init__(self):
+        super().__init__(0, 0)
+        self.first_number = 1
+        self.verticalHeader().setVisible(False)
+        self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        # As tall as its rows (and no taller), so it ends after the last one.
+        self.setSizeAdjustPolicy(QAbstractItemView.SizeAdjustPolicy.AdjustToContents)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+
+    def fit(self) -> None:
+        self.resizeColumnsToContents()
+        n = self.columnCount()
+        numbers = list(range(min(self.first_number, n), n))
+        spare = self.viewport().width() - sum(self.columnWidth(c) for c in range(n))
+        if numbers and spare > 0:
+            for c in numbers:
+                self.setColumnWidth(c, self.columnWidth(c) + spare // len(numbers))
+
+    def resizeEvent(self, event):       # noqa: N802 (Qt's name)
+        super().resizeEvent(event)
+        self.fit()
 
 
-def _fill(table, rows, first_number: int = 1) -> None:
+def _table() -> _FitTable:
+    return _FitTable()
+
+
+def _fill(table, headers, rows, first_number: int = 1) -> None:
     """Fill ``table``; columns from ``first_number`` on are right-aligned numbers."""
+    table.setColumnCount(len(headers))
+    table.setHorizontalHeaderLabels(headers)
     table.setRowCount(len(rows))
     for r, row in enumerate(rows):
         for c, value in enumerate(row):
@@ -62,49 +84,49 @@ def _fill(table, rows, first_number: int = 1) -> None:
             if c >= first_number:
                 item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             table.setItem(r, c, item)
-    table.resizeColumnsToContents()
-    # As tall as its rows, so the two tables sit one under the other.
-    height = table.horizontalHeader().height() + 2 * table.frameWidth()
-    height += sum(table.rowHeight(r) for r in range(table.rowCount()))
-    table.setFixedHeight(height)
+    table.first_number = first_number
+    table.fit()
 
 
 def _num(value, fmt='{:,}') -> str:
     try:
         if value != value:   # NaN
             return '–'
-    except TypeError:
+        return fmt.format(value)
+    except (TypeError, ValueError):
         return '–'
-    return fmt.format(value)
 
 
-def missing_text(missing: dict) -> str:
-    """The methods with no saved result, each with where to make it."""
-    lines = ["These methods have no saved result to read and are left out of the "
-             "comparison:"]
-    lines += [f"- {METHOD_LABELS[m]}: {note}" for m, note in missing.items()]
-    return '\n'.join(lines)
+def _text(value) -> str:
+    """A CSV cell as text: '' for an empty (NaN) cell."""
+    return '' if value is None or value != value else str(value).strip()
 
 
-def mismatch_text(checked) -> str:
-    """The dialog text for a saved merged run whose design differs."""
-    lines = [f"The studies' design: {checked.design.formula}",
-             f"The saved merged run: {(checked.saved.record or {}).get('design') or 'not recorded'}",
-             "", "Differences:"]
-    lines += [f"- {d}" for d in checked.saved.differences]
-    lines += ["", "Run anyway uses the saved run as it is and records the differences "
-                  "with the comparison.",
-              "", "To compare with a matching run, cancel and make it first. "
-              + where_to_fit(checked.design)]
-    if not checked.design.can_fit:
-        lines += ["", "The atlas has no column for "
-                      + ', '.join(checked.design.unresolved)
-                      + ", so a matching merged run cannot be made."]
-    return '\n'.join(lines)
+def _selectable(label: QLabel) -> QLabel:
+    label.setWordWrap(True)
+    label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+    return label
+
+
+def _tab(hint: QLabel, body: QWidget) -> QWidget:
+    """A results tab: a line on what it shows, then its table."""
+    w = QWidget()
+    lay = QVBoxLayout(w)
+    lay.setContentsMargins(T.SPACE_MD, T.SPACE_MD, T.SPACE_MD, T.SPACE_MD)
+    lay.setSpacing(T.SPACE_SM)
+    lay.addWidget(hint)
+    if isinstance(body, _FitTable):
+        # The table ends after its last row; the space below it stays empty.
+        lay.addWidget(body)
+        lay.addStretch(1)
+    else:
+        lay.addWidget(body, 1)
+    return w
 
 
 class ComparePage(SidebarPage):
-    """Merged pseudobulk against the meta-analysis methods."""
+    """Merged pseudobulk and the meta-analysis methods, compared from their
+    saved results; one cell type shown at a time."""
 
     help_id = "comparison/index"
 
@@ -112,146 +134,127 @@ class ComparePage(SidebarPage):
         super().__init__()
         self.workspace = workspace
         self.project = None
-        self.selections: list = []
-        self.checked = None
-        self._check_worker = None
+        self.counts_list: list = []
+        self.cell_types: list = []   # folders a run would compare or list as left out
+        self._every = None           # the saved comparison of every cell type on the counts shown
         self._run_worker = None
         # Every worker started, until it finishes: a QThread destroyed while
-        # running aborts the process, so a check replaced by a newer one is
-        # kept here rather than dropped.
+        # running aborts the process.
         self._workers: list = []
-        self._build_sidebar()
-        self._build_content()
+        self._build()
         self._refresh_enabled()
 
     # -- layout ----------------------------------------------------------------
 
-    def _build_sidebar(self):
-        sel = SettingsGroup("Selection")
-        self.selection_combo = QComboBox()
-        self.selection_combo.currentIndexChanged.connect(self._on_selection_changed)
-        sel.add_widget(self.selection_combo)
-        self.study_list = QListWidget()
-        self.study_list.setMinimumHeight(110)   # about four studies; the sidebar scrolls
-        self.study_list.setMaximumHeight(130)
-        self.study_list.itemChanged.connect(self._on_studies_changed)
-        sel.add_widget(self.study_list)
-        self.sidebar_layout.addWidget(sel)
+    def _build(self):
+        # No side panel of the page's own: the settings go in an outlined
+        # panel to the right of the results, as on the DE and Meta pages.
+        self.splitter.widget(0).hide()
+        self.content_layout.setContentsMargins(*STAGE_PAGE_MARGINS)
 
-        meth = SettingsGroup("Methods")
-        self.method_checks = {}
-        for mid in ALL_METHODS:
-            box = QCheckBox(METHOD_LABELS[mid])
-            box.setChecked(True)
-            box.toggled.connect(self._on_rule_changed)
-            meth.add_widget(box)
-            self.method_checks[mid] = box
-        self.sidebar_layout.addWidget(meth)
-
-        rule = SettingsGroup("Calls")
-        self.rule_combo = QComboBox()
-        for key in RULES:
-            self.rule_combo.addItem(_RULE_NAMES[key], key)
-            self.rule_combo.setItemData(self.rule_combo.count() - 1, RULE_LABELS[key],
-                                        Qt.ItemDataRole.ToolTipRole)
-        self.rule_combo.currentIndexChanged.connect(self._on_rule_changed)
-        rule.add_widget(self.rule_combo)
-        self.alpha_spin = QDoubleSpinBox()
-        self.alpha_spin.setDecimals(3)
-        self.alpha_spin.setRange(0.001, 0.5)
-        self.alpha_spin.setSingleStep(0.01)
-        self.alpha_spin.setValue(0.05)
-        self.alpha_spin.valueChanged.connect(self._on_rule_changed)
-        rule.add_row("Adjusted p below", self.alpha_spin)
-        self.top_spin = QSpinBox()
-        self.top_spin.setRange(1, 100000)
-        self.top_spin.setValue(100)
-        self.top_spin.valueChanged.connect(self._on_rule_changed)
-        rule.add_row("Top N genes", self.top_spin)
-        self.sidebar_layout.addWidget(rule)
-
-        self.run_btn = PrimaryButton("Run comparison")
-        self.run_btn.clicked.connect(self._on_run)
-        self.sidebar_layout.addWidget(self.run_btn)
-        self.status = StatusLabel("")
-        self.status.setWordWrap(True)
-        self.sidebar_layout.addWidget(self.status)
-        self.sidebar_layout.addStretch()
-        self._sync_rule_inputs()
-
-    def _build_content(self):
-        # The tables are as tall as their rows, so the content is taller
-        # than a short window (or one with the output panel raised); it
-        # scrolls rather than being squeezed until its widgets overlap.
+        self.tabs = QTabWidget()
+        self.rule_label = _selectable(HintLabel(""))
+        self.summary_table = _table()
+        self.tabs.addTab(self._genes_called_tab(), "Genes Called")
+        self.pairwise_hint = HintLabel(
+            "A in B: the percentage of the genes method A calls that method B also calls. "
+            "Same direction: the share of the genes both call that they change in the "
+            "same direction. Rank correlation: Spearman's correlation of the two "
+            "methods' ranks over the genes compared.")
+        self.pairwise_hint.setWordWrap(True)
+        self.pairwise_table = _table()
+        self.tabs.addTab(_tab(self.pairwise_hint, self.pairwise_table), "Agreement")
+        self.groups_hint = HintLabel(
+            "Each row counts the genes called by these methods and by no other method.")
+        self.groups_hint.setWordWrap(True)
+        self.groups_table = _table()
+        self.tabs.addTab(_tab(self.groups_hint, self.groups_table), "Method Groups")
+        inputs = QWidget()
+        in_lay = QVBoxLayout(inputs)
+        in_lay.setContentsMargins(0, 0, 0, 0)
+        in_lay.setSpacing(T.SPACE_MD)
+        self.sources_label = _selectable(QLabel(""))
+        in_lay.addWidget(self.sources_label)
+        self.missing_label = _selectable(StatusLabel("", state='warning'))
+        in_lay.addWidget(self.missing_label)
+        in_lay.addStretch()
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setProperty("role", "thin_scroll")
-        inner = QWidget()
-        lay = QVBoxLayout(inner)
-        lay.setContentsMargins(0, 0, 8, 0)
-        lay.setAlignment(Qt.AlignmentFlag.AlignTop)
-        scroll.setWidget(inner)
-        self.content_layout.addWidget(scroll)
-        self.intro = HintLabel("")
-        lay.addWidget(self.intro)
-        lay.addWidget(SectionHeader("Merged pseudobulk design"))
-        self.design_label = HintLabel("")
-        self.design_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        lay.addWidget(self.design_label)
-        self.warnings_label = StatusLabel("", state='warning')
-        self.warnings_label.setWordWrap(True)
-        lay.addWidget(self.warnings_label)
-        lay.addWidget(SectionHeader("Saved results"))
-        self.missing_label = StatusLabel("", state='warning')
-        self.missing_label.setWordWrap(True)
-        self.missing_label.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse)
-        lay.addWidget(self.missing_label)
-        lay.addWidget(SectionHeader("Genes called"))
-        self.rule_label = HintLabel("")
+        scroll.setWidget(inputs)
+        inputs_hint = HintLabel("The saved results each method was read from, and anything "
+                                "left out of this cell type's comparison.")
+        inputs_hint.setWordWrap(True)
+        self.tabs.addTab(_tab(inputs_hint, scroll), "Inputs")
+
+        self._panel = QWidget()
+        panel_lay = QVBoxLayout(self._panel)
+        panel_lay.setContentsMargins(T.SPACE_SM, 0, T.SPACE_SM, 0)
+        panel_lay.setSpacing(0)
+        self.counts_combo = QComboBox()
+        self.counts_combo.setToolTip("The counts the DE and meta-analysis results were made on.")
+        self.counts_combo.currentIndexChanged.connect(self._on_counts_changed)
+        self._counts_row = QWidget()
+        self._counts_row.setLayout(form_rows([("Counts", self.counts_combo)], label_width=64))
+        self.cell_type_combo = QComboBox()
+        self.cell_type_combo.setToolTip(
+            "The cell type whose saved comparison is shown.\n"
+            "Run Comparison compares every cell type at once.")
+        self.cell_type_combo.currentIndexChanged.connect(self._on_cell_type_changed)
+        cell_row = QWidget()
+        cell_row.setLayout(form_rows([("Cell type", self.cell_type_combo)], label_width=64))
+        panel_lay.addWidget(section("Show", None, [self._counts_row, cell_row]))
+        self.intro = _selectable(HintLabel(""))
+        self.run_state = _selectable(QLabel(""))
+        self.left_out_label = _selectable(HintLabel(""))
+        panel_lay.addWidget(section("Comparison", None,
+                                    [self.intro, self.run_state, self.left_out_label]))
+        panel_lay.addStretch()
+        self.status = _selectable(StatusLabel(""))
+        self.run_btn = PrimaryButton("Run Comparison")
+        self.run_btn.setToolTip("Compares every cell type on these counts and saves the "
+                                "tables.")
+        self.run_btn.clicked.connect(self._on_run)
+        panel = settings_panel(self._panel, width=340)
+        panel.actions.add(self.status, primary=True)
+        panel.actions.add(self.run_btn, primary=True)
+        self.content_layout.addWidget(stage_screen(self.tabs, panel), 1)
+        self._show(None)
+
+    def _genes_called_tab(self) -> QWidget:
+        """The genes each method calls; under it, two methods chosen,
+        compared: the genes both call and the genes only one calls."""
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(T.SPACE_MD, T.SPACE_MD, T.SPACE_MD, T.SPACE_MD)
+        lay.setSpacing(T.SPACE_SM)
         lay.addWidget(self.rule_label)
-        self.summary_table = _table(["Method", "Result from", "Genes compared", "Called",
-                                     "Up", "Down"])
         lay.addWidget(self.summary_table)
-        lay.addWidget(SectionHeader("Agreement between methods"))
-        self.pairwise_table = _table(["Methods", "Both call", "Jaccard",
-                                      "Same direction", "Rank correlation"])
-        lay.addWidget(self.pairwise_table)
-        lay.addWidget(SectionHeader("Genes by the methods that call them"))
-        self.groups_hint = HintLabel(
-            "Each row is the genes called by exactly those methods. Same direction: "
-            "every study's log2 fold change has the same sign. Prediction interval: "
-            "REML's 95% interval for the effect in a new study, pooled ± "
-            "t(k−2)·√(SE² + τ²), lies wholly above or below 0. No single "
-            "study: no study's own FDR is below the threshold.")
-        lay.addWidget(self.groups_hint)
-        self.groups_table = _table(["Methods calling", "Genes", "Same direction",
-                                    "Median |log2FC| (REML)", "Median I\u00b2",
-                                    "Prediction interval excludes 0",
-                                    "No single study"])
-        lay.addWidget(self.groups_table)
-        self.notes_label = HintLabel("")
-        lay.addWidget(self.notes_label)
-        self._show_bundle(None)
+        lay.addSpacing(T.SPACE_LG)
+        lay.addWidget(group_title("Compare two methods"))
+        row = QHBoxLayout()
+        row.setSpacing(T.SPACE_SM)
+        self.method_a_combo, self.method_b_combo = QComboBox(), QComboBox()
+        for text, combo in (("Method A", self.method_a_combo), ("Method B", self.method_b_combo)):
+            combo.currentIndexChanged.connect(self._show_two_methods)
+            row.addWidget(QLabel(text))
+            row.addWidget(combo)
+            row.addSpacing(T.SPACE_MD)
+        row.addStretch()
+        lay.addLayout(row)
+        self.two_methods_table = _table()
+        lay.addWidget(self.two_methods_table)
+        lay.addStretch(1)
+        return w
 
     # -- state -----------------------------------------------------------------
 
-    def selection(self):
-        i = self.selection_combo.currentIndex()
-        if i < 0 or i >= len(self.selections):
-            return None
-        chosen = [self.study_list.item(r).data(Qt.ItemDataRole.UserRole)
-                  for r in range(self.study_list.count())
-                  if self.study_list.item(r).checkState() == Qt.CheckState.Checked]
-        return self.selections[i].restricted(chosen)
+    def counts(self) -> Optional[str]:
+        return self.counts_combo.currentData()
 
-    def methods(self) -> list:
-        return [m for m, box in self.method_checks.items() if box.isChecked()]
-
-    def rule(self) -> Rule:
-        return Rule(self.rule_combo.currentData(), alpha=float(self.alpha_spin.value()),
-                    top_n=int(self.top_spin.value()))
+    def cell_type_folder(self) -> Optional[str]:
+        """The cell type shown (its folder name), or None."""
+        return self.cell_type_combo.currentData()
 
     def _busy(self) -> bool:
         return self._run_worker is not None and self._run_worker.isRunning()
@@ -263,136 +266,128 @@ class ComparePage(SidebarPage):
         return run_worker(worker, **callbacks)
 
     def _refresh_enabled(self):
-        sel = self.selection()
-        ok = (sel is not None and len(sel.runs) >= 2 and len(self.methods()) >= 2
-              and self.checked is not None and not self._busy())
-        self.run_btn.setEnabled(ok)
+        self.run_btn.setEnabled(self.project is not None and self.counts() is not None
+                                and bool(self.cell_types) and not self._busy())
 
-    def _sync_rule_inputs(self):
-        top = self.rule_combo.currentData() == 'top_n'
-        self.alpha_spin.setEnabled(not top)
-        self.top_spin.setEnabled(top)
+    def _counts_path(self):
+        from kosmic.comparison.saving import counts_folder
+        if self.project is None or self.counts() is None:
+            return None
+        return counts_folder(self.project, self.counts())
 
-    # -- project and selection ---------------------------------------------------
+    def _folder_path(self, folder: Optional[str]):
+        from kosmic.comparison.saving import cell_type_folder
+        if self.project is None or self.counts() is None or not folder:
+            return None
+        return cell_type_folder(self.project, self.counts(), folder)
+
+    def _header_status(self, status: Optional[str], text: Optional[str] = None):
+        if self.page_header is not None:
+            self.page_header.set_status(status, text)
+
+    # -- project and choices -----------------------------------------------------
 
     def set_project(self, project):
-        """Show ``project``'s selections, keeping the one chosen when the
-        project and its selections are unchanged."""
-        from kosmic.comparison.run import available_selections
-
-        selections = available_selections(project) if project is not None else []
-        if project == self.project and selections == self.selections:
-            return
-        current = self.selection()
+        """Show ``project``'s counts sources and saved cell types, keeping
+        the choice when it is still offered."""
+        from kosmic.comparison.run import counts_sources
         self.project = project
-        self.selections = selections
-        self.selection_combo.blockSignals(True)
-        self.selection_combo.clear()
-        for s in self.selections:
-            self.selection_combo.addItem(s.label)
-            self.selection_combo.setItemData(self.selection_combo.count() - 1, s.label,
-                                             Qt.ItemDataRole.ToolTipRole)
-        paths = [s.path for s in self.selections]
-        if current is not None and current.path in paths:
-            self.selection_combo.setCurrentIndex(paths.index(current.path))
-        self.selection_combo.blockSignals(False)
+        sources = counts_sources(project) if project is not None else []
+        current = self.counts()
+        self.counts_list = sources
+        self.counts_combo.blockSignals(True)
+        self.counts_combo.clear()
+        for c in sources:
+            self.counts_combo.addItem(c.replace('_', ' '), c)
+        if current in sources:
+            self.counts_combo.setCurrentIndex(sources.index(current))
+        self.counts_combo.blockSignals(False)
+        # A choice that changes nothing is hidden, not greyed out.
+        self._counts_row.setVisible(len(sources) > 1)
         if project is None:
-            self.intro.setText("Open a project to compare merged pseudobulk with "
-                               "meta-analysis.")
-        elif not self.selections:
-            self.intro.setText("No cell type has a saved DESeq2 run in two or more studies. "
-                               "Run DE per cell type in each study first.")
+            self.intro.setText("Open a project to compare merged pseudobulk with the "
+                               "meta-analysis methods.")
+        elif not sources:
+            self.intro.setText("No cell type has a saved meta-analysis run. Run Gene "
+                               "Meta-Analysis per cell type first.")
         else:
-            self.intro.setText("Compare the genes merged pseudobulk on the shared atlas "
-                               "calls with those the meta-analysis methods call, for one "
-                               "counts source and cell type.")
-        self._on_selection_changed()
+            self.intro.setText("Run Comparison reads the saved merged pseudobulk and "
+                               "meta-analysis results of every cell type and saves the "
+                               "tables in the project's methods_comparison folder.")
+        self._on_counts_changed()
 
-    def _on_selection_changed(self, *_):
-        i = self.selection_combo.currentIndex()
-        self.study_list.blockSignals(True)
-        self.study_list.clear()
-        if 0 <= i < len(self.selections):
-            for study in self.selections[i].studies:
-                item = QListWidgetItem(study)
-                item.setData(Qt.ItemDataRole.UserRole, study)
-                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                item.setCheckState(Qt.CheckState.Checked)
-                self.study_list.addItem(item)
-        self.study_list.blockSignals(False)
-        self.checked = None
-        self._show_design(None)
-        saved = self._saved_bundle()
-        self.workspace.set_bundle(saved)
-        self._show_bundle(saved)
-        self._start_check()
+    def _on_counts_changed(self, *_):
+        from kosmic.comparison.saving import load_tables, saved_tables
+        from kosmic.comparison.tables import cell_type_folders
+        current = self.cell_type_folder()
+        has_counts = self.project is not None and self.counts() is not None
+        self.cell_types = cell_type_folders(self.project, self.counts()) if has_counts else []
+        every = self._counts_path()
+        self._every = load_tables(every) if every is not None else None
+        # Only cell types with tables of this version are offered; the ones
+        # a run left out are named under the run's state.
+        saved = ([name for _c, name in saved_tables(self.project, self.counts())]
+                 if has_counts else [])
+        self.cell_type_combo.blockSignals(True)
+        self.cell_type_combo.clear()
+        for f in saved:
+            self.cell_type_combo.addItem(f.replace('_', ' '), f)
+        self.cell_type_combo.setCurrentIndex(max(self.cell_type_combo.findData(current), 0))
+        self.cell_type_combo.blockSignals(False)
+        self.cell_type_combo.setEnabled(bool(saved))
+        self._show_run_state()
+        self._on_cell_type_changed()
 
-    def _on_studies_changed(self, *_):
-        """Another set of studies has its own design check."""
-        self.checked = None
-        self._show_design(None)
-        self._start_check()
-
-    def _saved_bundle(self):
-        from kosmic.comparison.bundle import load
-        from kosmic.paths import comparison_output_dir
-        sel = self.selection()
-        if self.project is None or sel is None:
-            return None
-        return load(comparison_output_dir(self.project, sel.path))
-
-    def _start_check(self):
-        sel = self.selection()
-        if self.project is None or sel is None:
-            self._refresh_enabled()
+    def _show_run_state(self):
+        """When the comparison on these counts was saved, and what it left out."""
+        every = self._every
+        if every is None:
+            self.run_state.setText("Not run on these counts." if self.cell_types else "")
+            self.left_out_label.setText("")
+            self._header_status('not_run' if self.cell_types else None)
             return
-        self.design_label.setText("Checking the merged design...")
-        key = (sel.path, sel.studies)
-        self._check_worker = self._start(
-            _check_worker(self.project, sel),
-            on_finished=lambda checked, key=key: self._on_checked(checked, key),
-            on_failed=self._on_failed)
+        n = len(every.params.get('cell_types') or [])
+        saved = str(every.params.get('saved', '')).replace('T', ' ')[:16]
+        self.run_state.setText(f"{n} cell types compared. Saved {saved}.")
+        lines = []
+        for r in (every.skipped.itertuples() if every.skipped is not None else []):
+            method = _text(r.method)
+            what = f"{r.cell_type}, {method}" if method else r.cell_type
+            lines.append(f"{what}: {_text(r.reason).split('. ')[0].rstrip('.')}.")
+        self.left_out_label.setText(("Left out:\n" + '\n'.join(lines)) if lines else "")
+        self._header_status('completed', f"{n} cell types")
+
+    def _on_cell_type_changed(self, *_):
+        self.status.setText("")
+        self._load_saved()
         self._refresh_enabled()
 
-    def _on_checked(self, checked, key=None):
-        sel = self.selection()
-        if key is not None and (sel is None or key != (sel.path, sel.studies)):
-            return      # a check of a selection no longer shown
-        self.checked = checked
-        self._show_design(checked)
-        self._refresh_enabled()
+    def _load_saved(self):
+        from kosmic.comparison.saving import earlier_comparison, load_tables
+        folder = self._folder_path(self.cell_type_folder())
+        tables = load_tables(folder) if folder is not None else None
+        self.workspace.set_tables(tables)
+        root = self._counts_path()
+        earlier = tables is None and root is not None and earlier_comparison(root)
+        self._show(tables, earlier=earlier)
 
     # -- running ---------------------------------------------------------------
 
     def _on_run(self):
-        sel, checked = self.selection(), self.checked
-        if sel is None or checked is None:
+        if self.project is None or self.counts() is None:
             return
-        missing = checked.missing(self.methods())
-        if len(self.methods()) - len(missing) < 2:
-            dialogs.warning(self, "Saved results missing", missing_text(missing))
-            return
-        action = 'auto'
-        if 'pb_merged' in self.methods() and 'pb_merged' not in missing \
-                and checked.needs_choice:
-            answer = dialogs.choose(self, "Merged design differs", mismatch_text(checked),
-                                    [RUN_ANYWAY, CANCEL], escape=CANCEL)
-            if answer in (None, CANCEL):
-                return
-            action = 'saved'
         self.status.set_state('info')
         self.status.setText("Running...")
+        self._header_status('running')
         self.workspace.status_message.emit("Running the methods comparison...")
         self._run_worker = self._start(
-            _comparison_worker(self.project, sel, self.methods(), self.rule(), action,
-                               checked),
+            _comparison_worker(self.project, self.counts()),
             on_finished=self._on_run_finished, on_failed=self._on_failed,
             on_progress=self.workspace.log_message.emit)
         self._refresh_enabled()
 
-    def _on_run_finished(self, bundle):
-        self.workspace.set_bundle(bundle)
-        self._show_bundle(bundle)
+    def _on_run_finished(self, _folder):
+        self._on_counts_changed()
         self.status.set_state('success')
         self.status.setText("Comparison saved.")
         self.workspace.status_message.emit("Methods comparison saved.")
@@ -403,104 +398,117 @@ class ComparePage(SidebarPage):
         self.status.set_state('error')
         self.status.setText(first)
         self.workspace.log_message.emit(message)
+        self._show_run_state()
         self._refresh_enabled()
-
-    def _on_rule_changed(self, *_):
-        self._sync_rule_inputs()
-        self._refresh_enabled()
-        self._show_missing()
-        bundle = self.workspace.bundle
-        methods = [m for m in self.methods() if bundle is not None and m in bundle.methods]
-        if bundle is None or len(methods) < 2 or self.project is None:
-            return
-        recut = bundle.recut(self.rule(), methods)
-        recut.save(self.project, bundle.params.get('selection'))
-        self.workspace.set_bundle(recut)
-        self._show_bundle(recut)
 
     # -- display -----------------------------------------------------------------
 
-    def _show_design(self, checked):
-        if checked is None:
-            self.design_label.setText("")
-            self.warnings_label.setText("")
-            self.warnings_label.setVisible(False)
-            self.missing_label.setText("")
+    def _show(self, tables, earlier: bool = False):
+        if tables is None:
+            text = NO_RUN_TEXT if self.cell_types else ""
+            if earlier:
+                text = ("The comparisons saved here were made by an earlier KOSMIC and have "
+                        "no tables of this version. Run the comparison again.")
+            self.rule_label.setText(text)
+            self.sources_label.setText("")
             self.missing_label.setVisible(False)
+            self._fill_method_choices(None)
+            for t in (self.summary_table, self.pairwise_table, self.groups_table,
+                      self.two_methods_table):
+                _fill(t, [], [])
             return
-        d, saved = checked.design, checked.saved
-        lines = [f"Design: {d.formula}"]
-        mapped = [f"{k} → {v}" for k, v in d.mapping.items() if v and v != k]
-        if mapped:
-            lines.append("Per-study covariates on the atlas: " + ', '.join(mapped))
-        if saved is None:
-            lines.append("No saved merged run for this selection (see below).")
-        elif saved.matches:
-            lines.append(f"Saved merged run: {saved.path.name} (design matches).")
+        self.rule_label.setText(
+            f"{tables.params.get('n_genes_compared', 0):,} genes compared: {GENE_SET}. "
+            f"A call: {RULE_TEXT}.")
+        _fill(self.summary_table,
+              ['Method', 'Genes compared', 'Tested', 'Called', 'Called (%)',
+               'Up', 'Down', 'Same direction in\nall studies (%)', 'Median |log2FC|\n(REML)'],
+              [[r['label'], _num(r['genes compared']), _num(r['n tested']),
+                _num(r['n called']), _num(r['% of genes compared'], '{:.1f}'),
+                _num(r['n up']), _num(r['n down']),
+                _num(r.get('% same direction'), '{:.1f}'),
+                _num(r.get('median abs reml log2fc'), '{:.2f}')]
+               for _i, r in tables.summary.iterrows()])
+        self._fill_method_choices(tables)
+        _fill(self.pairwise_table,
+              ['Method A', 'Method B', 'A calls', 'B calls', 'Both call',
+               'A in B (%)', 'B in A (%)', 'Jaccard', 'Same\ndirection', 'Rank\ncorrelation'],
+              [[r['label_a'], r['label_b'], _num(r['n_a']), _num(r['n_b']),
+                _num(r['n_both']), _num(r['pct_a_in_b'], '{:.1f}'),
+                _num(r['pct_b_in_a'], '{:.1f}'), _num(r['jaccard'], '{:.2f}'),
+                _num(r['direction_concordance'], '{:.0%}'), _num(r['spearman'], '{:.2f}')]
+               for _i, r in tables.pairwise.iterrows()], first_number=2)
+        groups = tables.method_groups
+        if groups is not None:
+            labels = tables.labels
+            _fill(self.groups_table,
+                  ['Called by exactly these methods', 'Genes', 'Same\ndirection',
+                   'Median |log2FC|\n(REML)', 'Median I²', 'No single\nstudy'],
+                  [[' + '.join(labels.get(m, m) for m in str(r.methods).split(' + ')),
+                    _num(r.genes), _num(r.same_direction, '{:.0%}'),
+                    _num(r.median_abs_reml_effect, '{:.2f}'), _num(r.median_i2, '{:.2f}'),
+                    _num(r.no_single_study, '{:.0%}')]
+                   for r in groups.itertuples()])
         else:
-            lines.append(f"Saved merged run: {saved.path.name} (design differs; you will be "
-                         "asked whether to use it anyway).")
-        if d.filters is None:
-            lines.append(DEFAULT_FILTERS_NOTE)
-        self.design_label.setText('\n'.join(lines))
-        scope = fdr_scope_note(saved.record) if saved is not None else ''
-        warnings = list(d.warnings) + ([scope] if scope else [])
-        self.warnings_label.setText('\n'.join(warnings))
-        self.warnings_label.setVisible(bool(warnings))
-        self._show_missing()
+            _fill(self.groups_table, [], [])
+        self._show_sources(tables)
 
-    def _show_missing(self):
-        """Which chosen methods have no saved result, and where to make it."""
-        if self.checked is None:
+    def _fill_method_choices(self, tables):
+        """The two method lists: every method of the cell type, keeping the
+        methods chosen when they are still offered; REML and SumRank, else
+        the first two, otherwise."""
+        methods = list(tables.methods) if tables is not None else []
+        labels = tables.labels if tables is not None else {}
+        defaults = ['ma_reml', 'ma_sumrank'] if {'ma_reml', 'ma_sumrank'} <= set(methods) \
+            else methods[:2]
+        for i, combo in enumerate((self.method_a_combo, self.method_b_combo)):
+            current = combo.currentData()
+            combo.blockSignals(True)
+            combo.clear()
+            for m in methods:
+                combo.addItem(labels.get(m, m), m)
+            pick = current if current in methods else (defaults[i] if i < len(defaults)
+                                                       else None)
+            combo.setCurrentIndex(max(combo.findData(pick), 0))
+            combo.blockSignals(False)
+        self._show_two_methods()
+
+    def _show_two_methods(self, *_):
+        from kosmic.comparison.saving import two_method_rows
+        tables = self.workspace.tables
+        a, b = self.method_a_combo.currentData(), self.method_b_combo.currentData()
+        rows = (two_method_rows(tables, a, b)
+                if tables is not None and a is not None and b is not None and a != b
+                else None)
+        if rows is None:
+            _fill(self.two_methods_table, [], [])
             return
-        missing = self.checked.missing(self.methods())
-        self.missing_label.setText(missing_text(missing) if missing else
-                                   "Every method chosen has a saved result to read.")
-        self.missing_label.set_state('warning' if missing else 'success')
-        self.missing_label.setVisible(True)
+        _fill(self.two_methods_table,
+              ['Genes called by', 'Called', 'Called (%)', 'Up', 'Down',
+               'Same direction in\nall studies (%)', 'Median |log2FC|\n(REML)'],
+              [[r['label'], _num(r['n called']), _num(r['% of genes compared'], '{:.1f}'),
+                _num(r['n up']), _num(r['n down']), _num(r['% same direction'], '{:.1f}'),
+                _num(r['median abs reml log2fc'], '{:.2f}')]
+               for _i, r in rows.iterrows()])
 
-    def _show_bundle(self, bundle):
-        if bundle is None:
-            self.rule_label.setText("No comparison has been run for this selection.")
-            _fill(self.summary_table, [])
-            _fill(self.pairwise_table, [])
-            _fill(self.groups_table, [])
-            self.notes_label.setText("")
-            return
-        sources = bundle.params.get('sources') or {}
-        self.rule_label.setText(f"{bundle.n_universe:,} genes tested by every method; "
-                                f"called: {bundle.rule.text}.")
-        _fill(self.summary_table, [
-            [METHOD_LABELS[r.method], _SOURCE_TEXT.get(
-                (sources.get(r.method) or {}).get('source'), '–'),
-             _num(r.n_tested), _num(r.n_called), _num(r.n_up), _num(r.n_down)]
-            for r in summary(bundle.results).itertuples()], first_number=2)
-        _fill(self.pairwise_table, [
-            [f"{METHOD_LABELS[r.method_a]} – {METHOD_LABELS[r.method_b]}", _num(r.n_both),
-             _num(r.jaccard, '{:.2f}'), _num(r.direction_concordance, '{:.0%}'),
-             _num(r.spearman, '{:.2f}')]
-            for r in bundle.pairwise.itertuples()])
-        _fill(self.groups_table, [
-            [' + '.join(METHOD_LABELS.get(m, m) for m in r.methods.split(' + ')),
-             _num(r.genes), _num(r.same_direction, '{:.0%}'),
-             _num(r.median_abs_reml_effect, '{:.2f}'), _num(r.median_i2, '{:.2f}'),
-             _num(r.pi_excludes_0, '{:.0%}'), _num(r.no_single_study, '{:.0%}')]
-            for r in bundle.method_groups.itertuples()])
-        notes = ([bundle.params['earlier_note']] if bundle.params.get('earlier_note') else [])
-        notes += [f"{METHOD_LABELS.get(m, m)}: {s.get('note', '')}" for m, s in sources.items()]
-        notes += [f"{METHOD_LABELS.get(m, m)} was left out: {n}"
-                  for m, n in (bundle.params.get('missing') or {}).items()]
-        if bundle.params.get('fdr_scope_note'):
-            notes.append(bundle.params['fdr_scope_note'])
-        if bundle.params.get('design_differences'):
-            notes.append("Merged pseudobulk was used although its design differs: "
-                         + ' '.join(bundle.params['design_differences']))
-        self.notes_label.setText('\n'.join(notes))
-
-
-def _check_worker(project, selection):
-    from kosmic.gui.comparison.workers import CheckWorker
-    return CheckWorker(project, selection)
+    def _show_sources(self, tables):
+        """Where each result was read from, and what was left out and why."""
+        params = tables.params
+        lines = [f"{m['label']}: {m['note']}" for m in params.get('methods') or []]
+        merged = params.get('merged') or {}
+        lines.append(f"Merged pseudobulk design: {merged.get('design_formula', '–')}")
+        if params.get('studies'):
+            lines.append(f"Studies: {', '.join(params['studies'])}")
+        problems = [f"- {m['method']} left out: {m['reason']}"
+                    for m in params.get('missing') or []]
+        diffs = merged.get('design_differences') or []
+        if diffs:
+            problems.append("- Merged pseudobulk was read although its design differs "
+                            "from the studies': " + ' '.join(diffs))
+        problems += [f"- {w}" for w in merged.get('design_warnings') or []]
+        self.sources_label.setText('\n\n'.join(lines))
+        self.missing_label.setText('\n'.join(problems))
+        self.missing_label.setVisible(bool(problems))
 
 
 def _comparison_worker(*args):

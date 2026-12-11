@@ -142,5 +142,6 @@ nav:
       - Replicated genes: figures/meta_replicated_genes.md
       - Genes called (Venn): figures/methods_venn.md
       - Genes called (UpSet): figures/methods_upset.md
+      - Genes called by cell type: figures/methods_genes_called.md
   - Glossary: glossary.md
   - Developer reference: reference/
