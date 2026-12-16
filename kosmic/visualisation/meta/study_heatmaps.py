@@ -15,26 +15,26 @@ Two heatmaps of the studies' own DE results, with one column per study:
 
 A cell with no value (a study without a table for that cell type, or
 without a fold change for that gene) is drawn in ``MISSING_COLOR`` and
-marked with a dash.
+marked with a dash. Each cell is its own rectangle
+(:func:`kosmic.visualisation.shared.cells.draw_cells`), so an exported PDF
+or SVG can be edited cell by cell.
 """
 
 import textwrap
 
 import numpy as np
 
-from kosmic.visualisation.style import (
-    FG, FG_SECONDARY, MISSING_COLOR, diverging_cmap, sequential_cmap,
-)
+from kosmic.visualisation.shared.cells import draw_cells, set_cell_limits
+from kosmic.visualisation.style import FG, FG_SECONDARY, diverging_cmap, sequential_cmap
 
 _DASH = '–'
 _MINUS = '−'
 
 
 def _grid(ax, n_rows, n_cols):
-    """White lines between cells, studies along the top, no spines."""
-    ax.set_xticks(np.arange(-0.5, n_cols, 1), minor=True)
-    ax.set_yticks(np.arange(-0.5, n_rows, 1), minor=True)
-    ax.grid(which='minor', color='white', linewidth=1.5)
+    """Unit cells with the first row at the top, studies along the top, no
+    tick marks or spines."""
+    set_cell_limits(ax, n_rows, n_cols)
     ax.tick_params(which='both', length=0)
     ax.xaxis.tick_top()
     for side in ax.spines.values():
@@ -86,14 +86,14 @@ def create_de_counts_heatmap(matrix, value_label='DE genes (FDR < 0.05)', title=
 
     values = matrix.to_numpy(float)
     n_rows, n_cols = values.shape
-    cmap = sequential_cmap().with_extremes(bad=MISSING_COLOR)
+    cmap = sequential_cmap()
     vmax = np.nanmax(values) if np.isfinite(values).any() else 1.0
     vmax = vmax if vmax > 0 else 1.0
+    norm = matplotlib.colors.Normalize(0, vmax)
 
     fig, ax = plt.subplots(figsize=figsize or (1.6 + 0.75 * n_cols, 1.4 + 0.3 * n_rows),
                            layout='constrained')
-    image = ax.imshow(np.ma.masked_invalid(values), cmap=cmap, vmin=0, vmax=vmax,
-                      aspect='auto')
+    image = matplotlib.cm.ScalarMappable(norm=norm, cmap=cmap)
     ax.set_xticks(range(n_cols))
     # A long column name ("Merged pseudobulk") on two lines, so neighbours
     # do not run into each other; a name without spaces is kept whole.
@@ -134,6 +134,7 @@ def create_de_counts_heatmap(matrix, value_label='DE genes (FDR < 0.05)', title=
     if note:
         fig.supxlabel(note, x=0.02, ha='left', fontsize=font_sizes['annotation'],
                       color=FG_SECONDARY)
+    draw_cells(fig, ax, values, cmap, norm)
     return fig
 
 
@@ -172,12 +173,12 @@ def create_replicated_genes_heatmap(lfc, title=None, subtitle=None, vmax=None,
     if not vmax:
         top = np.nanmax(np.abs(values)) if np.isfinite(values).any() else 1.0
         vmax = float(max(np.ceil(top), 1.0))
-    cmap = diverging_cmap().with_extremes(bad=MISSING_COLOR)
+    cmap = diverging_cmap()
+    norm = matplotlib.colors.Normalize(-vmax, vmax)
 
     fig, ax = plt.subplots(figsize=figsize or (1.8 + 0.55 * n_cols, 1.4 + 0.25 * n_rows),
                            layout='constrained')
-    image = ax.imshow(np.ma.masked_invalid(values), cmap=cmap, vmin=-vmax, vmax=vmax,
-                      aspect='auto')
+    image = matplotlib.cm.ScalarMappable(norm=norm, cmap=cmap)
     ax.set_xticks(range(n_cols))
     ax.set_xticklabels([str(c) for c in lfc.columns], fontsize=font_sizes['tick'])
     ax.set_yticks(range(n_rows))
@@ -199,4 +200,5 @@ def create_replicated_genes_heatmap(lfc, title=None, subtitle=None, vmax=None,
                      ha='left')
     if subtitle:
         ax.set_xlabel(subtitle, fontsize=font_sizes['tick'], color=FG, labelpad=6)
+    draw_cells(fig, ax, values, cmap, norm)
     return fig

@@ -5,11 +5,13 @@ How the nuclei of each label in one column are labelled in another
 (:func:`kosmic.scrna.annotate.label_agreement.agreement_table`): one row
 per label, each cell the percentage of the row's nuclei given the column's
 label, so each row sums to 100. Labels found in both columns are placed on
-the diagonal.
+the diagonal. Each cell is its own rectangle
+(:func:`kosmic.visualisation.shared.cells.draw_cells`).
 """
 
 import numpy as np
 
+from kosmic.visualisation.shared.cells import draw_cells, set_cell_limits
 from kosmic.visualisation.style import FG, sequential_cmap
 
 
@@ -51,15 +53,14 @@ def create_label_agreement_heatmap(counts, row_label='Labels', col_label='Compar
 
     fig, ax = plt.subplots(figsize=figsize or (2.5 + 0.45 * n_cols, 2.0 + 0.32 * n_rows),
                            layout='constrained')
-    image = ax.imshow(pct, cmap=sequential_cmap(), vmin=0, vmax=100, aspect='auto')
+    cmap, norm = sequential_cmap(), matplotlib.colors.Normalize(0, 100)
+    image = matplotlib.cm.ScalarMappable(norm=norm, cmap=cmap)
+    set_cell_limits(ax, n_rows, n_cols)
     ax.set_xticks(range(n_cols))
     ax.set_xticklabels([str(c) for c in counts.columns], rotation=45, ha='left',
                        rotation_mode='anchor', fontsize=font_sizes['tick'])
     ax.set_yticks(range(n_rows))
     ax.set_yticklabels([str(r) for r in counts.index], fontsize=font_sizes['tick'])
-    ax.set_xticks(np.arange(-0.5, n_cols, 1), minor=True)
-    ax.set_yticks(np.arange(-0.5, n_rows, 1), minor=True)
-    ax.grid(which='minor', color='white', linewidth=1.0)
     ax.tick_params(which='both', length=0)
     ax.xaxis.tick_top()
     ax.xaxis.set_label_position('top')
@@ -84,4 +85,5 @@ def create_label_agreement_heatmap(counts, row_label='Labels', col_label='Compar
     bar.outline.set_visible(False)
     if title:
         fig.suptitle(title, fontsize=font_sizes['title'], fontweight='bold', x=0.02, ha='left')
+    draw_cells(fig, ax, pct, cmap, norm, gap_pt=1.0)
     return fig
