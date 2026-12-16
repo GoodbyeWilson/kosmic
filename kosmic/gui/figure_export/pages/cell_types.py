@@ -1,6 +1,6 @@
 # Cell-type figure pages: a marker dot plot, one embedding per marker panel
-# coloured by its module score, and cell-type composition by condition or
-# sample.
+# coloured by its module score, and cell-type composition by condition,
+# sample or (in the atlas) study.
 #
 # Read the study's scRNA dataset (FigurePage._adata). The marker figures
 # take expression from the study source: the scRNA workspace's dataset when
@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Optional
 
 import numpy as np
-from PyQt6.QtWidgets import QComboBox, QDoubleSpinBox, QFileDialog, QSpinBox
+from PyQt6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QSpinBox
 
 from kosmic.gui.figure_export.pages._base import FigurePage
 from kosmic.gui.figure_export.pages.umap import (add_same_colours, category_colours_for,
@@ -29,6 +29,9 @@ UNLABELLED = {'', 'nan', 'none', 'unknown', 'unassigned'}
 SOURCE_GENERAL = "General (built-in)"
 SOURCE_FILE = "From file..."
 BARS_CONDITION, BARS_SAMPLE = "By condition", "By sample"
+#: Bars offered when the dataset has a 'study' column (the atlas).
+BARS_STUDY_CONDITION, BARS_STUDY = "By study and condition", "By study"
+UNITS = ("Cells", "Nuclei")
 ROLES = (('control', 'Control'), ('disease', 'Disease'))
 
 
@@ -336,6 +339,17 @@ class _CompositionControls(_ColumnControls):
         self.bars.currentIndexChanged.connect(self.changed)
         self.add_row("Bars:", self.bars)
 
+        self.counts = QCheckBox("Number under each bar")
+        self.counts.setToolTip("Write the number of cells (or nuclei) in each\n"
+                               "bar under its label.")
+        self.counts.toggled.connect(self.changed)
+        self.add_row("", self.counts)
+        self.unit = QComboBox()
+        self.unit.addItems(UNITS)
+        self.unit.setToolTip("What was counted, as named on the y axis.")
+        self.unit.currentIndexChanged.connect(self.changed)
+        self.add_row("Counted:", self.unit)
+
         from kosmic.visualisation.scrna.umap import PALETTE_NAMES
         self.colours = QComboBox()
         self.colours.addItems(PALETTE_NAMES)
@@ -345,10 +359,33 @@ class _CompositionControls(_ColumnControls):
         self.add_row("Colours:", self.colours)
         add_same_colours(self)
 
+    def populate_bars(self, has_study: bool):
+        """Offer the study bars only for a dataset with a 'study' column."""
+        options = [BARS_CONDITION, BARS_SAMPLE]
+        if has_study:
+            options += [BARS_STUDY_CONDITION, BARS_STUDY]
+        if [self.bars.itemText(i) for i in range(self.bars.count())] == options:
+            return
+        prev = self.bars.currentText()
+        self.bars.blockSignals(True)
+        self.bars.clear()
+        self.bars.addItems(options)
+        self.bars.setCurrentIndex(max(self.bars.findText(prev), 0))
+        self.bars.blockSignals(False)
+
+
+def _study_order(study) -> list[str]:
+    """The atlas's studies in their stored order (the order they were
+    combined in), else in order of appearance."""
+    if hasattr(study, 'cat'):
+        present = set(study.astype(str))
+        return [str(s) for s in study.cat.categories if str(s) in present]
+    return list(dict.fromkeys(study.astype(str)))
+
 
 class CompositionPage(_CellTypePage):
     TITLE = "Cell-Type Composition"
-    PURPOSE = "How much of each cell type there is, by condition or by sample."
+    PURPOSE = "How much of each cell type there is, by condition, sample or study."
     UNAVAILABLE_MESSAGE = (
         "Load an annotated dataset with disease and control roles set (Inspect "
         "tab) to view this figure.")
@@ -356,17 +393,29 @@ class CompositionPage(_CellTypePage):
     def _build_controls(self):
         return _CompositionControls()
 
+    def on_activated(self):
+        adata = self._adata()
+        if adata is not None:
+            self._controls.populate_bars('study' in adata.obs.columns)
+        super().on_activated()
+
     def dependencies_met(self) -> bool:
         adata = self._adata()
-        return (super().dependencies_met() and '_role' in adata.obs.columns
-                and (self._controls.bars.currentText() == BARS_CONDITION
-                     or 'sample' in adata.obs.columns))
+        if not (super().dependencies_met() and '_role' in adata.obs.columns):
+            return False
+        self._controls.populate_bars('study' in adata.obs.columns)
+        need = {BARS_SAMPLE: 'sample', BARS_STUDY_CONDITION: 'study',
+                BARS_STUDY: 'study'}.get(self._controls.bars.currentText())
+        return need is None or need in adata.obs.columns
 
     def _table(self):
-        """(percentages, bracket blocks or None, colour arguments) for the
-        current controls. The colour arguments go to 'category_colours_for'
-        in the render worker, since it may read the project's files."""
-        from kosmic.visualisation.scrna.composition import composition_table
+        """The current controls' bars: a dict of 'counts' (cells per bar and
+        type, one uniquely named row per bar), 'pct' (the same as
+        percentages), 'labels' (the text under each bar), 'blocks' (bracket
+        (label, n_bars) or None) and 'colours' (arguments for
+        'category_colours_for', called in the render worker since it may
+        read the project's files)."""
+        from kosmic.visualisation.scrna.composition import composition_counts, percentages
         obs = self._adata().obs
         col = self._column()
         study = self._study_dir() if self._controls.same_colours.isChecked() else None
@@ -375,45 +424,84 @@ class CompositionPage(_CellTypePage):
         role = obs['_role'].astype(str)
         keep = _labelled(obs[col]) & role.isin([r for r, _ in ROLES]).to_numpy()
         obs, role = obs[keep], role[keep]
-        if self._controls.bars.currentText() == BARS_CONDITION:
-            names = dict(ROLES)
-            return (composition_table(obs[col].astype(str), role.map(names),
-                                      [n for _, n in ROLES]), None, colours)
-        sample = obs['sample'].astype(str)
-        # Each sample under its majority role, controls first.
-        sample_role = role.groupby(sample).agg(lambda r: r.value_counts().index[0])
-        order, blocks = [], []
-        for r, name in ROLES:
-            members = sorted(sample_role.index[sample_role == r])
-            if members:
-                order += members
-                blocks.append((name, len(members)))
-        return composition_table(obs[col].astype(str), sample, order), blocks, colours
+        cell_types = obs[col].astype(str)
+        names = dict(ROLES)
+        bars = self._controls.bars.currentText()
+        blocks = None
+        if bars == BARS_CONDITION:
+            counts = composition_counts(cell_types, role.map(names), [n for _, n in ROLES])
+            labels = list(counts.index)
+        elif bars == BARS_STUDY:
+            study = obs['study']
+            counts = composition_counts(cell_types, study.astype(str), _study_order(study))
+            labels = list(counts.index)
+        elif bars == BARS_STUDY_CONDITION:
+            # Control then disease within each study, bracketed by study.
+            study = obs['study']
+            groups = study.astype(str).str.cat(role.map(names), sep=' ')
+            order = [f'{s} {n}' for s in _study_order(study) for _, n in ROLES]
+            counts = composition_counts(cell_types, groups, order)
+            labels, blocks = [], []
+            for s in _study_order(study):
+                present = [n for _, n in ROLES if f'{s} {n}' in counts.index]
+                if present:
+                    labels += present
+                    blocks.append((s, len(present)))
+        else:
+            sample = obs['sample'].astype(str)
+            # Each sample under its majority role, controls first.
+            sample_role = role.groupby(sample).agg(lambda r: r.value_counts().index[0])
+            order, blocks = [], []
+            for r, name in ROLES:
+                members = sorted(sample_role.index[sample_role == r])
+                if members:
+                    order += members
+                    blocks.append((name, len(members)))
+            counts = composition_counts(cell_types, sample, order)
+            labels = list(counts.index)
+        pct = percentages(counts)
+        return {'counts': counts[pct.columns], 'pct': pct, 'labels': labels,
+                'blocks': blocks, 'colours': colours}
 
     def _make_render_func(self):
         if not self.dependencies_met():
             return None
-        pct, blocks, colours = self._table()
-        if pct.empty:
+        t = self._table()
+        if t['pct'].empty:
             return None
-        figsize = self._controls.figsize.get_figsize()
+        c = self._controls
+        totals = t['counts'].sum(axis=1).to_numpy() if c.counts.isChecked() else None
+        unit = c.unit.currentText()
+        figsize = c.figsize.get_figsize()
         font_sizes = self._font_sizes()
 
-        def _render(pct=pct, blocks=blocks, colours=colours, sz=figsize, f=font_sizes):
+        def _render(t=t, totals=totals, unit=unit, sz=figsize, f=font_sizes):
             from kosmic.visualisation.scrna.composition import create_composition_plot
-            return create_composition_plot(pct, category_colours_for(*colours),
-                                           blocks=blocks, figsize=sz, font_sizes=f)
+            return create_composition_plot(
+                t['pct'], category_colours_for(*t['colours']), blocks=t['blocks'],
+                bar_labels=t['labels'], bar_counts=totals, unit=unit,
+                figsize=sz, font_sizes=f)
         return _render
 
     def _export_companions(self, fig_path: Path) -> list[Path]:
-        """The percentages, one column per bar, cell types in stack order."""
-        pct, _, _ = self._table()
-        out = Path(fig_path).with_suffix('.csv')
-        t = pct.T.round(4)
-        t.index.name = 'cell_type'
-        t.to_csv(out)
-        return [out]
+        """The percentages (<name>.csv) and the number of cells or nuclei
+        (<name>_counts.csv, with a Total row): one column per bar, cell
+        types in stack order."""
+        t = self._table()
+        fig_path = Path(fig_path)
+        pct_out = fig_path.with_suffix('.csv')
+        counts_out = fig_path.with_name(f'{fig_path.stem}_counts.csv')
+        pct = t['pct'].T.round(4)
+        pct.index.name = 'cell_type'
+        pct.to_csv(pct_out)
+        counts = t['counts'].T
+        counts.loc['Total'] = counts.sum()
+        counts.index.name = 'cell_type'
+        counts.to_csv(counts_out)
+        return [pct_out, counts_out]
 
     def _default_export_basename(self) -> str:
-        by = 'sample' if self._controls.bars.currentText() == BARS_SAMPLE else 'condition'
-        return f"composition_by_{by}"
+        return {BARS_SAMPLE: 'composition_by_sample',
+                BARS_STUDY_CONDITION: 'composition_by_study_and_condition',
+                BARS_STUDY: 'composition_by_study'}.get(
+                    self._controls.bars.currentText(), 'composition_by_condition')

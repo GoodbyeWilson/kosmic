@@ -43,15 +43,19 @@ from kosmic.gui.figure_export.pages.cell_types import (
 from kosmic.gui.figure_export.pages.dataset_summary import DatasetSummaryPage
 from kosmic.gui.figure_export.pages.elbow import PCAElbowPage
 from kosmic.gui.figure_export.pages.fgsea import FgseaPage
+from kosmic.gui.figure_export.pages.label_agreement import LabelAgreementPage
 from kosmic.gui.figure_export.pages.gene_heatmap import GeneHeatmapPage
 from kosmic.gui.figure_export.pages.leading_edge import LeadingEdgeHeatmapPage
 from kosmic.gui.figure_export.pages.library_gsea import LibraryGseaPage
 from kosmic.gui.figure_export.pages.library_gsea_mountain import LibraryGseaMountainPage
-from kosmic.gui.figure_export.pages.methods_comparison import MethodsVennPage
+from kosmic.gui.figure_export.pages.methods_comparison import (
+    GenesCalledByCellTypePage, MethodsVennPage,
+)
 from kosmic.gui.figure_export.pages.upset import MethodsUpSetPage, StudyUpSetPage
 from kosmic.gui.figure_export.pages.meta_figures import (
-    LeaveOneOutPage, MetaVolcanoPage, ReplicatedGenesPage,
-    StudyDECountsPage, StudyForestPage, VoteLevelsPage,
+    DirectionAgreementByCellTypePage, DirectionAgreementPage, LeaveOneOutPage,
+    MetaVolcanoPage, ReplicatedGenesPage, StudyDECountsPage, StudyForestPage,
+    VoteLevelsByCellTypePage, VoteLevelsPage,
 )
 from kosmic.gui.figure_export.pages.patient_dotplot import PatientDotplotPage
 from kosmic.gui.figure_export.pages.pathway_bubble import PathwayBubblePage
@@ -70,6 +74,7 @@ _PAGE_REGISTRY: list[tuple[str, type[FigurePage]]] = [
     ("Cell Types", MarkerDotPlotPage),
     ("Cell Types", MarkerScoreUMAPPage),
     ("Cell Types", CompositionPage),
+    ("Cell Types", LabelAgreementPage),
     # Single-cell QC
     ("Single-cell QC", QCViolinsPage),
     ("Single-cell QC", CellFilteringPage),
@@ -95,15 +100,19 @@ _PAGE_REGISTRY: list[tuple[str, type[FigurePage]]] = [
     ("Meta-Analysis", LeaveOneOutPage),
     ("Meta-Analysis", StudyUpSetPage),
     ("Meta-Analysis", VoteLevelsPage),
+    ("Meta-Analysis", VoteLevelsByCellTypePage),
+    ("Meta-Analysis", DirectionAgreementPage),
+    ("Meta-Analysis", DirectionAgreementByCellTypePage),
     ("Meta-Analysis", StudyDECountsPage),
     ("Meta-Analysis", ReplicatedGenesPage),
     # The same enrichment figures, drawing the pooled run
     ("Pooled Enrichment", LibraryGseaPage),
     ("Pooled Enrichment", LibraryGseaMountainPage),
     ("Pooled Enrichment", LeadingEdgeHeatmapPage),
-    # Methods Comparison (ADR-017)
+    # Methods Comparison (ADR-017, ADR-021): drawn from saved tables
     ("Methods Comparison", MethodsVennPage),
     ("Methods Comparison", MethodsUpSetPage),
+    ("Methods Comparison", GenesCalledByCellTypePage),
 ]
 
 # Sections of the figure list: (key, switch label, groups). Each group is
@@ -147,13 +156,15 @@ class FigureExportWorkspace(QWidget):
         self._meta_run = None
         self._meta_runs: Optional[list] = None
         self._meta_saved: Optional[tuple] = None
+        self._meta_cell_types = 0              # entries in the Cell type list
         # The Methods Comparison workspace (read through figure_inputs(),
-        # ADR-017), the saved comparison chosen (a folder; None: the
-        # workspace's, else the newest saved) and (folder, mtime, bundle)
-        # of the saved comparison last read.
+        # ADR-021), the saved tables chosen (a folder; None: the
+        # workspace's, else the first saved) and {folder: (mtime, tables)}
+        # of the saved tables read.
         self.comparison_ws = None
         self._comparison_folder: Optional[Path] = None
-        self._comparison_saved: Optional[tuple] = None
+        self._comparison_saved: dict = {}
+        self._comparison_choices: list = []       # entries in the Cell type list
 
         self._setup_ui()
 
@@ -187,7 +198,7 @@ class FigureExportWorkspace(QWidget):
             return
         self._project = new
         self._meta_run, self._meta_runs, self._meta_saved = None, None, None
-        self._comparison_folder, self._comparison_saved = None, None
+        self._comparison_folder, self._comparison_saved = None, {}
         self.bump_data_version()
 
     # -- The Meta figures' run ----------------------------------------------
@@ -234,42 +245,72 @@ class FigureExportWorkspace(QWidget):
             self._meta_saved = (run, sig, figure_inputs(run))
         return self._meta_saved[2]
 
-    # -- The Methods Comparison figures' comparison ---------------------------
+    # -- The Methods Comparison figures' tables -------------------------------
 
-    def _held_comparison(self):
-        """The Methods Comparison workspace's comparison, or None."""
+    def _held_comparison(self) -> Optional[Path]:
+        """The folder of the tables the Methods Comparison workspace shows, or None."""
         ws = self.comparison_ws
         inputs = ws.figure_inputs() if ws is not None else None
-        return inputs if inputs and inputs.get('bundle') is not None else None
+        tables = (inputs or {}).get('tables')
+        return tables.folder if tables is not None else None
 
     def comparison_runs(self) -> list:
-        """``[(selection, folder)]`` of the project's saved comparisons."""
-        from kosmic.comparison.bundle import list_saved
+        """``[(label, folder)]`` of the cell types the project's saved
+        comparisons hold (``kosmic.comparison.saving.saved_tables``), per
+        counts source; the counts are named when the project has more than
+        one. A figure of every cell type reads the counts folder through
+        ``comparison_inputs()['all']``."""
+        from kosmic.comparison.saving import cell_type_folder, saved_tables
+        from kosmic.meta_analysis.io import counts_text
         project = self._project_folder()
-        return list_saved(project) if project is not None else []
+        if project is None:
+            return []
+        saved = saved_tables(project)
+        several = len({counts for counts, _name in saved}) > 1
+        out = []
+        for counts, name in saved:
+            label = name.replace('_', ' ')
+            if several:
+                label = f"{label} ({counts_text(counts)})"
+            out.append((label, cell_type_folder(project, counts, name)))
+        return out
 
-    def comparison_inputs(self) -> Optional[dict]:
-        """What the Methods Comparison figures draw: the workspace's comparison
-        unless a saved one was chosen, else the newest saved comparison."""
-        held = self._held_comparison()
-        if self._comparison_folder is None and held is not None:
-            return held
-        folder = self._comparison_folder
-        if folder is None:
-            runs = self.comparison_runs()
-            folder = runs[0][1] if runs else None
-        if folder is None:
-            return None
+    def _load_comparison(self, folder: Path):
+        """The tables saved in ``folder``, read again when they change."""
+        from kosmic.comparison.saving import PARAMS_FILE, load_tables
         try:
-            mtime = (folder / 'results.csv').stat().st_mtime_ns
+            mtime = (folder / PARAMS_FILE).stat().st_mtime_ns
         except OSError:
             return None
-        if self._comparison_saved is None or self._comparison_saved[:2] != (folder, mtime):
-            from kosmic.comparison.bundle import load
-            self._comparison_saved = (folder, mtime, load(folder))
-        bundle = self._comparison_saved[2]
-        return {'bundle': bundle, 'project_folder': self._project_folder()} \
-            if bundle is not None else None
+        cached = self._comparison_saved.get(folder)
+        if cached is None or cached[0] != mtime:
+            cached = (mtime, load_tables(folder))
+            self._comparison_saved[folder] = cached
+        return cached[1]
+
+    def _comparison_chosen(self) -> Optional[Path]:
+        """The folder chosen, else the workspace's, else the first saved."""
+        if self._comparison_folder is not None:
+            return self._comparison_folder
+        held = self._held_comparison()
+        if held is not None:
+            return held
+        runs = self.comparison_runs()
+        return runs[0][1] if runs else None
+
+    def comparison_inputs(self) -> Optional[dict]:
+        """What the Methods Comparison figures draw: ``tables``, the saved
+        tables of the cell type chosen; ``all``, the saved comparison of
+        every cell type on the same counts; ``project_folder``."""
+        folder = self._comparison_chosen()
+        if folder is None:
+            return None
+        tables = self._load_comparison(folder)
+        if tables is None:
+            return None
+        return {'tables': tables,
+                'all': self._load_comparison(folder.parent.parent),
+                'project_folder': self._project_folder()}
 
     def _set_comparison_folder(self, folder) -> None:
         if folder == self._comparison_folder:
@@ -418,31 +459,23 @@ class FigureExportWorkspace(QWidget):
     def _sync_runs(self) -> None:
         """Fill the Run selector for the section shown. DE: the DE
         workspace's run (when it holds one for this study), then each run
-        saved in the study's folder. Meta: the Meta-Analysis workspace's
-        run (when it holds one), then each run saved in the project. Shown
-        when there is a choice."""
-        choices: list[tuple[str, object]] = []
+        saved in the study's folder; shown when there is a choice. Meta:
+        see _sync_meta_runs. Comparison: see _sync_comparison."""
         if self._section == 'compare':
-            from kosmic.meta_analysis.io import selection_label
-            if self._held_comparison() is not None:
-                choices.append(("Methods Comparison workspace", None))
-            choices += [(selection_label(sel), folder)
-                        for sel, folder in self.comparison_runs()]
-            chosen = self._comparison_folder
-            tip = ("The comparison the Methods Comparison figures draw: the one in\n"
-                   "the Methods Comparison workspace, or one saved in the project.")
-        elif self._section == 'meta':
+            self._sync_comparison()
+            return
+        if self._section == 'meta':
             self._sync_meta_runs()
             return
-        else:
-            live = self.source._live_de()
-            if live is not None and getattr(live, 'de_results', None) is not None:
-                from kosmic.gui.figure_export.shared.study_source import live_run_label
-                choices.append((live_run_label(live), None))
-            choices += [(run.label, run) for run in self.source.de_runs()]
-            chosen = self.source.de_run()
-            tip = ("The DE run the DE figures draw: the one in the DE workspace, or\n"
-                   "one saved in the study's folder (one per cell type and method).")
+        choices: list[tuple[str, object]] = []
+        live = self.source._live_de()
+        if live is not None and getattr(live, 'de_results', None) is not None:
+            from kosmic.gui.figure_export.shared.study_source import live_run_label
+            choices.append((live_run_label(live), None))
+        choices += [(run.label, run) for run in self.source.de_runs()]
+        chosen = self.source.de_run()
+        tip = ("The DE run the DE figures draw: the one in the DE workspace, or\n"
+               "one saved in the study's folder (one per cell type and method).")
         self._run_combo.setToolTip(tip)
         self._run_combo.blockSignals(True)
         self._run_combo.clear()
@@ -453,8 +486,37 @@ class FigureExportWorkspace(QWidget):
         self._run_combo.blockSignals(False)
         self._run_label.setText("Run:")
         self._analysis_row.setVisible(False)
-        self._run_row.setVisible(self._section in ('de', 'meta', 'compare')
-                                 and len(choices) > 1)
+        self._run_row.setVisible(self._section == 'de' and len(choices) > 1)
+
+    def _sync_comparison(self) -> None:
+        """The Comparison figures' tables, as one choice: each cell type
+        with saved comparison tables. The folder chosen
+        stays chosen; else the Methods Comparison workspace's, else the
+        first."""
+        self._comparison_choices = self.comparison_runs()
+        chosen = self._comparison_chosen()
+        self._run_label.setText("Cell type:")
+        self._run_combo.setToolTip(
+            "The cell type whose saved comparison the figure draws.\n"
+            "Run Methods Comparison to save the comparisons.")
+        self._run_combo.blockSignals(True)
+        self._run_combo.clear()
+        for label, folder in self._comparison_choices:
+            self._run_combo.addItem(label, folder)
+        self._run_combo.setCurrentIndex(next(
+            (i for i, (_l, f) in enumerate(self._comparison_choices) if f == chosen), 0))
+        self._run_combo.blockSignals(False)
+        self._analysis_row.setVisible(False)
+        self._show_comparison_row()
+
+    def _show_comparison_row(self) -> None:
+        """Show the Comparison figures' Cell type list when a comparison is
+        saved, except for a page that draws every cell type
+        (``USES_CELL_TYPE`` False)."""
+        if self._section != 'compare':
+            return
+        uses = getattr(self._stack.currentWidget(), 'USES_CELL_TYPE', True)
+        self._run_row.setVisible(uses and bool(self._comparison_choices))
 
     def _sync_meta_runs(self) -> None:
         """The Meta figures' run, as two choices: the cell type (the
@@ -494,8 +556,20 @@ class FigureExportWorkspace(QWidget):
         self._analysis_combo.setCurrentIndex(max(analyses.index(run), 0)
                                              if run in analyses else 0)
         self._analysis_combo.blockSignals(False)
-        self._run_row.setVisible(len(choices) > 1 or len(analyses) > 1)
-        self._analysis_row.setVisible(bool(analyses))
+        self._meta_cell_types = len(choices)
+        self._show_meta_rows()
+
+    def _show_meta_rows(self) -> None:
+        """Show the Meta figures' Cell type and Analysis rows for the page in
+        front. A page whose figure does not depend on the analysis
+        (``USES_ANALYSIS`` False) hides the Analysis list; the analysis
+        chosen is kept for the other pages."""
+        if self._section != 'meta':
+            return
+        uses = getattr(self._stack.currentWidget(), 'USES_ANALYSIS', True)
+        analyses = self._analysis_combo.count()
+        self._run_row.setVisible(self._meta_cell_types > 1 or (uses and analyses > 1))
+        self._analysis_row.setVisible(uses and analyses > 0)
 
     def _on_run_chosen(self, index: int) -> None:
         if index < 0:
@@ -581,6 +655,8 @@ class FigureExportWorkspace(QWidget):
         if idx is None:
             return
         self._stack.setCurrentIndex(int(idx))
+        self._show_meta_rows()
+        self._show_comparison_row()
         page = self._stack.currentWidget()
         if isinstance(page, FigurePage):
             page.on_activated()

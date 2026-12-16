@@ -86,6 +86,13 @@ def test_composition_colours_match_the_embedding_plot():
     assert category_colours(labels) == dict(zip(['a', 'b', 'c'], _soft_palette(3)))
 
 
+def test_pastel_gives_twenty_types_distinct_colours_without_red_or_blue():
+    from kosmic.visualisation.style import DOWN_COLOR, UP_COLOR
+    colours = _soft_palette(20, 'Pastel')
+    assert len(set(colours)) == 20
+    assert not {UP_COLOR, DOWN_COLOR} & set(colours)
+
+
 def test_a_category_keeps_its_colour_when_another_study_holds_more():
     full = category_colours(['a', 'b', 'c'])
     assert category_colours(['a', 'c'], categories=['a', 'b', 'c']) == full
@@ -226,6 +233,69 @@ def test_composition_page(qapp, tmp_path, by_sample):
     assert list(table.columns) == ([f's{i}' for i in (0, 2, 4, 1, 3, 5)] if by_sample
                                    else ['Control', 'Disease'])
     assert np.allclose(table.sum(), 100, atol=0.01)
+
+
+def _atlas():
+    """The test dataset as an atlas: three studies in a stored order that
+    is not alphabetical."""
+    a = _adata()
+    a.obs['study'] = pd.Categorical(np.tile(['Zeta', 'Alpha', 'Mid'], a.n_obs // 3 + 1)[:a.n_obs],
+                                    categories=['Zeta', 'Alpha', 'Mid'])
+    return a
+
+
+def test_study_bars_are_offered_only_for_an_atlas(qapp):
+    from kosmic.gui.figure_export.pages.cell_types import (BARS_STUDY, BARS_STUDY_CONDITION,
+                                                           CompositionPage)
+    for a, offered in ((_adata(), False), (_atlas(), True)):
+        page = CompositionPage(_workspace(a))
+        _open(page, qapp)
+        items = {page._controls.bars.itemText(i) for i in range(page._controls.bars.count())}
+        assert ({BARS_STUDY, BARS_STUDY_CONDITION} <= items) is offered
+
+
+@pytest.mark.parametrize('by_condition', [True, False])
+def test_composition_by_study_exports_percentages_and_counts(qapp, tmp_path, by_condition):
+    from kosmic.gui.figure_export.pages.cell_types import (BARS_STUDY, BARS_STUDY_CONDITION,
+                                                           CompositionPage)
+    a = _atlas()
+    page = CompositionPage(_workspace(a))
+    _open(page, qapp)
+    page._controls.bars.setCurrentText(BARS_STUDY_CONDITION if by_condition else BARS_STUDY)
+    page._controls.counts.setChecked(True)
+    page._controls.unit.setCurrentText('Nuclei')
+    _open(page, qapp)
+    t = page._table()
+    studies = ['Zeta', 'Alpha', 'Mid']                     # the stored order
+    if by_condition:
+        assert t['blocks'] == [(s, 2) for s in studies]
+        assert t['labels'] == ['Control', 'Disease'] * 3
+    else:
+        assert t['blocks'] is None and t['labels'] == studies
+
+    _export(page, tmp_path / 'comp.png')
+    pct = pd.read_csv(tmp_path / 'comp.csv', index_col='cell_type')
+    counts = pd.read_csv(tmp_path / 'comp_counts.csv', index_col='cell_type')
+    bars = ([f'{s} {r}' for s in studies for r in ('Control', 'Disease')] if by_condition
+            else studies)
+    assert list(pct.columns) == bars and list(counts.columns) == bars
+    assert np.allclose(pct.sum(), 100, atol=0.01)
+    labelled = a.obs[a.obs['cell_type'] != 'Unknown']
+    assert counts.loc['Total'].sum() == len(labelled)
+    assert counts.loc['Total', 'Zeta Control' if by_condition else 'Zeta'] == (
+        ((labelled['study'] == 'Zeta')
+         & ((labelled['_role'] == 'control') | (not by_condition))).sum())
+    assert 'Unknown' not in counts.index
+
+
+def test_composition_plot_labels_bars_with_their_counts_and_unit():
+    pct = composition_table(['a', 'b', 'a'], ['x', 'y', 'y'])
+    fig = create_composition_plot(pct, {'a': 'red', 'b': 'blue'}, bar_labels=['NF', 'DCM'],
+                                  bar_counts=[1, 2000], unit='Nuclei')
+    ax = fig.axes[0]
+    assert [t.get_text() for t in ax.get_xticklabels()] == ['NF\n1', 'DCM\n2,000']
+    assert ax.get_ylabel() == 'Nuclei (%)'
+    plt.close(fig)
 
 
 def test_quitting_waits_for_a_running_preview(qapp):

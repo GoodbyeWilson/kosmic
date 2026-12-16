@@ -1912,8 +1912,11 @@ _TOOLTIP_WRAP_CHARS = 80
 def wrapped_tooltip(text: str) -> str:
     """'text' as rich text that Qt wraps, or unchanged if it need not be."""
     import html
+    # A long line with no space (a file path) cannot be wrapped, so it is
+    # left as plain text rather than converted for nothing.
     if (not text or text.lstrip().startswith('<')
-            or max(len(line) for line in text.split('\n')) <= _TOOLTIP_WRAP_CHARS):
+            or not any(len(line) > _TOOLTIP_WRAP_CHARS and ' ' in line.strip()
+                       for line in text.split('\n'))):
         return text
     paragraphs = [p for p in text.split('\n\n') if p.strip()]
     return ''.join(f"<p>{html.escape(p).replace(chr(10), '<br>')}</p>"

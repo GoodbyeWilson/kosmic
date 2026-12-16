@@ -123,6 +123,7 @@ nav:
       - Marker dot plot: figures/marker_dotplot.md
       - Marker score UMAPs: figures/marker_scores.md
       - Cell-type composition: figures/composition.md
+      - Label agreement: figures/label_agreement.md
       - Gene heatmap: figures/gene_heatmap.md
       - Patient dot plot: figures/patient_dotplot.md
       - Volcano: figures/volcano.md
@@ -134,9 +135,13 @@ nav:
       - Leave-one-out sensitivity: figures/meta_loo.md
       - Study UpSet: figures/meta_study_upset.md
       - Study agreement: figures/meta_vote_levels.md
+      - Study agreement by cell type: figures/meta_vote_levels_by_cell_type.md
+      - Direction agreement: figures/meta_direction_agreement.md
+      - Direction agreement by cell type: figures/meta_direction_agreement_by_cell_type.md
       - DE genes by study: figures/meta_de_counts.md
       - Replicated genes: figures/meta_replicated_genes.md
       - Genes called (Venn): figures/methods_venn.md
       - Genes called (UpSet): figures/methods_upset.md
+      - Genes called by cell type: figures/methods_genes_called.md
   - Glossary: glossary.md
   - Developer reference: reference/

@@ -235,29 +235,93 @@ def de_table_cells(path) -> Optional[int]:
         return None
 
 
-def runs_by_cell_type(run: MetaRun) -> list[MetaRun]:
-    """The project's saved runs like 'run', one per cell type: the same
-    file (methods and calibration) in each selection on the same counts,
-    the mixed selection left out. Ordered by the nuclei each analysed,
-    most first (runs without that number last, by name)."""
+def runs_by_cell_type(run: MetaRun, same_analysis: bool = True) -> list[MetaRun]:
+    """The project's saved runs like 'run', one per cell type, on the same
+    counts, the mixed selection left out. Ordered by the nuclei each
+    analysed, most first (runs without that number last, by name).
+
+    Parameters
+    ----------
+    run : MetaRun
+    same_analysis : bool
+        True: the same file (methods and calibration) in each selection; a
+        cell type without that run is not included. False, for counts that
+        do not depend on one run's pooling methods (direction agreement, and
+        study agreement, which takes every saved method of a cell type,
+        :func:`every_method_results`): that run where the cell type has it,
+        otherwise the cell type's newest run that pooled the same number of
+        studies.
+    """
     from kosmic.meta_analysis.io import MIXED, split_selection
     if run.gene_path is None:
         return []
     counts = split_selection(run.selection)[0]
-    runs = [r for r in list_meta_runs(run.project)
-            if r.gene_path is not None and r.gene_path.name == run.gene_path.name
-            and split_selection(r.selection)[0] == counts
-            and split_selection(r.selection)[1] != MIXED]
+    candidates = [r for r in list_meta_runs(run.project)
+                  if r.gene_path is not None
+                  and split_selection(r.selection)[0] == counts
+                  and split_selection(r.selection)[1] != MIXED]
+    runs = [r for r in candidates if r.gene_path.name == run.gene_path.name]
+    if not same_analysis:
+        def n_studies(r):
+            return len(read_parameters(r.gene_path).get('study_names') or [])
+        n = n_studies(run)
+        found = {r.selection for r in runs}
+        for r in candidates:                 # newest first within a selection
+            if r.selection not in found and n_studies(r) == n:
+                runs.append(r)
+                found.add(r.selection)
     nuclei = {r: nuclei_analysed(r) for r in runs}
     return sorted(runs, key=lambda r: (nuclei[r] is None, -(nuclei[r] or 0), r.selection))
+
+
+def calibration(run: MetaRun) -> str:
+    """The run's calibration as its file names it: 'analytical', 'cc', ..."""
+    return _GENE_RUN.match(run.gene_path.name).group(2)
+
+
+def method_key(method: str, calibration_: str) -> str:
+    """A method's key in :func:`every_method_results`: the method alone for
+    analytical p-values ('reml'), else with its calibration ('reml:cc'),
+    because a calibrated run of a method gives other FDRs."""
+    return method if calibration_ == 'analytical' else f'{method}:{calibration_}'
+
+
+def split_method_key(key: str) -> tuple[str, str]:
+    """'reml:cc' -> ('reml', 'cc'); 'reml' -> ('reml', 'analytical')."""
+    method, _, calib = key.partition(':')
+    return method, calib or 'analytical'
+
+
+def calibration_text(calibration_: str) -> str:
+    """'cc' -> 'calibrated'."""
+    return _CALIBRATION_TEXT.get(calibration_, calibration_)
+
+
+def runs_of_cell_type(run: MetaRun) -> list[MetaRun]:
+    """The saved runs of the run's selection that pooled the same studies,
+    the run first, then newest first."""
+    names = read_parameters(run.gene_path).get('study_names') or []
+    others = [r for r in list_meta_runs(run.project)
+              if r.selection == run.selection and r.gene_path is not None
+              and r.gene_path != run.gene_path
+              and (read_parameters(r.gene_path).get('study_names') or []) == names]
+    return [run] + others
 
 
 #: The two Study Agreement views.
 VOTES, DIRECTION = 'votes', 'direction'
 
+#: The suffix of :func:`agreement_by_cell_type`'s columns that count, per
+#: level, the genes a pooling method calls significant.
+BY_METHOD = ' by method'
 
-def agreement_by_cell_type(runs: list[MetaRun], view: str,
-                           n_studies: int) -> pd.DataFrame:
+#: The direction view's column of genes significant in one study only that
+#: another study has no fold change for (not counted in the levels).
+NOT_IN_EVERY_STUDY = 'not in every study'
+
+
+def agreement_by_cell_type(runs: list[MetaRun], view: str, n_studies: int,
+                           by_method: Optional[Callable] = None) -> pd.DataFrame:
     """The Study Agreement counts of several saved runs, one row per cell type.
 
     Parameters
@@ -265,22 +329,36 @@ def agreement_by_cell_type(runs: list[MetaRun], view: str,
     runs : list of MetaRun
         From :func:`runs_by_cell_type`, in the order to show.
     view : 'votes' or 'direction'
-        'votes': the genes significant in at least one study
-        ('significant'), by vote level: 'conflict', then '1/k' ... 'k/k'
-        (:func:`~kosmic.meta_analysis.pooling.vote_count.vote_levels`).
+        'votes': the run's genes by vote level, '0/k' ... 'k/k' then
+        'conflict'
+        (:func:`~kosmic.meta_analysis.pooling.vote_count.vote_levels`);
+        'significant' is the genes significant in at least one study (every
+        level but '0/k'), so 'genes' is the sum of the levels.
         'direction': the genes significant in one study only
         ('significant'), by how many of the other studies change them in the
         same direction, '0/m' ... 'm/m'
-        (:func:`~kosmic.meta_analysis.direction.direction_agreement`).
+        (:func:`~kosmic.meta_analysis.direction.direction_agreement`). The
+        genes are the run's: those the meta-analysis tested. 'not in every
+        study' is the genes significant in one study only that another study
+        has no fold change for, which are not in the levels.
     n_studies : int
         Only runs that pooled this many studies are counted, so that every
         row has the same levels; ``attrs['left_out']`` names the others.
+    by_method : callable, optional
+        For the 'votes' view: ``by_method(run)`` gives the genes a method
+        calls significant in the run's cell type, by level (a mapping
+        '<level>' -> count), or None when there are none to give. Study
+        Agreement passes the counts a saved Methods Comparison holds
+        (ADR-021): nothing is recalculated here. They are added in a column
+        '<level> by method' after each level and in 'by method' for all
+        levels. A cell type without them is left out.
 
     Returns
     -------
     DataFrame
         Indexed by cell type, with 'genes' (the run's genes), 'significant'
-        and one column per level.
+        and one column per level, and with ``by_method`` the method's
+        columns described above.
     """
     from kosmic.meta_analysis.direction import direction_agreement
     from kosmic.meta_analysis.io import split_selection
@@ -299,16 +377,102 @@ def agreement_by_cell_type(runs: list[MetaRun], view: str,
             if missing:
                 left_out.append(cell_type)
                 continue
-            counts = direction_agreement(results, [t for _, t in tables])['total']
-            row = {'significant': int(counts.sum()), **counts.to_dict()}
-        else:
-            counts = vote_levels(results, n_studies)['total']
-            row = {'significant': int(counts.sum() - counts[f'0/{n_studies}']),
-                   'conflict': int(counts['conflict']),
-                   **{lv: int(counts[lv]) for lv in counts.index[1:-1]}}
-        rows.append({'cell_type': cell_type, 'genes': len(results), **row})
-    out = pd.DataFrame(rows).set_index('cell_type') if rows else pd.DataFrame()
-    out.attrs['left_out'] = left_out
+            levels = direction_agreement(results, [t for _, t in tables])
+            counts = levels['total']
+            rows.append({'cell_type': cell_type, 'genes': len(results),
+                         'significant': int(counts.sum()),
+                         NOT_IN_EVERY_STUDY: int(levels.attrs.get('not_in_every_study', 0)),
+                         **counts.to_dict()})
+            continue
+        by = by_method(run) if by_method is not None else None
+        if by_method is not None and by is None:
+            left_out.append(cell_type)
+            continue
+        counts = vote_levels(results, n_studies)['total']
+        row = {'cell_type': cell_type, 'genes': len(results),
+               'significant': int(counts.sum() - counts[f'0/{n_studies}'])}
+        if by is not None:
+            row['by method'] = int(sum(int(by.get(lv, 0)) for lv in counts.index))
+        for lv in counts.index:
+            row[lv] = int(counts[lv])
+            if by is not None:
+                row[f'{lv}{BY_METHOD}'] = int(by.get(lv, 0))
+        rows.append(row)
+    table = pd.DataFrame(rows).set_index('cell_type') if rows else pd.DataFrame()
+    table.attrs['left_out'] = left_out
+    return table
+
+
+def agreement_counts_and_percent(table: pd.DataFrame, view: str,
+                                 method_label: str = 'method') -> pd.DataFrame:
+    """:func:`agreement_by_cell_type` with each level as a count and a
+    percentage, for export.
+
+    Each level becomes a count, '<level> n', and the percentage the bar
+    chart draws. In the 'votes' view that is '<level> % of genes', of all
+    the run's genes; every level but '0/k' also has '<level> % of
+    significant', of the genes significant in at least one study, and
+    'significant % of genes' is added. In the 'direction' view it is
+    '<level> % of significant', of the genes significant in one study only,
+    and 'not in every study' (genes significant in one study only that are
+    not counted, because another study has no fold change for them) is
+    kept after 'significant'.
+
+    When the table counts a method's significant genes, each level also has
+    '<level> <method> n', '<level> <method> % of <method>' (the share of the
+    method's significant genes in the level, as the bar chart draws them
+    with a method chosen) and '<level> <method> % of level' (the share of the
+    level's genes the method calls significant); '<method> n' and
+    '<method> % of genes' give them for all levels.
+
+    Parameters
+    ----------
+    table : DataFrame
+        From :func:`agreement_by_cell_type`.
+    view : 'votes' or 'direction'
+    method_label : str
+        The method's name in the column names, such as 'REML'.
+
+    Returns
+    -------
+    DataFrame
+        Indexed by cell type: 'genes', 'significant', then the percentages
+        and levels described above, rounded to two decimals.
+    """
+    if table.empty:
+        return table.copy()
+    genes = table['genes'].astype(float)
+    significant = table['significant'].astype(float)
+
+    def _percent(counts, of):
+        return (counts / of.where(of > 0) * 100).round(2)
+
+    out = pd.DataFrame(index=table.index)
+    out['genes'] = table['genes']
+    out['significant'] = table['significant']
+    if view == VOTES:
+        out['significant % of genes'] = _percent(significant, genes)
+    if NOT_IN_EVERY_STUDY in table.columns:
+        out[NOT_IN_EVERY_STUDY] = table[NOT_IN_EVERY_STUDY]
+    if 'by method' in table.columns:
+        out[f'{method_label} n'] = table['by method']
+        out[f'{method_label} % of genes'] = _percent(table['by method'], genes)
+    levels = [c for c in table.columns
+              if c not in ('genes', 'significant', 'by method', NOT_IN_EVERY_STUDY)
+              and not str(c).endswith(BY_METHOD)]
+    for level in levels:
+        out[f'{level} n'] = table[level]
+        if view == VOTES:
+            out[f'{level} % of genes'] = _percent(table[level], genes)
+        if view != VOTES or not str(level).startswith('0/'):
+            out[f'{level} % of significant'] = _percent(table[level], significant)
+        by = f'{level}{BY_METHOD}'
+        if by in table.columns:
+            out[f'{level} {method_label} n'] = table[by]
+            out[f'{level} {method_label} % of {method_label}'] = _percent(
+                table[by], table['by method'].astype(float))
+            out[f'{level} {method_label} % of level'] = _percent(
+                table[by], table[level].astype(float))
     return out
 
 

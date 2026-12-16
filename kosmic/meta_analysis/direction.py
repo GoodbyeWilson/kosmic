@@ -20,7 +20,8 @@
 #
 # 'direction_agreement' takes the genes significant in one study only and
 # counts how many of the other studies change them in the same direction,
-# significant or not (the Study Agreement figure's second view).
+# by the sign of a fold change that is not significant there (the Direction
+# Agreement figures).
 # 'study_call_sets' gives each study's significant genes, by direction,
 # for the Study UpSet figure.
 from __future__ import annotations

@@ -77,7 +77,7 @@ kosmic/                 the installable package
   scrna/                loading, gene names, roles, QC, clustering, annotation
   de/                   pseudobulk DE, pathway scoring, enrichment, per-cell-type batch runs
   meta_analysis/        pooling methods, consensus, leave-one-out, permutation calibration
-  comparison/           merged pseudobulk against meta-analysis: design matching, call sets (ADR-017)
+  comparison/           merged pseudobulk against meta-analysis: inputs, tables, saving (ADR-017, ADR-021)
   combine/              shared atlas: concatenation, gene merging, label propagation
   visualisation/        matplotlib figures; style.py writes every exported figure (ADR-009)
   reference/            bundled reference data (HGNC, MGI, MSigDB Hallmark, gene sets, markers, GO, GWAS, Olink)
@@ -219,9 +219,10 @@ its `.json` record (count source, gene sets, columns), and the pathway
 scoring, fgsea, library GSEA and over-representation results from the
 folder of the run chosen in its Run list (ADR-016). The DE workspace's
 values are used only when its chosen run is the one shown. It
-reads the Methods Comparison workspace the same way,
-through `ComparisonWorkspace.figure_inputs()` or else the newest saved
-comparison under `methods_comparison/` (ADR-017). It
+reads the Methods Comparison's saved tables under `methods_comparison/`
+(`kosmic/comparison/saving.py`), opening on the ones the Methods
+Comparison workspace shows (`ComparisonWorkspace.figure_inputs()`); the
+Comparison figures draw those tables and compute nothing (ADR-021). It
 reads the Meta-Analysis workspace only through
 `MetaAnalysisWorkspace.figure_inputs()` (ADR-010): the pooled gene and
 pathway tables of the latest runs, the studies' own DE tables for the
@@ -236,25 +237,37 @@ it covers cell types that have no meta-analysis run.
 Figures loads no matrix whole and starts no load in
 another workspace, and it never writes a study's dataset file.
 
-**Methods Comparison** operates on the project (ADR-017). For one counts
-source and cell type, it compares the genes called by merged pseudobulk
-with the genes called by REML, SumRank, Stouffer and vote counting.
-Merged pseudobulk is a single DESeq2 model on the shared atlas (`_master`).
+**Methods Comparison** operates on the project (ADR-017, ADR-021). One
+run compares, for every cell type on a counts source, the genes called by
+merged pseudobulk with the genes called by each meta-analysis method saved
+for the cell type; the page shows one cell type at a time. Merged pseudobulk is a
+single DESeq2 model on the shared atlas (`_master`).
 
 - **Saved results only.** The workspace reads results the DE and
-  Meta-Analysis workspaces saved; it fits, pools and corrects nothing
-  (ADR-017 §9). A method with no usable saved result is left out, and the
-  page says where to make it.
+  Meta-Analysis workspaces saved; it fits, pools and corrects nothing. A
+  method or cell type with no usable saved result is left out, and the
+  page says why and where to make it.
+- **Meta-analysis input.** Every run saved under `meta_analysis/` for the
+  cell type that pooled the same studies as its newest run, with the FDR
+  each saved (`kosmic/comparison/inputs.py`). The genes compared are the
+  genes the newest run tested.
 - **Merged pseudobulk input.** `_master`'s saved DE run for the counts
-  and cell type. Its design is compared with the per-study designs plus
-  `study`, after mapping each study's sex column to the atlas's `sex`
-  (`kosmic/comparison/design.py`). When they differ, a dialog lets the
-  user use the saved run and record the mismatch (Run anyway) or cancel.
-- **Meta-analysis input.** A saved single-method run under
-  `meta_analysis/` with the selection's settings, with the FDR it saved.
-- **Output.** It writes the comparison to
-  `methods_comparison/<counts>/<selection>/` (`results.csv`,
-  `pairwise.csv`, `params.json` and `provenance.json`).
+  and cell type, read only when its FDR was corrected over the
+  meta-analysis genes. Its design is compared with the per-study designs
+  plus `study`, after mapping each study's sex column to the atlas's
+  `sex` (`kosmic/comparison/design.py`); differences are recorded and
+  shown. It is never counted as a study.
+- **Output.** `kosmic/comparison/tables.py` makes every table and
+  `kosmic/comparison/saving.py` writes the tables of every cell type on a
+  counts source to `methods_comparison/<counts>/`: CSV files with one row
+  per cell type, `comparison.xlsx` (percentages as formulas),
+  `params.json` (every input file with its modification time) and
+  `provenance.json`. Each cell type's gene-level tables (`calls.csv`,
+  `genes.csv`) and its `params.json` go to
+  `methods_comparison/<counts>/cell_types/<cell type>/`.
+- **Consumers.** Figure Export's Comparison figures draw the saved tables,
+  and Study Agreement's **Significant by** reads the cell type's rows of
+  `study_support.csv`. Their exports write the figure only.
 - It does not change the Meta-Analysis workspace's results.
 
 **Combine** is a dialog opened from the Project workspace. It reads the

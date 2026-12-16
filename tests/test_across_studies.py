@@ -95,7 +95,7 @@ def test_both_heatmaps_draw_and_handle_missing_cells():
     plt.close(fig)
     lfc = pd.DataFrame({'S1': [1.2, -0.5], 'S2': [np.nan, -1.0]}, index=['A', 'B'])
     fig = create_replicated_genes_heatmap(lfc, title='Genes', subtitle='2 genes')
-    assert fig.axes[0].images[0].get_clim() == (-2.0, 2.0)
+    assert fig.axes[1]._colorbar.mappable.get_clim() == (-2.0, 2.0)
     plt.close(fig)
     assert create_de_counts_heatmap(pd.DataFrame()) is None
     assert create_replicated_genes_heatmap(pd.DataFrame()) is None
@@ -144,6 +144,35 @@ def test_de_genes_by_study_page_reads_the_selections_counts(qapp, tmp_path):
     assert table['study'].tolist() == ['S2', 'S1']           # the run's order
     assert table['significant'].tolist() == [3, 4]
     assert page._default_export_basename() == 'de_genes_by_study_significant'
+    # Every cell type: saved beside the cell types' folders, not in CM's.
+    assert page._default_export_dir() == (tmp_path / 'meta_analysis' / 'decontX_counts'
+                                         / 'All_Cell_Types')
 
     no_project = _page(StudyDECountsPage, {**inputs, 'project_folder': None})
     assert not no_project.dependencies_met()
+
+
+@pytest.mark.parametrize('which', ['counts', 'replicated', 'labels'])
+def test_heatmap_cells_export_as_separate_shapes_with_gaps(which, tmp_path):
+    """Each cell is its own rectangle, not one image under white grid lines,
+    so a vector editor can select it; neighbouring cells do not touch."""
+    from matplotlib.colors import to_rgba
+    from matplotlib.patches import Rectangle
+    from kosmic.visualisation.meta.study_heatmaps import (
+        create_de_counts_heatmap, create_replicated_genes_heatmap,
+    )
+    from kosmic.visualisation.scrna.label_agreement import create_label_agreement_heatmap
+    from kosmic.visualisation.style import MISSING_COLOR, save_figure
+    m = pd.DataFrame({'S1': [10, 5, 1], 'S2': [np.nan, 0, 3]}, index=['CM', 'FB', 'EC'])
+    fig = {'counts': lambda: create_de_counts_heatmap(m),
+           'replicated': lambda: create_replicated_genes_heatmap(m),
+           'labels': lambda: create_label_agreement_heatmap(m.fillna(0))}[which]()
+    ax = fig.axes[0]
+    assert not ax.images and not ax.collections
+    cells = [p for p in ax.patches if isinstance(p, Rectangle)]
+    assert len(cells) == m.size
+    assert all(0.8 < c.get_width() < 1 and 0.8 < c.get_height() < 1 for c in cells)
+    if which != 'labels':
+        assert cells[1].get_facecolor() == to_rgba(MISSING_COLOR)       # CM, S2
+    svg = save_figure(fig, tmp_path / 'heatmap.svg', dpi=100).read_text()
+    assert svg.count('<image') == 1                                     # the colour bar only

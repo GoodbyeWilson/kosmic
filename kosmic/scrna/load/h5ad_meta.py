@@ -67,6 +67,25 @@ def read_obs_columns(h5ad_path) -> list[str]:
         return [k for k in g.keys() if k != idx]
 
 
+def read_obs_values(h5ad_path, columns) -> pd.DataFrame:
+    """The named obs columns of an h5ad, read on their own (a large file's
+    other columns are not read). Columns the file does not hold are left
+    out of the frame."""
+    import h5py
+    from anndata.io import read_elem
+
+    with file_lock(h5ad_path).reading(), h5py.File(str(h5ad_path), 'r') as f:
+        if 'obs' not in f:
+            return pd.DataFrame()
+        g = f['obs']
+        idx = g.attrs.get('_index', '_index')
+        if isinstance(idx, bytes):
+            idx = idx.decode('utf-8')
+        index = read_elem(g[idx]) if idx in g else None
+        data = {c: read_elem(g[c]) for c in columns if c in g and c != idx}
+    return pd.DataFrame(data, index=None if index is None else pd.Index(index))
+
+
 def read_obs_categories(h5ad_path, column: str) -> list[str]:
     """The distinct values of one obs column, as strings: the stored
     categories of a categorical column (the codes are not read), else the

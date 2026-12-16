@@ -16,10 +16,23 @@ _DEFAULT_PALETTE = [
     '#1B9E77', '#D95F02', '#7570B3', '#E7298A', '#66A61E',
     '#E6AB02', '#A6761D', '#666666', '#386CB0', '#F0027F',
 ]
-# Selectable categorical schemes: friendly name -> matplotlib qualitative cmap.
+# Twenty pastel hues, light enough to read as pastel but dark enough that
+# small points stay visible on a white background; neighbours in the list
+# differ in hue, so alphabetically adjacent categories are told apart.
+# There is no red or blue, which mean up and down in KOSMIC's figures, and
+# no purple, which marks disease samples in the paper's figures; the first
+# thirteen were chosen so that no two are closer than CIEDE2000 10.
+_PASTEL_PALETTE = [
+    '#F7C873', '#E89A55', '#9ED9A0', '#F9C4A6', '#DCC7A0',
+    '#F09CC8', '#3E9F86', '#C9C9C9', '#8F8F8F', '#DDE07A',
+    '#B8937D', '#8FA363', '#8FD4C4', '#FFE08A', '#B2AF5A',
+    '#D8AAB0', '#95B9A3', '#F7D3A8', '#CDE4A8', '#BDBDBD',
+]
+# Selectable categorical schemes: friendly name -> matplotlib qualitative
+# cmap, or a list of colours.
 _CMAP_SCHEMES = {
     'Tableau 20': 'tab20', 'Bold': 'Set1', 'Dark': 'Dark2',
-    'Paired': 'Paired', 'Pastel': 'Set3', 'Classic 10': 'tab10',
+    'Paired': 'Paired', 'Pastel': _PASTEL_PALETTE, 'Classic 10': 'tab10',
 }
 # Order shown in the UI.
 PALETTE_NAMES = ['Default'] + list(_CMAP_SCHEMES.keys())
@@ -27,7 +40,9 @@ PALETTE_NAMES = ['Default'] + list(_CMAP_SCHEMES.keys())
 
 def _soft_palette(n, scheme='Default'):
     """Return n distinct colours from the named scheme (cycled if n exceeds it)."""
-    if scheme in _CMAP_SCHEMES:
+    if isinstance(_CMAP_SCHEMES.get(scheme), list):
+        base = _CMAP_SCHEMES[scheme]
+    elif scheme in _CMAP_SCHEMES:
         import matplotlib.pyplot as plt
         import matplotlib.colors as mc
         base = [mc.to_hex(c) for c in plt.get_cmap(_CMAP_SCHEMES[scheme]).colors]
