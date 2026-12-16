@@ -78,33 +78,40 @@ def _de_gene_de(window, study: str):
 
 
 def _comparison(window, cell_type: str = 'Ventricular Cardiomyocyte'):
-    """Methods Comparison on the first selection of 'cell_type'. When the
-    project has no saved comparison for it, one is run (and saved in the
-    project's methods_comparison/ folder); a saved merged run whose design
-    differs is left alone, since that would ask Run anyway or Cancel."""
+    """Methods Comparison showing 'cell_type' (its folder name with spaces).
+    When the project has no saved comparison, it is run first (saving every
+    cell type's tables in the project's methods_comparison/ folder)."""
     window._top_bar.set_active("compare")
     window._on_mode_selected("compare")
     page = window._comparison_workspace.compare_page
-    labels = [s.cell_type for s in page.selections]
-    if cell_type in labels:
-        page.selection_combo.setCurrentIndex(labels.index(cell_type))
-    _wait_workers(page)
-    if (window._comparison_workspace.bundle is None and page.checked is not None
-            and not page.checked.needs_choice):
+    if page.cell_type_combo.count() == 0:
         page._on_run()
         _wait_workers(page)
+    labels = [page.cell_type_combo.itemText(i) for i in range(page.cell_type_combo.count())]
+    if cell_type in labels:
+        page.cell_type_combo.setCurrentIndex(labels.index(cell_type))
 
 
-def _figures_venn(window):
-    """The Venn diagram of the comparison shown in Methods Comparison."""
-    from kosmic.gui.figure_export.pages.methods_comparison import MethodsVennPage
+def _figures_compare(window, page_cls):
+    """A Comparison figure of the tables shown in Methods Comparison."""
     window._top_bar.set_active("figures")
     window._on_mode_selected("figures")
     ws = window._figures_workspace
     ws.show_section("compare")
-    page = next(p for p in ws._pages if isinstance(p, MethodsVennPage))
+    page = next(p for p in ws._pages if isinstance(p, page_cls))
     ws._stack.setCurrentWidget(page)
+    ws._show_comparison_row()
     page.on_activated()
+
+
+def _figures_venn(window):
+    from kosmic.gui.figure_export.pages.methods_comparison import MethodsVennPage
+    _figures_compare(window, MethodsVennPage)
+
+
+def _figures_genes_called(window):
+    from kosmic.gui.figure_export.pages.methods_comparison import GenesCalledByCellTypePage
+    _figures_compare(window, GenesCalledByCellTypePage)
 
 
 def _wait_workers(page):
@@ -132,6 +139,7 @@ CAPTURES = [
     ("de",      "results_for",    lambda w: _de_gene_de(w, "GSE292067"), 10),
     ("comparison", "compare",     lambda w: _comparison(w), 2),
     ("figures", "methods_venn",   lambda w: _figures_venn(w), 4),
+    ("figures", "methods_genes_called", lambda w: _figures_genes_called(w), 4),
 ]
 
 

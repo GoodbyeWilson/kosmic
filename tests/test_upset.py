@@ -1,7 +1,6 @@
 """UpSet plots (kosmic.visualisation.upset) and their two Figure Export pages:
 the genes each method of a comparison calls, and the genes each study of a
 gene meta-analysis calls significant."""
-import json
 import os
 from types import SimpleNamespace
 
@@ -38,8 +37,7 @@ def test_a_given_order_is_kept_with_empty_columns():
 
 
 def test_the_plot_draws_one_bar_per_intersection_with_its_count():
-    fig = create_upset_plot(SETS, bar_colours=lambda m: 'red' if len(m) == 1 else None,
-                            title='T')
+    fig = create_upset_plot(SETS, title='T')
     bars_ax = fig.axes[0]
     assert len(bars_ax.patches) == 5
     labels = [t.get_text() for t in bars_ax.texts]
@@ -84,47 +82,42 @@ def qapp():
     return QApplication.instance() or QApplication([])
 
 
-def _bundle():
-    from kosmic.comparison.agreement import Rule
-    from kosmic.comparison.bundle import ComparisonBundle
-    from kosmic.comparison.standard import COLUMNS
+def _tables():
+    """Saved comparison tables of one cell type: merged, REML and vote counting."""
+    from pathlib import Path
+
+    from kosmic.comparison.saving import SavedTables
     called = {'pb_merged': {'A': 1, 'B': 1, 'C': -1}, 'ma_reml': {'A': 1, 'D': -1},
               'ma_vote': {'A': 1}}
-    rows = []
-    for m, calls in called.items():
-        for i, g in enumerate('ABCD'):
-            p = 0.01 if g in calls else 0.5
-            rows.append({'gene': g, 'method': m, 'effect': float(calls.get(g, 1)),
-                         'direction': calls.get(g, 1), 'stat': 0.0, 'pvalue': p,
-                         'padj': p if m != 'ma_vote' else np.nan, 'tested': True,
-                         'called': g in calls, 'rank': i + 1})
-    return ComparisonBundle.build(pd.DataFrame(rows)[COLUMNS], Rule(),
-                                  {'cell_type': 'Ventricular Cardiomyocyte'})
+    labels = {'pb_merged': 'Merged pseudobulk', 'ma_reml': 'REML', 'ma_vote': 'Vote counting'}
+    calls = pd.DataFrame(index=list('ABCD'))
+    for m, genes in called.items():
+        calls[f'{m} call'] = [g in genes for g in calls.index]
+        calls[f'{m} direction'] = [genes.get(g, 0) for g in calls.index]
+    summary = pd.DataFrame({'method': list(labels), 'label': list(labels.values())})
+    return SavedTables(Path('Ventricular_Cardiomyocyte'),
+                       {'cell_type': 'Ventricular Cardiomyocyte', 'n_genes_compared': 4},
+                       summary, pd.DataFrame(), pd.DataFrame(), calls)
 
 
 def test_methods_upset_page_draws_by_direction_and_group(qapp, tmp_path):
     from kosmic.gui.figure_export.pages.upset import MethodsUpSetPage
-    from kosmic.visualisation.style import BOTH_METHODS_COLOR, MERGED_ONLY_COLOR
-    bundle = _bundle()
+    tables = _tables()
     page = MethodsUpSetPage(SimpleNamespace(
-        comparison_inputs=lambda: {'bundle': bundle}, data_version=lambda: 0))
+        comparison_inputs=lambda: {'tables': tables}, data_version=lambda: 0))
     controls = page._controls
-    controls.populate(bundle.methods)
+    controls.populate(tables.methods, tables.labels)
     assert controls.chosen() == ['pb_merged', 'ma_reml']       # vote counting unticked
     assert page._sets() == {'pb_merged': {'A', 'B', 'C'}, 'ma_reml': {'A', 'D'}}
-    colour = page._group_colour(['pb_merged', 'ma_reml'])
-    assert colour(('Merged pseudobulk', 'REML')) == BOTH_METHODS_COLOR
-    assert colour(('Merged pseudobulk',)) == MERGED_ONLY_COLOR
-    plt.close(page._make_render_func()())
+    fig = page._make_render_func()()
+    assert fig._suptitle.get_text() == 'Ventricular Cardiomyocyte: genes called'
+    plt.close(fig)
 
     controls.direction.blockSignals(True)
     controls.direction.setCurrentIndex(controls.direction.findData('down'))
     assert page._sets() == {'pb_merged': {'C'}, 'ma_reml': {'D'}}
-    assert page._group_colour(['pb_merged', 'ma_reml']) is None
-    csv, params = page._export_companions(tmp_path / 'upset.pdf')
-    rows = pd.read_csv(csv)
-    assert set(rows['called_by']) == {'Merged pseudobulk', 'REML'}
-    assert json.loads(params.read_text())['direction'] == 'down'
+    # The numbers are in the saved tables: the export writes the figure only.
+    assert page._export_companions(tmp_path / 'upset.pdf') == []
     assert page._default_export_basename() == 'methods_upset_down'
 
     controls.method_checks['ma_reml'].blockSignals(True)

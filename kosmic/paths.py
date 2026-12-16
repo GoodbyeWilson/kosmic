@@ -251,8 +251,9 @@ def meta_output_dir(project_dir: PathLike, selection: Optional[str] = None) -> P
 def comparison_output_dir(project_dir: PathLike, selection: Optional[str] = None) -> Path:
     """``{project_dir}/methods_comparison[/{selection}]`` -- Methods Comparison output.
 
-    ``selection`` is ``<counts>/<cell type>``, as for :func:`meta_output_dir`,
-    so each counts source and cell type keeps its own comparison (ADR-017).
+    ``selection`` is a counts source, which holds the comparison of every
+    cell type on it, or a path inside one
+    (:mod:`kosmic.comparison.saving`, ADR-021).
     """
     base = Path(project_dir) / "methods_comparison"
     return base / selection if selection else base

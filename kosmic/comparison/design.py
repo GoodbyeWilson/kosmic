@@ -404,12 +404,27 @@ def _designated_sex_column(h5ad_path) -> Optional[str]:
     return value.decode() if isinstance(value, bytes) else str(value)
 
 
-def load_design(project, de_paths: dict) -> Design:
+def load_design(project, de_paths: dict, obs_cache: Optional[dict] = None) -> Design:
     """:func:`resolve_design` for a project.
 
     ``de_paths`` maps each pooled study to its gene DE table. The studies'
-    obs and designated sex columns and the atlas's obs are read from disk.
+    obs and designated sex columns and the atlas's obs are read from disk;
+    with ``obs_cache`` (a dict kept between calls) each file is read once.
     """
+    cache = {} if obs_cache is None else obs_cache
+
+    def _obs(path):
+        key = ('obs', str(path))
+        if key not in cache:
+            cache[key] = read_obs(path)
+        return cache[key]
+
+    def _sex_column(path):
+        key = ('sex', str(path))
+        if key not in cache:
+            cache[key] = _designated_sex_column(path)
+        return cache[key]
+
     from kosmic.de.saved import read_run_record
     from kosmic.paths import master_h5ad_path, processed_h5ad_path, study_dir
     from kosmic.scrna.load.h5ad_meta import read_obs, registered_h5ad
@@ -425,12 +440,12 @@ def load_design(project, de_paths: dict) -> Design:
             h5ad = registered_h5ad(folder)
         if h5ad is not None:
             try:
-                study_obs[study] = read_obs(h5ad)
-                sex_columns[study] = _designated_sex_column(h5ad)
+                study_obs[study] = _obs(h5ad)
+                sex_columns[study] = _sex_column(h5ad)
             except OSError:
                 pass
     atlas = master_h5ad_path(project)
-    atlas_obs = read_obs(atlas) if atlas.is_file() else pd.DataFrame()
+    atlas_obs = _obs(atlas) if atlas.is_file() else pd.DataFrame()
     design = resolve_design(studies, study_obs, sex_columns, atlas_obs)
     if not atlas.is_file():
         design.warnings.insert(0, "The project has no combined atlas (_master), so merged "

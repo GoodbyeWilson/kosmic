@@ -1,6 +1,7 @@
 # ADR-017: A Methods Comparison workspace for merged pseudobulk and meta-analysis
 
-- Status: Accepted (Kirk, 2026-11-26); amended 2026-12-08 (§9)
+- Status: Accepted (Kirk, 2026-11-26); amended 2026-12-08 (§9); amended by
+  ADR-021 (2026-12-10)
 - Extends: ADR-010 (Figures reads a workspace through `figure_inputs()`),
   ADR-015 (DE outputs per counts and cell type)
 

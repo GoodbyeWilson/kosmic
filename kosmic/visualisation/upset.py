@@ -74,7 +74,7 @@ def intersections(sets: dict, order=None) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=['members', 'degree', 'size', 'items'])
 
 
-def create_upset_plot(sets: dict, order=None, colour=FG, bar_colours=None, title=None,
+def create_upset_plot(sets: dict, order=None, colour=FG, title=None,
                       bar_label='Genes', set_label='Genes called', figsize=None,
                       font_sizes=None):
     """UpSet plot of 'sets'.
@@ -87,9 +87,6 @@ def create_upset_plot(sets: dict, order=None, colour=FG, bar_colours=None, title
         The intersections and their order (see :func:`intersections`).
     colour : colour
         The bars' colour.
-    bar_colours : callable, optional
-        ``members -> colour or None``: a colour for an intersection's bar
-        (None keeps 'colour').
     title : str, optional
     bar_label, set_label : str
         The intersection bars' and the set-size bars' axis labels.
@@ -127,8 +124,7 @@ def create_upset_plot(sets: dict, order=None, colour=FG, bar_colours=None, title
     sizes_ax = fig.add_subplot(grid[1, 0], sharey=matrix_ax)
 
     x = np.arange(n_cols)
-    fills = [((bar_colours(m) if bar_colours else None) or colour) for m in table['members']]
-    bars = bars_ax.bar(x, table['size'], width=0.7, color=fills, linewidth=0)
+    bars = bars_ax.bar(x, table['size'], width=0.7, color=colour, linewidth=0)
     labels = [f"{int(v):,}" if v else '' for v in table['size']]
     bars_ax.bar_label(bars, labels=labels, padding=1.5, fontsize=font_sizes['annotation'],
                       color=TEXT_COLOR, rotation=90 if n_cols > 20 else 0)

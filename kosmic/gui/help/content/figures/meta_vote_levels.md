@@ -4,8 +4,8 @@ How many studies of a gene-level meta-analysis call each gene significant
 in the same direction, in the cell type chosen above the figure list.
 Every saved analysis of a cell type gives the same levels: they use the
 studies' calls, not the pooled result. Only the **Significant by**
-hatching depends on the methods, and its list holds every method saved for
-the cell type, so the **Analysis** list is hidden on this page.
+hatching depends on the methods, and its list comes from the cell type's
+saved Methods Comparison, so the **Analysis** list is hidden on this page.
 
 ## Vote levels
 
@@ -16,40 +16,37 @@ separate grey **conflict** bar, as do genes no study calls (0 of k).
 
 The levels come from the per-study calls that every gene-level run
 records, so the figure is available after any gene-level run, with or
-without vote counting.
+without vote co**Significant by** chooses genes that a method calls significant (FDR <
+0.05), hatched in each bar. The list and the numbers come from the cell
+type's saved [Methods Comparison](../comparison/index.md), from its
+`study_support.csv`; this page counts no method's genes itself. The list
+holds each method the comparison read, such as REML, and each combination
+of pooling methods, such as REML + Stouffer, in which every method must
+call the gene significant. A method run with calibrated p-values is listed
+with its calibration, as in **REML (calibrated)**, and is combined only
+with methods of the same calibration. Vote counting is not in the list: it
+is a rule whose genes are whole levels of the figure. The list is **None**
+by default.
 
-**Significant by** chooses the genes that the meta-analysis calls
-significant (FDR < 0.05): one pooling method, such as REML, or a
-combination of them, such as REML + Stouffer. A gene counts for a
-combination only when every method in it calls the gene significant, the
-rule of the methods' consensus; a method that did not test the gene does
-not call it. The list holds every pooling method saved for the cell type,
-from any of its runs that pooled the same studies, and every combination
-of them. Vote counting is not in the list: it is a rule whose genes are
-whole levels of the figure. A method run with calibrated p-values gives
-other FDRs than with analytical ones, so it is listed with its calibration,
-as in **REML (calibrated)**, and is combined only with methods of the same
-calibration. The list is **None** by default. The genes are hatched in each
-bar.
+**Merged pseudobulk** is in the list when the comparison read a merged
+pseudobulk run for the cell type: the DESeq2 run on the combined atlas
+(`_master`), its FDR corrected over the genes the meta-analysis tested (see
+[What is read](../comparison/index.md#what-is-read)). It is not combined
+with the pooling methods, and it is not counted as a study in the levels,
+because the atlas holds every study's nuclei.
 
-**Merged pseudobulk** follows the methods in the list when the project has
-a merged pseudobulk run for the cell type: the DESeq2 run on the combined
-atlas (`_master`) in Differential expression > Gene DE, with "Per cell
-type: only the genes its meta-analysis tested" ticked (see [the merged
-pseudobulk design](../comparison/index.md#the-merged-pseudobulk-design)).
-With it chosen, the hatched genes are those the merged run calls
-significant (FDR < 0.05) among the genes the meta-analysis tested; a gene
-the merged run did not test is not counted. A merged run whose FDR was
-corrected over every gene is not offered, because its FDR and the pooling
-methods' FDRs would have different denominators. Merged pseudobulk is not
-combined with the pooling methods, and it is not counted as a study in the
-levels, because the atlas holds every study's nuclei.
+With no Methods Comparison saved for the cell type, or one that pooled
+other studies than the run shown, **Significant by** lists only **None**,
+and its tooltip says to run Methods Comparison.
 
 ## Export
 
-Exporting also writes a CSV next to the figure with the counts per level:
-up, down, total and, with a method or merged pseudobulk chosen, the
-significant genes.
+With **None** chosen, exporting also writes a CSV next to the figure with
+the counts per level: up, down and total. With a method chosen, exporting
+saves the figure only: its numbers are in the comparison's
+`study_support.csv` and `comparison.xlsx`.
+
+ genes.
 
 [Study agreement by cell type](meta_vote_levels_by_cell_type.md) draws the
 vote levels for every cell type at once. [Direction

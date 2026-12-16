@@ -12,8 +12,10 @@ counted in one column only. The bars on the left are the number of genes
 each method calls. Columns are ordered by the number of methods, most
 first, then by the number of genes.
 
-Calls follow the comparison's call rule, among the genes every method of
-the comparison tested, as for the [Venn diagram](methods_venn.md).
+The calls and directions are those saved by the
+[Methods Comparison](../comparison/index.md) of the cell type chosen in the
+**Cell type** list, over the genes the cell type's meta-analysis tested, as
+for the [Venn diagram](methods_venn.md). It draws one cell type.
 
 ## Options
 
@@ -23,16 +25,14 @@ the comparison tested, as for the [Venn diagram](methods_venn.md).
   bars are dark grey, red or blue.
 - **Methods**: the methods shown, at least two. Vote counting starts
   unticked, because it is a rule rather than a statistical test.
-- **Colour by method group** (any direction only, when merged pseudobulk
-  is shown): genes called by merged pseudobulk and at least one
-  meta-analysis method in brown, by merged pseudobulk only in orange, and
-  by meta-analysis methods only in dark grey.
 
 ## Export
 
-Exporting also writes, next to the figure, a CSV with every gene called
-and the methods that call it, and a JSON file with the comparison's
-parameters, the methods shown and the direction.
+Exporting saves the figure only, in the cell type's folder of the
+comparison, `methods_comparison/<counts>/cell_types/<cell type>/`. The genes
+behind it are in the comparison's saved tables: each method's call and
+direction per gene in that folder's `calls.csv`, and the genes called by
+exactly each combination of methods in `method_groups.csv`.
 
 The plot follows the UpSet design of Lex et al. (2014) and the
 conventions of the R package UpSetR (Conway et al., 2017).

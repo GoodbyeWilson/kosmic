@@ -28,11 +28,10 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Optional, Sequence
+from typing import Callable, Optional
 
 import pandas as pd
 
-from kosmic import DEFAULT_FDR
 from kosmic.paths import meta_output_dir
 
 _GENE_RUN = re.compile(r'^consensus_(.+)_(analytical|ccexact|ccvec|cc)\.csv$')
@@ -309,111 +308,6 @@ def runs_of_cell_type(run: MetaRun) -> list[MetaRun]:
     return [run] + others
 
 
-def every_method_results(run: MetaRun) -> pd.DataFrame:
-    """The run's pooled table with the FDR of every pooling method saved for
-    its cell type, for the Study Agreement 'Significant by' list.
-
-    Every saved run of the cell type that pooled the same studies tested the
-    same genes, so their methods can be counted over one table: the run's
-    genes and study calls ('n_up', 'n_down'), with one 'fdr_<key>' column
-    per method (:func:`method_key`), taken from the first run that has it
-    (the run itself, then the newest). Vote counting is a rule rather than an
-    FDR and is not included. The run's own 'fdr_<method>' columns are
-    replaced by these.
-    """
-    base = pd.read_csv(run.gene_path)
-    out = base[[c for c in base.columns if not str(c).startswith('fdr_')]].copy()
-    names = out['names']
-    for r in runs_of_cell_type(run):
-        table = base if r is run else pd.read_csv(r.gene_path)
-        indexed = table.drop_duplicates('names', keep='last').set_index('names')
-        for column in table.columns:
-            if not str(column).startswith('fdr_') or column == 'fdr_vote_count':
-                continue
-            key = 'fdr_' + method_key(column[len('fdr_'):], calibration(r))
-            if key not in out.columns:
-                out[key] = indexed[column].reindex(names).to_numpy()
-    return out
-
-
-#: The 'significant_by' key of merged pseudobulk: the atlas's (``_master``)
-#: own DE run, not a pooling method of the meta-analysis run.
-MERGED = 'merged'
-
-
-def saved_merged_path(project, selection: str) -> Optional[Path]:
-    """The atlas's (``_master``) saved DESeq2 run on a selection's counts and
-    cell type, when its FDR was corrected over the genes the meta-analysis
-    tested (``fdr_scope`` 'meta_genes'); None otherwise.
-
-    Only such a run is offered beside the pooling methods, so that its FDR
-    and theirs are corrected over the same genes. The run is read as saved:
-    nothing is fitted (:mod:`kosmic.comparison.merged`).
-
-    Parameters
-    ----------
-    project : path
-    selection : str
-        A meta-analysis selection, '<counts>/<cell type>' (ADR-015).
-    """
-    from kosmic.de.saved import list_gene_de_runs, read_run_record
-    from kosmic.meta_analysis.io import UNSPECIFIED_COUNTS, split_selection
-    from kosmic.paths import master_study_dir
-
-    folder = master_study_dir(project)
-    counts, cell_type = split_selection(selection)
-    if not folder.is_dir() or not cell_type:
-        return None
-    counts = None if counts == UNSPECIFIED_COUNTS else counts
-    want = cell_type.replace('_', ' ').lower()
-    for run in list_gene_de_runs(folder, counts=counts):
-        if run.method != 'deseq2' or (run.cell_type or '').replace('_', ' ').lower() != want:
-            continue
-        scope = (read_run_record(run.path) or {}).get('fdr_scope') or ''
-        if 'meta_genes' in scope:
-            return run.path
-    return None
-
-
-def merged_significant(project, selection: str, names, fdr: float = DEFAULT_FDR):
-    """The genes merged pseudobulk calls significant, in the shape of
-    :func:`~kosmic.meta_analysis.pooling.vote_count.significant_by`.
-
-    Parameters
-    ----------
-    project : path
-    selection : str
-        The meta-analysis run's selection.
-    names : sequence of str
-        The run's genes ('names' of its pooled table).
-    fdr : float
-
-    Returns
-    -------
-    array of bool aligned with 'names' (True where the merged run's
-    'pvals_adj' is below 'fdr'; a gene absent from the merged table is not
-    called), or None when there is no merged run on the meta-analysis
-    genes (:func:`saved_merged_path`).
-    """
-    path = saved_merged_path(project, selection)
-    if path is None:
-        return None
-    table = pd.read_csv(path, usecols=['names', 'pvals_adj'])
-    called = pd.to_numeric(table['pvals_adj'], errors='coerce') < fdr
-    hits = set(table.loc[called, 'names'].astype(str))
-    return pd.Index(names).astype(str).isin(hits)
-
-
-def _called_by(run: MetaRun, results: pd.DataFrame, choice: tuple):
-    """The genes a 'significant_by' choice calls: pooling methods of the
-    run, or merged pseudobulk (``(MERGED,)``). None when the run or the
-    project lacks it."""
-    from kosmic.meta_analysis.pooling.vote_count import significant_by
-    if choice == (MERGED,):
-        return merged_significant(run.project, run.selection, results['names'])
-    return significant_by(results, choice)
-
-
 #: The two Study Agreement views.
 VOTES, DIRECTION = 'votes', 'direction'
 
@@ -427,7 +321,7 @@ NOT_IN_EVERY_STUDY = 'not in every study'
 
 
 def agreement_by_cell_type(runs: list[MetaRun], view: str, n_studies: int,
-                           significant_by: Sequence[str] = ()) -> pd.DataFrame:
+                           by_method: Optional[Callable] = None) -> pd.DataFrame:
     """The Study Agreement counts of several saved runs, one row per cell type.
 
     Parameters
@@ -450,102 +344,63 @@ def agreement_by_cell_type(runs: list[MetaRun], view: str, n_studies: int,
     n_studies : int
         Only runs that pooled this many studies are counted, so that every
         row has the same levels; ``attrs['left_out']`` names the others.
-    significant_by : sequence of str
-        Pooling methods, such as ('reml', 'stouffer'), for the 'votes' view
-        (keys of :func:`every_method_results`: a method saved in any run of
-        the cell type that pooled the same studies): the genes every one of
-        them calls significant (pooled FDR below the default threshold;
-        :func:`~kosmic.meta_analysis.pooling.vote_count.significant_by`) are
-        counted per level, in a column '<level> by method' after each level
-        and in 'by method' for all levels. A cell type without one of the
-        methods saved is left out. ``(MERGED,)`` counts the genes merged
-        pseudobulk calls significant instead (:func:`merged_significant`);
-        a cell type without a merged run on the meta-analysis genes is left
-        out.
+    by_method : callable, optional
+        For the 'votes' view: ``by_method(run)`` gives the genes a method
+        calls significant in the run's cell type, by level (a mapping
+        '<level>' -> count), or None when there are none to give. Study
+        Agreement passes the counts a saved Methods Comparison holds
+        (ADR-021): nothing is recalculated here. They are added in a column
+        '<level> by method' after each level and in 'by method' for all
+        levels. A cell type without them is left out.
 
     Returns
     -------
     DataFrame
         Indexed by cell type, with 'genes' (the run's genes), 'significant'
-        and one column per level, and with 'significant_by' the method's
+        and one column per level, and with ``by_method`` the method's
         columns described above.
-    """
-    choice = tuple(significant_by)
-    return agreement_by_method_choices(runs, view, n_studies, [choice])[choice]
-
-
-def agreement_by_method_choices(runs: list[MetaRun], view: str, n_studies: int,
-                                choices: Sequence[Sequence[str]]) -> dict:
-    """:func:`agreement_by_cell_type` for several 'significant_by' choices,
-    reading each run once.
-
-    Parameters
-    ----------
-    runs, view, n_studies
-        As for :func:`agreement_by_cell_type`.
-    choices : sequence of sequences of str
-        Each a 'significant_by' value; an empty one counts no method.
-
-    Returns
-    -------
-    dict
-        The table of each choice, keyed by the choice as a tuple.
     """
     from kosmic.meta_analysis.direction import direction_agreement
     from kosmic.meta_analysis.io import split_selection
     from kosmic.meta_analysis.pooling.vote_count import vote_levels
-    choices = [tuple(c) for c in choices]
-    rows = {c: [] for c in choices}
-    left_out = {c: [] for c in choices}
+    rows, left_out = [], []
     for run in runs:
         cell_type = split_selection(run.selection)[1].replace('_', ' ')
         inputs = MetaFigureInputs(run)
         names = read_parameters(run.gene_path).get('study_names') or []
         results = inputs['gene_results']
         if len(names) != n_studies or results is None:
-            for c in choices:
-                left_out[c].append(cell_type)
+            left_out.append(cell_type)
             continue
-        if view != DIRECTION:
-            results = every_method_results(run)
         if view == DIRECTION:
             tables, missing = inputs._studies()
             if missing:
-                for c in choices:
-                    left_out[c].append(cell_type)
+                left_out.append(cell_type)
                 continue
             levels = direction_agreement(results, [t for _, t in tables])
             counts = levels['total']
-            row = {'cell_type': cell_type, 'genes': len(results),
-                   'significant': int(counts.sum()),
-                   NOT_IN_EVERY_STUDY: int(levels.attrs.get('not_in_every_study', 0)),
-                   **counts.to_dict()}
-            for c in choices:
-                rows[c].append(row)
+            rows.append({'cell_type': cell_type, 'genes': len(results),
+                         'significant': int(counts.sum()),
+                         NOT_IN_EVERY_STUDY: int(levels.attrs.get('not_in_every_study', 0)),
+                         **counts.to_dict()})
             continue
-        for c in choices:
-            by = _called_by(run, results, c) if c else None
-            if c and by is None:
-                left_out[c].append(cell_type)
-                continue
-            levels = vote_levels(results, n_studies, significant=by)
-            counts = levels['total']
-            row = {'cell_type': cell_type, 'genes': len(results),
-                   'significant': int(counts.sum() - counts[f'0/{n_studies}'])}
+        by = by_method(run) if by_method is not None else None
+        if by_method is not None and by is None:
+            left_out.append(cell_type)
+            continue
+        counts = vote_levels(results, n_studies)['total']
+        row = {'cell_type': cell_type, 'genes': len(results),
+               'significant': int(counts.sum() - counts[f'0/{n_studies}'])}
+        if by is not None:
+            row['by method'] = int(sum(int(by.get(lv, 0)) for lv in counts.index))
+        for lv in counts.index:
+            row[lv] = int(counts[lv])
             if by is not None:
-                row['by method'] = int(levels['significant'].sum())
-            for lv in counts.index:
-                row[lv] = int(counts[lv])
-                if by is not None:
-                    row[f'{lv}{BY_METHOD}'] = int(levels.loc[lv, 'significant'])
-            rows[c].append(row)
-    out = {}
-    for c in choices:
-        table = (pd.DataFrame(rows[c]).set_index('cell_type') if rows[c]
-                 else pd.DataFrame())
-        table.attrs['left_out'] = left_out[c]
-        out[c] = table
-    return out
+                row[f'{lv}{BY_METHOD}'] = int(by.get(lv, 0))
+        rows.append(row)
+    table = pd.DataFrame(rows).set_index('cell_type') if rows else pd.DataFrame()
+    table.attrs['left_out'] = left_out
+    return table
 
 
 def agreement_counts_and_percent(table: pd.DataFrame, view: str,
@@ -619,121 +474,6 @@ def agreement_counts_and_percent(table: pd.DataFrame, view: str,
             out[f'{level} {method_label} % of level'] = _percent(
                 table[by], table[level].astype(float))
     return out
-
-
-def method_counts_and_percent(table: pd.DataFrame, method_label: str) -> pd.DataFrame:
-    """The genes a meta-analysis method calls significant, from an
-    :func:`agreement_by_cell_type` table counted with 'significant_by': only
-    the method's numbers, for a sheet of their own beside the vote levels.
-
-    Parameters
-    ----------
-    table : DataFrame
-        From :func:`agreement_by_cell_type` in the 'votes' view, with its
-        'by method' columns.
-    method_label : str
-        The method's name in the first two columns, such as 'REML'.
-
-    Returns
-    -------
-    DataFrame
-        Indexed by cell type: '<method> n' (the genes the method calls
-        significant) and '<method> % of genes' (of the run's genes), then
-        for each level '<level> n', the level's genes the method calls
-        significant, and '% of <level>', their share of the level's genes.
-        Percentages are rounded to two decimals.
-    """
-    if table.empty or 'by method' not in table.columns:
-        return pd.DataFrame(index=table.index)
-
-    def _percent(counts, of):
-        of = of.astype(float)
-        return (counts / of.where(of > 0) * 100).round(2)
-
-    out = pd.DataFrame(index=table.index)
-    out[f'{method_label} n'] = table['by method']
-    out[f'{method_label} % of genes'] = _percent(table['by method'], table['genes'])
-    for by in [c for c in table.columns if str(c).endswith(BY_METHOD)]:
-        level = by[:-len(BY_METHOD)]
-        out[f'{level} n'] = table[by]
-        out[f'% of {level}'] = _percent(table[by], table[level])
-    return out
-
-
-#: The Study Agreement workbook's first sheet, which the others divide by.
-VOTES_SHEET = 'Vote levels'
-
-
-def write_agreement_workbook(path, votes: pd.DataFrame, methods: dict) -> Path:
-    """The Study Agreement tables for all cell types as an Excel workbook.
-
-    The first sheet, 'Vote levels', holds 'votes' as values: the genes in
-    each level, which the other sheets are calculated from. Each method
-    then has a sheet of :func:`method_counts_and_percent`, whose counts are
-    values and whose percentages are formulas dividing them by the same
-    cell type's count on the Vote levels sheet, so every percentage can be
-    traced to the numbers it comes from. A formula's result is computed
-    when the workbook is opened in a spreadsheet program.
-
-    Parameters
-    ----------
-    path : path
-    votes : DataFrame
-        :func:`agreement_counts_and_percent` of the 'votes' view, without a
-        method.
-    methods : dict
-        Sheet name ('REML', 'REML + Stouffer') -> that method's
-        :func:`agreement_by_cell_type` table, counted with 'significant_by'.
-
-    Returns
-    -------
-    Path
-    """
-    from openpyxl import Workbook
-    from openpyxl.styles import Font
-    from openpyxl.utils import get_column_letter
-
-    def _write(ws, frame):
-        bold = Font(bold=True)
-        headers = [frame.index.name or 'cell_type'] + [str(c) for c in frame.columns]
-        ws.append(headers)
-        for cell in ws[1]:
-            cell.font = bold
-        for name, row in frame.iterrows():
-            ws.append([name] + [None if pd.isna(v) else v.item() if hasattr(v, 'item') else v
-                                for v in row])
-        # Wide enough for the header; the first column for the cell types too.
-        widths = [max([len(headers[0])] + [len(str(n)) for n in frame.index])]
-        widths += [len(h) for h in headers[1:]]
-        for i, width in enumerate(widths, start=1):
-            ws.column_dimensions[get_column_letter(i)].width = width + 2
-        return {h: get_column_letter(i) for i, h in enumerate(headers, start=1)}
-
-    book = Workbook()
-    ws = book.active
-    ws.title = VOTES_SHEET
-    vote_columns = _write(ws, votes)
-    vote_rows = {name: i for i, name in enumerate(votes.index, start=2)}
-    master = f"'{VOTES_SHEET}'"
-    for sheet_name, table in methods.items():
-        frame = method_counts_and_percent(table, sheet_name)
-        ws = book.create_sheet(sheet_name[:31])        # Excel's limit on a sheet name
-        columns = _write(ws, frame)
-        # Each percentage: this sheet's count over the Vote levels count it is a share of.
-        shares = {f'{sheet_name} % of genes': (f'{sheet_name} n', 'genes')}
-        shares.update({c: (f'{c[len("% of "):]} n', f'{c[len("% of "):]} n')
-                       for c in frame.columns if str(c).startswith('% of ')})
-        for r, name in enumerate(frame.index, start=2):
-            v = vote_rows.get(name)
-            for share, (count, of) in shares.items():
-                if v is None or share not in columns or of not in vote_columns:
-                    continue
-                den = f"{master}!{vote_columns[of]}{v}"
-                ws[f'{columns[share]}{r}'] = (
-                    f'=IF({den}=0,"",ROUND({columns[count]}{r}/{den}*100,2))')
-    path = Path(path)
-    book.save(path)
-    return path
 
 
 class MetaFigureInputs(Mapping):
